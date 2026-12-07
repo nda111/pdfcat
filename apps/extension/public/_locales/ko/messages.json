@@ -1,0 +1,11 @@
+{
+  "extDescription": {
+    "message": "보고 있는 PDF를 pdfcat 편집기로 열어 정리하고 변환하세요. 파일은 내 컴퓨터를 벗어나지 않습니다."
+  },
+  "openPage": {
+    "message": "이 PDF를 pdfcat으로 열기"
+  },
+  "openLink": {
+    "message": "링크된 PDF를 pdfcat으로 열기"
+  }
+}

@@ -1,0 +1,157 @@
+// A paper's list of references: which entry a citation leads to, and what's what in it
+import { inOrder, linesOf, type Line } from './layout'
+import type { TextPiece } from './source'
+
+const LABEL = /^\s*(\[[^\]]{1,24}\]|\(?\d{1,3}[.)](?=\s))/
+const median = (list: number[]) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? 0
+
+type Entry = { lines: Line[] }
+
+/** Lines that stand side by side on one baseline (a label, and what it's for) as one */
+function joined(lines: Line[]): Line[] {
+  const out: Line[] = []
+  for (const l of lines) {
+    const last = out.at(-1)
+    // (or two parts of a line whose words were spread to fill it: not where a column starts)
+    const label = last && LABEL.test(last.text) && last.text.trim().length < 28 && l.x - last.right < 40
+    if (last && Math.abs(last.y - l.y) < 2 && l.x > last.x && (label || (l.x - last.right < 3.5 * l.size && lines.filter((m) => Math.abs(m.x - l.x) < 3).length < 4))) Object.assign(last, { text: `${last.text.trim()} ${l.text}`, right: l.right })
+    else out.push({ ...l })
+  }
+  return out
+}
+
+/** The list on a page, entry by entry. What's before its first entry (the end of one from the page before, if it starts with the list) is an entry too. */
+function entriesOf(lines: Line[]): Entry[] {
+  const size = median(lines.map((l) => l.size))
+  // (columns: where lines of text start, with what's set in from there)
+  const lefts = new Map<Line, number>()
+  for (const l of lines) lefts.set(l, Math.min(...lines.filter((m) => Math.abs(m.x - l.x) < 45 && Math.abs(m.size - size) < 1.5).map((m) => m.x), l.x))
+  const out = (l: Line) => l.x - lefts.get(l)! < 2.5
+  const labelled = lines.filter((l) => LABEL.test(l.text)).length >= 3
+  const hanging = !labelled && lines.filter((l) => !out(l)).length >= lines.length * 0.25
+  const leading = median(lines.slice(1).map((l, i) => l.y - lines[i]!.y).filter((d) => d > 0 && d < 3 * size)) || size * 1.2
+  const starts = (l: Line, before: Line | undefined) => labelled ? LABEL.test(l.text)
+    : hanging ? out(l)
+    // (neither labels nor lines set in: a little more room, or a new name after an end)
+    : !before || l.y < before.y || l.y - before.y > leading * 1.18 || (/[.\d]\s*$/.test(before.text) && before.right < Math.max(...lines.map((m) => (Math.abs(m.x - l.x) < 45 ? m.right : 0))) - 3 * size)
+  const entries: Entry[] = []
+  lines.forEach((l, i) => {
+    // (something else after the list: in another size, or far below)
+    const before = lines[i - 1], apart = before && (Math.abs(l.size - before.size) > 1 || l.y - before.y > leading * 2.5)
+    if (!entries.length || apart || starts(l, before)) entries.push({ lines: [l] })
+    else entries.at(-1)!.lines.push(l)
+  })
+  return entries
+}
+
+/** The lines of a page that could be references: not its running title, page number or notes at the edge */
+const body = (pieces: TextPiece[], height: number) => {
+  const lines = linesOf(pieces).filter((l) => l.y > height * 0.05 && l.y < height * 0.95)
+  return joined(inOrder(lines.filter((l) => !/^\s*\d{1,4}\s*$/.test(l.text))))
+}
+
+const ACCENTS: Record<string, string> = { '´': '\u0301', '`': '\u0300', '¨': '\u0308', 'ˆ': '\u0302', '˜': '\u0303', 'ˇ': '\u030c' }
+const textOf = (lines: Line[]) => lines.map((l) => l.text.trim()).join(' ')
+  // (an accent written before its letter, as LaTeX's older fonts have it)
+  .replace(/([´`¨ˆ˜ˇ])\s?(\p{L})/gu, (_, accent: string, letter: string) => (letter + ACCENTS[accent]).normalize('NFC')).replace(/(\p{Ll}) (?=[áàäâãčéèëêíìïîñóòöôõúùüûšž]\p{Ll})/gu, '$1')
+  .replace(/([a-z])- ([a-z])/g, '$1$2').replace(/\s+/g, ' ').replace(/\s+([.,;:)])/g, '$1').trim()
+
+/**
+ * The entry a place on a page leads to (pt from the top left), as it's written there; `next`: the page after it, where the last
+ * one may go on. `sure`: the link says it's a citation; else null if what's there doesn't look like a reference.
+ */
+export function referenceAt(page: { pieces: TextPiece[]; height: number }, next: { pieces: TextPiece[]; height: number } | null, x: number | null, y: number, sure: boolean): string | null {
+  const lines = body(page.pieces, page.height)
+  // (from the list's heading on, if that's on this page: what's before it is no list)
+  const heading = lines.findLastIndex((l) => /^\s*(\d+\.?\s*)?(references|bibliography|참고\s*문헌|참고문헌)\s*$/i.test(l.text))
+  const entries = entriesOf(heading >= 0 && lines.length - heading > 3 ? lines.slice(heading + 1) : lines)
+  // The place a link leads to is a line's height above its entry's first line (LaTeX), or at it: it's the entry that starts
+  // nearest to just below. That's never the line before, though that's nearer.
+  let best: Entry | null = null, least = Infinity
+  for (const entry of entries) {
+    const first = entry.lines[0]!, below = first.y - y
+    if (below < -first.size * 0.5 || below > first.size * 4 || (x !== null && Math.abs(first.x - x) > 60)) continue
+    const off = Math.abs(below - first.size * 0.95)
+    if (off < least) [best, least] = [entry, off]
+  }
+  if (!best) return null
+  let text = textOf(best.lines)
+  if (best === entries.at(-1) && next && !/[.\d/)]$/.test(text)) {
+    const { size } = best.lines.at(-1)!, rest = entriesOf(body(next.pieces, next.height))[0]
+    if (rest && !LABEL.test(rest.lines[0]!.text) && rest.lines.slice(0, 4).every((l) => Math.abs(l.size - size) < 0.8)) text = textOf([...best.lines, ...rest.lines.slice(0, 4)])
+  }
+  text = text.slice(0, 900)
+  return sure || (LABEL.test(text) && /\b(19|20)\d\d\b/.test(text)) ? text : null
+}
+
+// ---- what's what in an entry
+
+export type Citation = { title: string; authors: string; venue: string; year: string }
+
+/** Venues by what they're known as */
+const VENUES: [RegExp, string][] = [
+  [/arxiv|\bcorr\b/i, 'arXiv'], [/computer vision and pattern recognition|\bcvpr/i, 'CVPR'], [/international conference on computer vision|\biccv\b/i, 'ICCV'],
+  [/european conference on computer vision|\beccv\b/i, 'ECCV'], [/neural information processing|\bn(eur)?ips\b/i, 'NeurIPS'], [/learning representations|\biclr\b/i, 'ICLR'],
+  [/north american chapter|\bnaacl\b/i, 'NAACL'], [/european chapter of the association|\beacl\b/i, 'EACL'], [/empirical methods in natural|\bemnlp\b/i, 'EMNLP'], [/transactions of the association for computational|\btacl\b/i, 'TACL'],
+  [/association for computational linguistics|\bacl\b/i, 'ACL'], [/conference on computational linguistics|\bcoling\b/i, 'COLING'], [/conference on machine learning|\bicml\b/i, 'ICML'], [/artificial intelligence and statistics|\baistats\b/i, 'AISTATS'],
+  [/\baaai\b/i, 'AAAI'], [/\bijcai\b/i, 'IJCAI'], [/\bwacv\b|winter conference on applications/i, 'WACV'], [/british machine vision|\bbmvc\b/i, 'BMVC'], [/\binterspeech\b/i, 'Interspeech'], [/acoustics, speech|\bicassp\b/i, 'ICASSP'],
+  [/robotics and automation|\bicra\b/i, 'ICRA'], [/intelligent robots and systems|\biros\b/i, 'IROS'], [/pattern analysis and machine|\bt?pami\b/i, 'TPAMI'], [/journal of computer vision|\bijcv\b/i, 'IJCV'],
+  [/journal of machine learning research|\bjmlr\b/i, 'JMLR'], [/knowledge discovery|\bkdd\b/i, 'KDD'], [/\bsiggraph\b/i, 'SIGGRAPH'], [/medical image computing|\bmiccai\b/i, 'MICCAI'],
+]
+
+/** Where sentences end: not after a name's initial, or what's short for something */
+function sentences(text: string): string[] {
+  const parts: string[] = []
+  let from = 0
+  for (const { index } of text.matchAll(/[.?!]["”’]?\s+(?=[\p{Lu}\p{N}“"(가-힣])/gu)) {
+    const before = text.slice(from, index)
+    const named = from === 0 && /\bet al$/.test(before) // ("and others": the names end here)
+    if (!named && text[index] === '.' && /(^|[\s.\-(,])(\p{Lu}|[A-Z][a-z]?\.-?[A-Z]|al|Jr|Sr|St|vs|eds?|Eds?|Proc|Conf|Int|Trans|J|Vol|No|pp|Univ|Dept|Adv|Symp|Comput|Neural Inf|Mach|Learn)$/u.test(before)) {
+      // (an initial: the end of the names only if what follows isn't another name)
+      const initial = /(^|[\s.\-(,])\p{Lu}$/u.test(before), after = text.slice(index).replace(/^[.?!]["”’]?\s+/, '')
+      if (!initial || !/,|\band\b|&/.test(before) || !/^\p{Lu}[\p{L}-]+:?\s+[\p{Ll}(]/u.test(after) || /^\p{Lu}[\p{L}'-]+(,|\s+and\s|\s+et\s)/u.test(after)) continue
+    }
+    parts.push(text.slice(from, index + 1).trim())
+    from = index + text.slice(index).search(/\s/) + 1
+  }
+  parts.push(text.slice(from).trim())
+  return parts.filter(Boolean)
+}
+
+/** First author, and how many others: "He et al." */
+function shortAuthors(text: string): string {
+  const all = text.replace(/\s*\(?eds?\.?\)?\s*$/i, '').replace(/[.,\s]+$/, '')
+  const many = /\bet\.?\s*al/i.test(all)
+  const list = all.replace(/,?\s*\bet\.?\s*al\.?/i, '')
+  // "He, K., Zhang, X." or "He, Kaiming" : the surname comes first
+  const turned = /^\p{Lu}[\p{L}'’\- ]+,\s*(?:\p{Lu}\.[\s-]*)+(?:,|;|&|and\b|$)/u.test(list)
+  const names = turned ? [...list.matchAll(/(\p{Lu}[\p{L}'’\- ]+),\s*(?:\p{Lu}\.[\s-]*)+/gu)].map((m) => m[1]!.trim()) : list.split(/\s*[,;]\s*(?:and\s+|&\s*)?|\s+and\s+|\s*&\s*/).map((n) => n.trim()).filter((n) => n && !/^(jr|sr|ii+)\.?$/i.test(n))
+  const surname = (n: string) => (turned || /[가-힣]/.test(n) ? n : (/((?:(?<!\p{L})(?:van|von|de|der|den|di|da|la|le|al|el|ter)\s+)*(?<!\p{L})[\p{L}'’-]+)$/iu.exec(n)?.[1] ?? n))
+  if (!names.length) return all.slice(0, 40)
+  if (many || names.length > 2) return `${surname(names[0]!)} et al.`
+  return names.map(surname).join(' and ')
+}
+
+/** Who wrote what, and where it came out; null if it can't be told apart */
+export function parseReference(entry: string): Citation | null {
+  const text = entry.replace(LABEL, '').replace(/https?:\S+( \S+\/\S*)?|\bdoi:?\s*\S+|\bURL\b/gi, '')
+    .replace(/([.?!]) (arxiv|preprint|corr)\b/gi, '$1 In $2').replace(/\s+/g, ' ').trim()
+  const years = [...text.matchAll(/(?<![\d.:/-])(?:19|20)\d\d(?![\d:/]|\.\d)/g)]
+  let authors = '', title = '', rest = ''
+  const quoted = /[“"]([^”"]{6,})[”"]/.exec(text)
+  const dated = /^(.{3,}?)[.,]?\s*\(?((?:19|20)\d\d)[a-z]?\)?[.,:]\s+(.+)$/.exec(text) // (names, the year, and then the title)
+  if (quoted) [authors, title, rest] = [text.slice(0, quoted.index), quoted[1]!, text.slice(quoted.index + quoted[0].length)]
+  else if (dated && sentences(dated[1]!).length === 1 && /,|\band\b|&|^\S+( \S+){1,3}$/.test(dated[1]!)) {
+    const [first = '', ...more] = sentences(dated[3]!)
+    ;[authors, title, rest] = [dated[1]!, first, more.join(' ')]
+  } else {
+    const [first = '', second = '', ...more] = sentences(text)
+    ;[authors, title, rest] = [first, second, more.join(' ')]
+  }
+  title = title.replace(/[.,\s]*(,\s*(19|20)\d\d[a-z]?)?[.,\s]*$/, '').trim()
+  if (title.length < 6 || title.length > 300) return null
+  const year = (dated && authors === dated[1] ? dated[2] : years.at(-1)?.[0]) ?? ''
+  const known = VENUES.find(([pattern]) => pattern.test(rest))?.[1]
+  const venue = known ?? rest.replace(/^\s*[.,]*\s*(?:in\s*:?\s+)?(?:(?:the\s+)?proc(?:eedings|\.)?\s+(?:of\s+)?(?:the\s+)?)?/i, '').split(/[,.(]|\s\d/)[0]!.trim().replace(/^\d+$/, '')
+  return { title, authors: shortAuthors(authors), venue: venue.length > 42 ? `${venue.slice(0, 40).trimEnd()}…` : venue === year ? '' : venue, year }
+}

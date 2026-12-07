@@ -1,0 +1,11 @@
+{
+  "extDescription": {
+    "message": "Open the PDF you’re looking at in the pdfcat editor: organize, convert and search it. Your files stay on your computer."
+  },
+  "openPage": {
+    "message": "Open this PDF in pdfcat"
+  },
+  "openLink": {
+    "message": "Open the linked PDF in pdfcat"
+  }
+}

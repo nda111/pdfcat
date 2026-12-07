@@ -1,0 +1,203 @@
+// The PDF files opened: their bytes (for saving) and pdf.js's view of them (for drawing).
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
+import rendererUrl from 'pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url'
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import type { TextPage } from './unseen-text'
+
+pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
+pdfjs.GlobalWorkerOptions.rendererSrc = rendererUrl // (pages are drawn in a worker too: drawing one here would hold up scrolling)
+const asset = (dir: string) => new URL(`pdfjs/${dir}/`, document.baseURI).href
+
+export type FileHandle = FileSystemFileHandle
+
+export type Source = {
+  id: string
+  /** where it was opened from, if the browser told: saving starts there */
+  handle?: FileHandle
+  blob: Blob
+  /** each page's size in points, as it's shown (its own rotation applied) */
+  sizes: { width: number; height: number }[]
+}
+
+export class LockedError extends Error {}
+
+const sources = new Map<string, Source>()
+export const getSource = (id: string) => sources.get(id)
+export const sourceIds = () => [...sources.keys()]
+/** One kept from the last visit, or opened in another tab */
+export const addSource = (source: Source) => void sources.set(source.id, source)
+
+// pdf.js's view of each, made when it's drawn: many may be open, few looked at. Those last used are kept.
+const parsed = new Map<string, Promise<pdfjs.PDFDocumentProxy>>()
+const drawing = new Map<string, number>() // how many pages of each are being drawn
+const KEEP = 6
+const parse = (data: ArrayBuffer) => pdfjs.getDocument({
+  data, fontExtraProperties: true, // (what its fonts are called: bold, italic and the like are told by that)
+  cMapUrl: asset('cmaps'), standardFontDataUrl: asset('standard_fonts'), wasmUrl: asset('wasm'), iccUrl: asset('iccs'),
+})
+function pdfOf(source: Source) {
+  let pdf = parsed.get(source.id)
+  pdf ??= source.blob.arrayBuffer().then((data) => parse(data).promise)
+  parsed.delete(source.id)
+  parsed.set(source.id, pdf) // (last: the one last used)
+  for (const id of [...parsed.keys()].slice(0, -KEEP)) if (!drawing.get(id)) forget(id)
+  return pdf
+}
+
+/** Opens a file. Throws LockedError for one encrypted (a password, or editing restricted), others if it's no PDF. */
+export async function openSource(file: Blob, handle?: FileHandle, progress: (done: number) => void = () => {}, signal?: AbortSignal): Promise<Source> {
+  // (kept in memory, not as the File: one changed on disk, as by saving over it, can't be read any more)
+  const data = await file.arrayBuffer()
+  const blob = new Blob([data], { type: 'application/pdf' })
+  const task = parse(data)
+  try {
+    const pdf = await task.promise
+    progress(0.2)
+    let measured = 0
+    const { info } = await pdf.getMetadata()
+    if ((info as { EncryptFilterName?: string | null }).EncryptFilterName) throw new LockedError()
+    const sizes = await Promise.all(
+      Array.from({ length: pdf.numPages }, async (_, i) => {
+        const { width, height } = (await pdf.getPage(i + 1)).getViewport({ scale: 1 })
+        signal?.throwIfAborted()
+        if (++measured % 20 === 0) progress(0.2 + (0.8 * measured) / pdf.numPages)
+        return { width, height }
+      }),
+    )
+    const source: Source = { id: crypto.randomUUID(), handle, blob, sizes }
+    sources.set(source.id, source)
+    parsed.set(source.id, Promise.resolve(pdf))
+    return source
+  } catch (e) {
+    void task.destroy()
+    throw e instanceof Error && e.name === 'PasswordException' ? new LockedError() : e
+  }
+}
+
+function forget(id: string) {
+  parsed.get(id)?.then((pdf) => pdf.loadingTask.destroy(), () => {})
+  parsed.delete(id)
+}
+
+export function closeSource(id: string) {
+  forget(id)
+  sources.delete(id)
+}
+
+// Drawing: two pages at a time, the rest waiting their turn (those scrolled away meanwhile are skipped)
+let running = 0
+const waiting: (() => void)[] = []
+
+async function turn() {
+  if (running >= 2) await new Promise<void>((go) => waiting.push(go))
+  else running++
+}
+function next() {
+  const go = waiting.shift()
+  if (go) go()
+  else running--
+}
+
+const { OPS } = pdfjs
+const SHOWS_TEXT = new Set<number>([OPS.showText, OPS.showSpacedText, OPS.nextLineShowText, OPS.nextLineSetSpacingShowText])
+
+/** Draws a page `width` device pixels wide before it's turned (by `rotation`, if it's to be); null if it was called off. `without`: its text, and the steps given of those it's drawn in. */
+export async function drawPage(source: Source, index: number, width: number, signal: AbortSignal, rotation = 0, without?: 'text' | ReadonlySet<number>) {
+  await turn()
+  drawing.set(source.id, (drawing.get(source.id) ?? 0) + 1)
+  try {
+    if (signal.aborted || !sources.has(source.id)) return null // (closed: its pages are fading out)
+    const page = await (await pdfOf(source)).getPage(index + 1)
+    if (signal.aborted) return null
+    const viewport = page.getViewport({ scale: width / source.sizes[index]!.width, rotation: page.rotate + rotation })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(viewport.width))
+    canvas.height = Math.max(1, Math.round(viewport.height))
+    const task = page.render({ canvas, viewport, ...(without ? { operationsFilter: (i: number, list: { fnArray: number[] }) => !SHOWS_TEXT.has(list.fnArray[i]!) && (without === 'text' || !without.has(i)) } : {}) } as Parameters<typeof page.render>[0])
+    const stop = () => task.cancel()
+    signal.addEventListener('abort', stop)
+    try {
+      await task.promise
+    } finally {
+      signal.removeEventListener('abort', stop)
+    }
+    return canvas
+  } catch (e) {
+    if (signal.aborted || !sources.has(source.id)) return null
+    throw e
+  } finally {
+    drawing.set(source.id, drawing.get(source.id)! - 1)
+    next()
+  }
+}
+
+export const getPage = async (source: Source, index: number) => (await pdfOf(source)).getPage(index + 1)
+
+/** Lays a page's text over its sheet, unseen, to be selected; it follows `--total-scale-factor` (px to a point) */
+export async function layText(source: Source, index: number, container: HTMLElement, signal: AbortSignal) {
+  const page = await (await pdfOf(source)).getPage(index + 1)
+  if (signal.aborted) return
+  const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container, viewport: page.getViewport({ scale: 1 }) })
+  signal.addEventListener('abort', () => layer.cancel())
+  await layer.render()
+}
+
+/** A link on a page: to another site, or a place in the same file. Where it is, in parts of the page (0 to 1). */
+export type PageLink = { url?: string; dest?: unknown; left: number; top: number; width: number; height: number }
+
+export async function pageLinks(source: Source, index: number): Promise<PageLink[]> {
+  const page = await (await pdfOf(source)).getPage(index + 1)
+  const viewport = page.getViewport({ scale: 1 })
+  const found = (await page.getAnnotations()) as { subtype: string; rect: number[]; url?: string; dest?: unknown }[]
+  return found.flatMap(({ subtype, rect, url, dest }) => {
+    if (subtype !== 'Link' || !(url || dest)) return []
+    const [x1, y1] = viewport.convertToViewportPoint(rect[0]!, rect[1]!) as [number, number]
+    const [x2, y2] = viewport.convertToViewportPoint(rect[2]!, rect[3]!) as [number, number]
+    const { width, height } = viewport
+    return [{ url, dest, left: Math.min(x1, x2) / width, top: Math.min(y1, y2) / height, width: Math.abs(x2 - x1) / width, height: Math.abs(y2 - y1) / height }]
+  })
+}
+
+/** Where a link in the file leads: which page of it, and how far down that (0 to 1) */
+export async function destination(source: Source, dest: unknown): Promise<{ index: number; down: number; x: number | null } | null> {
+  const pdf = await pdfOf(source)
+  const place = (typeof dest === 'string' ? await pdf.getDestination(dest) : dest) as [object | number, { name: string }, ...(number | null)[]] | null
+  if (!Array.isArray(place)) return null
+  const [to, { name }, ...at] = place
+  const index = typeof to === 'number' ? to : await pdf.getPageIndex(to as Parameters<typeof pdf.getPageIndex>[0])
+  const y = name === 'XYZ' ? at[1] : name === 'FitH' || name === 'FitBH' ? at[0] : name === 'FitR' ? at[3] : null
+  if (typeof y !== 'number') return { index, down: 0, x: null }
+  const viewport = (await pdf.getPage(index + 1)).getViewport({ scale: 1 })
+  const across = name === 'XYZ' && typeof at[0] === 'number' ? at[0] : null
+  const [x, down] = viewport.convertToViewportPoint(across ?? 0, y) as [number, number]
+  return { index, down: Math.max(0, Math.min(1, down / viewport.height)), x: across === null ? null : x }
+}
+
+/** Where a page is in its own units: its box, how it's turned, and its corners as it's shown (turned by `rotation`) */
+export async function pagePlace(source: Source, index: number, rotation = 0): Promise<Omit<TextPage, 'words'>> {
+  const page = await (await pdfOf(source)).getPage(index + 1)
+  const viewport = page.getViewport({ scale: 1, rotation: page.rotate + rotation }), { width, height } = viewport
+  const at = (x: number, y: number) => viewport.convertToPdfPoint(x, y) as [number, number]
+  return { box: page.view as TextPage['box'], rotate: page.rotate, place: { corner: at(0, 0), right: at(width, 0), bottom: at(0, height) } }
+}
+
+/** A piece of text on a page as it's shown: where its baseline starts and how big it is (pt, from the top left) */
+export type TextPiece = { text: string; x: number; y: number; width: number; size: number; /** clockwise, in degrees */ angle: number; font: string; bold: boolean; italic: boolean; endsLine: boolean }
+
+/** (`rotation`: as it's turned besides) */
+export async function pageText(source: Source, index: number, rotation = 0): Promise<TextPiece[]> {
+  const page = await (await pdfOf(source)).getPage(index + 1)
+  const viewport = page.getViewport({ scale: 1, rotation: page.rotate + rotation }), content = await page.getTextContent()
+  await page.getOperatorList() // (what the fonts are called comes with this)
+  const fonts = new Map<string, string>()
+  return content.items.flatMap((item) => {
+    if (!('str' in item) || (!item.str && !item.hasEOL)) return []
+    const [a, b, , , e, f] = pdfjs.Util.transform(viewport.transform, item.transform) as number[]
+    if (!fonts.has(item.fontName)) fonts.set(item.fontName, page.commonObjs.has(item.fontName) ? ((page.commonObjs.get(item.fontName) as { name?: string }).name ?? '') : '')
+    const font = fonts.get(item.fontName)!
+    return [{
+      text: item.str, x: e!, y: f!, width: item.width, size: item.height || Math.hypot(a!, b!), angle: (Math.atan2(b!, a!) * 180) / Math.PI,
+      font, bold: /bold|black|heavy|-bd|medi(?!um)|cmbx|cmssbx/i.test(font), italic: /ital|oblique|-it\b|cmti|cmmi|cmsl/i.test(font), endsLine: item.hasEOL,
+    }]
+  })
+}

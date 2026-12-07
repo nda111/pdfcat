@@ -1,0 +1,12 @@
+.venv/
+node_modules/
+dist/
+.output/
+.wxt/
+*.tsbuildinfo
+__pycache__/
+.DS_Store
+Thumbs.db
+apps/web/public/pdfjs/
+apps/web/public/ocr/
+.claude

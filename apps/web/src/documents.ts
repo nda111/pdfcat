@@ -1,0 +1,360 @@
+// The open documents and everything done to them: plain data and a reducer, so each step can be undone.
+import { formatRanges } from './ranges'
+
+export type Page = {
+  id: string
+  sourceId: string // the file it's from
+  index: number // in that file
+  /** a page of another file laid over it: its text, read by OCR */
+  over?: { sourceId: string; index: number }
+  rotation: number // degrees clockwise from how it was; goes past 360 rather than back to 0, so it turns on smoothly
+}
+
+/** What of a document can be changed, and undone */
+type Content = { name: string; pages: Page[] }
+/** `step`: which change led away from it (one made to several documents at once has the same in each) */
+type Past = Content & { step: number }
+
+export type OpenDocument = Content & {
+  id: string
+  /** the file whose title, attachments and so on it has */
+  baseId: string
+  /** the one it was split or extracted from: it's under that in the list. The list is in the tree's order. */
+  parentId: string | null
+  folded: boolean
+  /** the names of those it was merged from */
+  mergedFrom: string[] | null
+  /** a file of it is gone (found out when restored) */
+  missing: boolean
+  /** its pages as in the file opened; null for one made here */
+  original: Page[] | null
+  saved: Page[] | null
+  past: Past[]
+  future: Past[]
+  selected: ReadonlySet<string>
+}
+
+/** Documents made in one step (by a split, say), and those they were made from */
+type Made = { step: number; ids: string[]; from: string[] }
+
+export type State = {
+  docs: OpenDocument[]
+  made: Made[]
+  /** those undone: the documents are kept here, with whatever was done to them, to be there again */
+  unmade: (Made & { docs: OpenDocument[] })[]
+  /** the documents in the workspace, and the one last used (saved by Ctrl+S) */
+  shown: ReadonlySet<string>
+  activeId: string | null
+  /** pages: where a Shift selection starts, and where the keyboard is */
+  anchor: string | null
+  cursor: string | null
+  step: number
+}
+
+export const initialState: State = { docs: [], made: [], unmade: [], shown: new Set(), activeId: null, anchor: null, cursor: null, step: 0 }
+
+/** toggle: that one too, or no longer; only: that one alone; add: that one too; range: from the last one to it; extend: those too */
+export type SelectMode = 'only' | 'add' | 'toggle' | 'range' | 'extend'
+export type Action =
+  | { type: 'restore'; state: State }
+  | { type: 'open'; doc: OpenDocument; quietly?: boolean } // (quietly: what's shown stays, if anything is)
+  | { type: 'derive'; docs: OpenDocument[]; from: string[]; show: boolean } // each under its parent, after those there
+  | { type: 'fold'; id: string }
+  | { type: 'close'; ids: ReadonlySet<string> }
+  | { type: 'show'; id: string; mode: 'only' | 'toggle' | 'range' }
+  | { type: 'moveDocs'; parentId: string | null; ids: ReadonlySet<string>; to: number } // to a place among those under that parent
+  | { type: 'rename'; id: string; name: string }
+  | { type: 'saved'; id: string; pages: Page[] }
+  // pages of the documents shown:
+  | { type: 'select'; pageId: string; mode: SelectMode }
+  | { type: 'selectThese'; ids: ReadonlySet<string> }
+  | { type: 'selectAll' | 'undo' | 'redo' | 'undoAll' | 'redoAll' }
+  | { type: 'rotate'; ids: ReadonlySet<string>; by: 90 | -90 }
+  | { type: 'lay'; over: ReadonlyMap<string, NonNullable<Page['over']>> } // text over pages, by their ids
+  | { type: 'remove'; ids: ReadonlySet<string> }
+  | { type: 'move'; docId: string; to: number } // its selected pages, to before the page at `to` (the count: to the end)
+  | { type: 'send'; ids: ReadonlySet<string>; docId: string; to: number; copies?: Page[] } // pages, into that document (copies: those, instead)
+
+export const isDirty = (doc: OpenDocument) => doc.pages !== doc.saved
+/** The documents in the workspace whose pages are there */
+export const shownDocs = (state: State) => state.docs.filter((d) => state.shown.has(d.id) && !d.missing)
+
+type Origin = Partial<Pick<OpenDocument, 'parentId' | 'mergedFrom' | 'original' | 'saved'>>
+const document = (name: string, baseId: string, pages: Page[], more: Origin): OpenDocument => ({
+  id: crypto.randomUUID(), name, baseId, pages, parentId: null, folded: false, mergedFrom: null, missing: false,
+  original: null, saved: null, past: [], future: [], selected: new Set(), ...more,
+})
+export const copyPages = (pages: Page[]) => pages.map((p) => ({ ...p, id: crypto.randomUUID() }))
+
+/** A file opened (or made just now, and not `saved` yet) */
+export function newDocument(name: string, sourceId: string, pageCount: number, saved = true): OpenDocument {
+  const pages = Array.from({ length: pageCount }, (_, index) => ({ id: crypto.randomUUID(), sourceId, index, rotation: 0 }))
+  return document(name, sourceId, pages, { original: pages, saved: saved ? pages : null })
+}
+/** Some of a document's pages (numbered from 1) as one of their own, under it */
+export function partOf(doc: OpenDocument, numbers: number[]): OpenDocument {
+  const name = `${doc.name.replace(/\.pdf$/i, '')} (${formatRanges(numbers)})`
+  return document(name, doc.baseId, copyPages(numbers.map((n) => doc.pages[n - 1]!)), { parentId: doc.id })
+}
+export const merge = (docs: OpenDocument[], name: string) =>
+  document(name, docs[0]!.baseId, copyPages(docs.flatMap((d) => d.pages)), { mergedFrom: docs.map((d) => d.name) })
+
+/** Every document there is, or can be again */
+export const allDocs = (state: State) => [...state.docs, ...state.unmade.flatMap((u) => u.docs)]
+
+/** The files documents need, for their pages now and as undone or done again */
+export function usedSources(docs: OpenDocument[]) {
+  const ids = new Set<string>()
+  for (const d of docs) for (const { pages } of [d, ...d.past, ...d.future]) for (const p of pages) {
+    ids.add(p.sourceId)
+    if (p.over) ids.add(p.over.sourceId)
+  }
+  return ids
+}
+
+/** Documents in the tree's order: each followed by those under it */
+function treeOrder(docs: OpenDocument[]): OpenDocument[] {
+  const under = (id: string | null): OpenDocument[] => docs.filter((d) => d.parentId === id).flatMap((d) => [d, ...under(d.id)])
+  return under(null)
+}
+
+/** `guides`: for each level above it, whether the line there goes on below */
+export type Row = { doc: OpenDocument; guides: boolean[]; children: number }
+/** The lines of the list: those not folded away */
+export function treeRows(docs: OpenDocument[]): Row[] {
+  const under = (id: string | null, above: boolean[]): Row[] => {
+    const here = docs.filter((d) => d.parentId === id)
+    return here.flatMap((doc, i) => {
+      const guides = id === null ? [] : [...above, i < here.length - 1]
+      return [{ doc, guides, children: docs.filter((d) => d.parentId === doc.id).length }, ...(doc.folded ? [] : under(doc.id, guides))]
+    })
+  }
+  return under(null, [])
+}
+
+/** A list with some of it moved to before the place `to` */
+export function moved<T extends { id: string }>(list: T[], ids: ReadonlySet<string>, to: number): T[] {
+  const stays = (x: T) => !ids.has(x.id)
+  return [...list.slice(0, to).filter(stays), ...list.filter((x) => ids.has(x.id)), ...list.slice(to).filter(stays)]
+}
+
+const between = <T extends { id: string }>(list: T[], a: string | null, b: string) => {
+  const to = list.findIndex((x) => x.id === b), from = list.findIndex((x) => x.id === a)
+  return new Set(from < 0 ? [b] : list.slice(Math.min(from, to), Math.max(from, to) + 1).map((x) => x.id))
+}
+
+function toggled(set: ReadonlySet<string>, id: string) {
+  const next = new Set(set)
+  if (!next.delete(id)) next.add(id)
+  return next
+}
+
+export function reduce(state: State, action: Action): State {
+  const { docs, shown } = state
+  const visible = shownDocs(state)
+  const selected = new Set(visible.flatMap((d) => [...d.selected]))
+
+  const withSelection = (ids: ReadonlySet<string>): State => ({
+    ...state,
+    docs: docs.map((d) => (shown.has(d.id) ? { ...d, selected: new Set(d.pages.filter((p) => ids.has(p.id)).map((p) => p.id)) } : d)),
+  })
+  /** One step, in each document `change` gives something new for */
+  const edit = (change: (doc: OpenDocument) => Partial<Content> | null): State => {
+    let any = false
+    const step = state.step + 1
+    const next = docs.map((d) => {
+      const content = change(d)
+      if (!content) return d
+      any = true
+      return { ...d, ...content, past: [...d.past, { name: d.name, pages: d.pages, step }], future: [] }
+    })
+    if (!any) return state
+    const changed = new Set(next.filter((d, i) => d !== docs[i]).map((d) => d.id))
+    return { ...state, docs: next, step, unmade: state.unmade.filter((u) => !u.from.some((id) => changed.has(id))) }
+  }
+
+  switch (action.type) {
+    case 'restore':
+      return action.state
+    case 'derive': {
+      const parents = new Set(action.docs.map((d) => d.parentId)), from = new Set(action.from), step = state.step + 1
+      const ids = action.docs.map((d) => d.id)
+      const before = docs.map((d) => (from.has(d.id) ? { ...d, folded: d.folded && !parents.has(d.id), future: [] } : d))
+      const next = {
+        ...state, docs: treeOrder([...before, ...action.docs]), step, made: [...state.made, { step, ids, from: action.from }],
+        unmade: state.unmade.filter((u) => !u.from.some((id) => from.has(id))),
+      }
+      return action.show ? { ...next, shown: new Set(ids), activeId: ids[0]! } : next
+    }
+    case 'fold':
+      return { ...state, docs: docs.map((d) => (d.id === action.id ? { ...d, folded: !d.folded } : d)) }
+    case 'open':
+      if (action.quietly && docs.length) return { ...state, docs: [...docs, action.doc] }
+      return { ...state, docs: [...docs, action.doc], shown: new Set([action.doc.id]), activeId: action.doc.id }
+    case 'close': {
+      const next = without(state, action.ids)
+      const there = new Set(next.docs.map((d) => d.id))
+      return { ...next, made: next.made.filter((m) => m.ids.some((id) => there.has(id))), unmade: next.unmade.filter((u) => u.from.some((id) => there.has(id))) }
+    }
+    case 'show': {
+      const { id, mode } = action
+      if (mode === 'range') return { ...state, shown: between(treeRows(docs).map((r) => r.doc), state.activeId, id) } // (from the one last clicked, which stays so)
+      const next = mode === 'toggle' ? toggled(shown, id) : new Set([id])
+      if (!next.size) return state
+      return { ...state, shown: next, activeId: next.has(id) ? id : docs.find((d) => next.has(d.id))!.id }
+    }
+    case 'moveDocs': {
+      const { parentId, ids, to } = action
+      const there = docs.filter((d) => d.parentId === parentId), stays = (d: OpenDocument) => !ids.has(d.id)
+      const moving = docs.filter((d) => ids.has(d.id)).map((d) => ({ ...d, parentId }))
+      const order = [...there.slice(0, to).filter(stays), ...moving, ...there.slice(to).filter(stays)]
+      return { ...state, docs: treeOrder([...docs.filter((d) => stays(d) && d.parentId !== parentId), ...order]) }
+    }
+    case 'rename':
+      return edit((d) => (d.id === action.id && d.name !== action.name ? { name: action.name } : null))
+    case 'saved':
+      return { ...state, docs: docs.map((d) => (d.id === action.id ? { ...d, saved: action.pages } : d)) }
+
+    case 'select': {
+      const { pageId: id, mode } = action
+      const activeId = visible.find((d) => d.pages.some((p) => p.id === id))?.id ?? state.activeId
+      if (mode === 'range' || mode === 'extend') {
+        const all = visible.flatMap((d) => d.pages)
+        const anchor = all.some((p) => p.id === state.anchor) ? state.anchor : id
+        const range = between(all, anchor, id)
+        return { ...withSelection(mode === 'extend' ? new Set([...selected, ...range]) : range), activeId, anchor, cursor: id }
+      }
+      if (mode === 'add') return { ...withSelection(new Set([...selected, id])), activeId, anchor: id, cursor: id }
+      return { ...withSelection(mode === 'toggle' ? toggled(selected, id) : new Set([id])), activeId, anchor: id, cursor: id }
+    }
+    case 'selectThese':
+      return withSelection(action.ids)
+    case 'selectAll':
+      return withSelection(new Set(visible.flatMap((d) => d.pages.map((p) => p.id))))
+
+    case 'rotate':
+      return edit((d) => (d.pages.some((p) => action.ids.has(p.id))
+        ? { pages: d.pages.map((p) => (action.ids.has(p.id) ? { ...p, rotation: p.rotation + action.by } : p)) } : null))
+    case 'lay':
+      return edit((d) => (d.pages.some((p) => action.over.has(p.id)) ? { pages: d.pages.map((p) => (action.over.has(p.id) ? { ...p, over: action.over.get(p.id)! } : p)) } : null))
+    case 'remove': {
+      const stays = (p: Page) => !action.ids.has(p.id)
+      const all = visible.flatMap((d) => d.pages), first = all.findIndex((p) => !stays(p))
+      // (a PDF has at least one page)
+      if (first < 0 || docs.some((d) => !d.pages.some(stays))) return state
+      const left = all.filter(stays), cursor = (left[first] ?? left.at(-1)!).id
+      const next = edit((d) => (d.pages.every(stays) ? null : { pages: d.pages.filter(stays) }))
+      return { ...next, docs: next.docs.map(selectionThere), anchor: cursor, cursor }
+    }
+    case 'send': {
+      const moving = action.copies ?? docs.flatMap((d) => d.pages.filter((p) => action.ids.has(p.id)))
+      const ids = new Set(moving.map((p) => p.id))
+      const target = docs.find((d) => d.id === action.docId)
+      const emptied = docs.some((d) => d !== target && d.pages.length > 0 && d.pages.every((p) => ids.has(p.id)))
+      if (!moving.length || !target || target.missing || emptied) return state
+      const stays = (p: Page) => !ids.has(p.id)
+      const next = edit((d) => {
+        if (d === target) {
+          const pages = [...d.pages.slice(0, action.to).filter(stays), ...moving, ...d.pages.slice(action.to).filter(stays)]
+          return pages.length === d.pages.length && pages.every((p, i) => p === d.pages[i]) ? null : { pages }
+        }
+        return d.pages.every(stays) ? null : { pages: d.pages.filter(stays) }
+      })
+      // (selected pages stay so where they go, others stay as they were)
+      return next === state ? state : {
+        ...next, docs: next.docs.map((d) => (d.id === target.id ? { ...d, selected: new Set(d.pages.filter((p) => selected.has(p.id) || d.selected.has(p.id)).map((p) => p.id)) } : selectionThere(d))),
+      }
+    }
+    case 'move':
+      return edit((d) => {
+        if (d.id !== action.docId) return null
+        const pages = moved(d.pages, d.selected, action.to)
+        return pages.every((p, i) => p === d.pages[i]) ? null : { pages }
+      })
+
+    // Undone: the last step among the documents shown, in all those it changed (pages moved from one to another are back
+    // in both). Done again: the first one undone.
+    case 'undo': {
+      const step = undoStep(state)
+      if (step === null) return state
+      const made = state.made.find((m) => m.step === step)
+      if (!made) return { ...state, docs: docs.map((d) => (d.past.at(-1)?.step === step ? back(d) : d)) }
+      // made then: they go, with those made of them since
+      const ids = new Set(made.ids)
+      for (const d of docs) if (d.parentId && ids.has(d.parentId)) ids.add(d.id) // (in the tree's order: parents first)
+      const taken = docs.filter((d) => ids.has(d.id))
+      const next = without(state, ids, made.from)
+      return { ...next, made: state.made.filter((m) => m !== made), unmade: [{ ...made, docs: taken }, ...state.unmade] }
+    }
+    case 'redo': {
+      const step = redoStep(state)
+      if (step === null) return state
+      const again = state.unmade.find((u) => u.step === step)
+      if (!again) return { ...state, docs: docs.map((d) => (d.future[0]?.step === step ? forth(d) : d)) }
+      const there = new Set([...docs, ...again.docs].map((d) => d.id))
+      const returned = again.docs.map((d) => (d.parentId && !there.has(d.parentId) ? { ...d, parentId: null } : d))
+      const { docs: _, ...made } = again
+      return { ...state, docs: treeOrder([...docs, ...returned]), made: [...state.made, made], unmade: state.unmade.filter((u) => u !== again) }
+    }
+    // (all the steps, one by one: each can then be done again, or undone, by itself)
+    case 'undoAll':
+    case 'redoAll': {
+      const type = action.type === 'undoAll' ? 'undo' : 'redo'
+      for (let now = state; ; ) {
+        const next = reduce(now, { type })
+        if (next === now) return now
+        now = next
+      }
+    }
+  }
+}
+
+/** The step Undo takes back, or Redo does again, for the documents shown; null if there's none */
+export function undoStep(state: State): number | null {
+  const visible = shownDocs(state), ids = new Set(visible.map((d) => d.id)), there = new Set(state.docs.map((d) => d.id))
+  const steps = visible.flatMap((d) => d.past.at(-1)?.step ?? [])
+  for (const m of state.made) if (m.ids.some((id) => there.has(id)) && [...m.ids, ...m.from].some((id) => ids.has(id))) steps.push(m.step)
+  return steps.length ? Math.max(...steps) : null
+}
+export function redoStep(state: State): number | null {
+  const visible = shownDocs(state), ids = new Set(visible.map((d) => d.id))
+  const steps = visible.flatMap((d) => d.future[0]?.step ?? [])
+  for (const u of state.unmade) if (u.from.some((id) => ids.has(id))) steps.push(u.step)
+  return steps.length ? Math.min(...steps) : null
+}
+
+/** Some documents taken out: those under them move up, and if none is left in the workspace, another is shown (`rather` those) */
+function without(state: State, ids: ReadonlySet<string>, rather: string[] = []): State {
+  const byId = new Map(state.docs.map((d) => [d.id, d]))
+  const above = (id: string | null): string | null => (id && ids.has(id) ? above(byId.get(id)?.parentId ?? null) : id)
+  const docs = treeOrder(state.docs.filter((d) => !ids.has(d.id)).map((d) => (d.parentId && ids.has(d.parentId) ? { ...d, parentId: above(d.parentId) } : d)))
+  const at = state.docs.slice(0, state.docs.findIndex((d) => ids.has(d.id))).length
+  return showSome({ ...state, docs }, rather, at)
+}
+
+/** Sees to it that what's shown is there, and something is */
+export function showSome(state: State, rather: string[] = [], at = 0): State {
+  const { docs } = state
+  let shown = docs.filter((d) => state.shown.has(d.id))
+  if (!shown.length) shown = docs.filter((d) => rather.includes(d.id))
+  if (!shown.length && docs.length) shown = [docs[at] ?? docs.at(-1)!]
+  const activeId = shown.some((d) => d.id === state.activeId) ? state.activeId : (shown[0]?.id ?? null)
+  return { ...state, shown: new Set(shown.map((d) => d.id)), activeId }
+}
+
+/** With only pages that are there selected */
+const selectionThere = (d: OpenDocument): OpenDocument =>
+  (d.selected.size ? { ...d, selected: new Set(d.pages.filter((p) => d.selected.has(p.id)).map((p) => p.id)) } : d)
+
+function at(doc: OpenDocument, { name, pages }: Content): OpenDocument {
+  const there = new Set(pages.map((p) => p.id))
+  return { ...doc, name, pages, selected: new Set([...doc.selected].filter((id) => there.has(id))) }
+}
+function back(doc: OpenDocument): OpenDocument {
+  const to = doc.past.at(-1)!
+  return { ...at(doc, to), past: doc.past.slice(0, -1), future: [{ name: doc.name, pages: doc.pages, step: to.step }, ...doc.future] }
+}
+function forth(doc: OpenDocument): OpenDocument {
+  const to = doc.future[0]!
+  return { ...at(doc, to), past: [...doc.past, { name: doc.name, pages: doc.pages, step: to.step }], future: doc.future.slice(1) }
+}

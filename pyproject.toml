@@ -1,0 +1,17 @@
+# The development environment only (nothing here is shipped): `uv sync` puts Node.js, npm and the browser tests'
+# Playwright in .venv. The app itself is in apps/ and packages/ (see package.json).
+[project]
+name = "pdfcat-dev"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "nodejs-wheel>=24,<25",
+    "playwright",
+    "pypdf>=7.3.0",
+]
+
+[tool.uv]
+package = false

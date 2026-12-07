@@ -1,0 +1,73 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* The components' own classes, whichever app imports this */
+@source "./";
+
+/* dark: the system's choice, or data-theme on <html> */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) { &:where(:root:not([data-theme="light"]) *, :root:not([data-theme="light"])) { @slot; } }
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+}
+
+/* Colours: tabcat's greys with a red of our own (as a PDF reader's), under shadcn/ui's names. light-dark() follows color-scheme, so each is written once. */
+:root {
+  color-scheme: light dark;
+  --radius: 10px;
+  --background: light-dark(#f4f2ef, #18171a);
+  --foreground: light-dark(#24211e, #ebe8e4);
+  --card: light-dark(#ffffff, #222125);
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: light-dark(#d31510, #ff6f61);
+  --primary-foreground: light-dark(#ffffff, #18171a);
+  --secondary: light-dark(#ebe6df, #2c2a30);
+  --secondary-foreground: var(--foreground);
+  --muted: light-dark(#faf9f7, #1d1c20);
+  --muted-foreground: light-dark(#6b645d, #9a958f);
+  --accent: light-dark(#e8e2da, #2c2a30);
+  --accent-foreground: var(--foreground);
+  --selected: light-dark(#fde2df, #46211e);
+  --destructive: light-dark(#c43a30, #e5695f);
+  --border: light-dark(#e4e0da, #34323a);
+  --input: light-dark(#d6d0c8, #44414b);
+  --ring: var(--primary);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-selected: var(--selected);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --ease-out-soft: cubic-bezier(.22, 1, .36, 1); /* (as easeOutSoft in motion.ts) */
+  /* system fonts only: the editor loads nothing from other sites */
+  --font-sans: "Pretendard", system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  ::selection { background: color-mix(in srgb, var(--primary) 28%, transparent); }
+  body { @apply bg-background text-foreground font-sans text-sm antialiased; }
+}

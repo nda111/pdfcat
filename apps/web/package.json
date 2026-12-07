@@ -1,0 +1,36 @@
+{
+  "name": "@pdfcat/web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aiden0z/pptx-renderer": "^1.4.0",
+    "@cantoo/pdf-lib": "^2.11.1",
+    "@pdfcat/ui": "*",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/kor": "^1.0.0",
+    "@tesseract.js-data/kor_vert": "^1.0.0",
+    "cn": "^0.5.2",
+    "docx-preview": "^0.4.1",
+    "lucide-react": "^1.88.0",
+    "marked": "^18.4.0",
+    "motion": "^15.0.1",
+    "pdfjs-dist": "^6.5.438",
+    "pptxgenjs": "^4.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sonner": "^2.0.8",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.1"
+  }
+}

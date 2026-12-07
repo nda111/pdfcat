@@ -1,0 +1,23 @@
+@import "@pdfcat/ui/styles.css";
+
+/* A page's text, laid by pdf.js over its drawing: unseen, there to be selected (after pdf.js's own pdf_viewer.css) */
+.text-layer {
+  --scale-round-x: 1px; --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; forced-color-adjust: none;
+  -webkit-text-size-adjust: none; text-size-adjust: none;
+
+  :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0 0; user-select: text; }
+  > :not(.markedContent), .markedContent span:not(.markedContent) {
+    --font-height: 0; --scale-x: 1; --rotate: 0deg;
+    font-size: calc(var(--text-scale-factor) * var(--font-height));
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(calc(1 / var(--min-font-size)));
+  }
+  /* (line ends are put at the sheet's left edge: selected, they'd be a box there) */
+  br::selection { background: transparent; }
+  .markedContent { display: contents; }
+  &[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+  &[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+  &[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
+}
