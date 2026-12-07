@@ -1,10 +1,11 @@
 // The open documents and everything done to them: plain data and a reducer, so each step can be undone.
+import type { Marks } from './marks'
 import { formatRanges } from './ranges'
 
 /** What's left of a page, in parts of it as it is in its file (0 to 1) */
 export type Crop = { left: number; top: number; width: number; height: number }
 
-export type Page = {
+export type Page = Marks & {
   id: string
   sourceId: string // the file it's from
   index: number // in that file
@@ -94,6 +95,7 @@ export type Action =
   | { type: 'rotate'; ids: ReadonlySet<string>; by: 90 | -90 }
   | { type: 'lay'; over: ReadonlyMap<string, NonNullable<Page['over']>> } // text over pages, by their ids
   | { type: 'crop'; crops: ReadonlyMap<string, Crop | null> } // by pages' ids; null: as they were
+  | { type: 'mark'; ids: ReadonlySet<string>; marks: Marks } // (undefined: taken away; a key that isn't there: as it is)
   | { type: 'remove'; ids: ReadonlySet<string> }
   | { type: 'move'; docId: string; to: number } // its selected pages, to before the page at `to` (the count: to the end)
   | { type: 'send'; ids: ReadonlySet<string>; docId: string; to: number; copies?: Page[] } // pages, into that document (copies: those, instead)
@@ -270,6 +272,8 @@ export function reduce(state: State, action: Action): State {
       return edit((d) => (d.pages.some((p) => action.over.has(p.id)) ? { pages: d.pages.map((p) => (action.over.has(p.id) ? { ...p, over: action.over.get(p.id)! } : p)) } : null))
     case 'crop':
       return edit((d) => (d.pages.some((p) => action.crops.has(p.id)) ? { pages: d.pages.map((p) => (action.crops.has(p.id) ? { ...p, crop: action.crops.get(p.id) ?? undefined } : p)) } : null))
+    case 'mark':
+      return edit((d) => (d.pages.some((p) => action.ids.has(p.id)) ? { pages: d.pages.map((p) => (action.ids.has(p.id) ? { ...p, ...action.marks } : p)) } : null))
     case 'remove': {
       const stays = (p: Page) => !action.ids.has(p.id)
       const all = visible.flatMap((d) => d.pages), first = all.findIndex((p) => !stays(p))

@@ -1,4 +1,5 @@
 import { toShown } from '../crop'
+import { writtenOn } from '../marks'
 import { merge, newDocument, partOf, type OpenDocument, type Page } from '../documents'
 import { zip } from '../zip'
 import type { Block } from './layout'
@@ -81,7 +82,18 @@ function download(blob: Blob, name: string) {
 export type ImageType = 'image/png' | 'image/jpeg'
 const PNG = { description: 'PNG', accept: { 'image/png': ['.png'] } }, JPEG = { description: 'JPEG', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } }
 
-/** A page as a picture, turned and cropped as it is */
+/** A page as a picture, turned and cropped as it is, with what's written on it; `all`: its document's pages, which tell its number */
+export async function pictureOf(page: Page, all: Page[], type: ImageType, dpi?: number, signal?: AbortSignal): Promise<Blob> {
+  if (!page.watermark && !page.numbering) return pageImage(page, type, dpi, signal)
+  const source = await openSource(await build({ ...asOne, pages: [page] }, all))
+  try {
+    return await pageImage(newDocument('', source.id, 1).pages[0]!, type, dpi, signal)
+  } finally {
+    closeSource(source.id)
+  }
+}
+
+/** The page's own drawing as a picture, without that */
 export async function pageImage(page: Page, type: ImageType, dpi = 200, signal = new AbortController().signal, without?: 'text'): Promise<Blob> {
   const source = getSource(page.sourceId)!
   const { width, height } = source.sizes[page.index]!
@@ -116,7 +128,7 @@ export async function savePages(docs: OpenDocument[], picked: ReadonlySet<string
   if (handle === null) return null
   const ending = handle?.name.split('.').at(-1)!.toLowerCase()
   const type = single && ending === 'png' ? 'image/png' : single && /^jpe?g$/.test(ending ?? '') ? 'image/jpeg' : null
-  const blob = type ? await pageImage(made.pages[0]!, type) : await build(made)
+  const blob = type ? await pictureOf(made.pages[0]!, made.pages, type) : await build(made)
   if (handle) await putInto(handle, blob)
   else download(blob, fileName(made.name))
   return handle?.name ?? fileName(made.name)
@@ -166,8 +178,8 @@ export async function askForExport(what: Export): Promise<{ handle?: FileHandle;
 export async function exportAs(what: Export, { handle, name }: { handle?: FileHandle; name: string }, progress: (done: number) => void, signal: AbortSignal) {
   if (what.as === 'image/png' || what.as === 'image/jpeg') return exportImages(what.as, what.dpi, what.from, { handle, name }, progress, signal)
   const given = what.from.flatMap((f) => f.pages.map((p) => p.page))
-  // (cropped ones are taken from a file where they are so: everything on them is then where it's seen)
-  const cropped = given.some((p) => p.crop) ? await openSource(await build({ ...what.from[0]!.doc, pages: given, original: null })) : null
+  // (those cropped or written on are taken from a file where they are so: everything on them is then where it's seen)
+  const cropped = given.some((p) => p.crop || p.watermark || p.numbering) ? await openSource(await build({ ...asOne, pages: given }, ...what.from.map((f) => f.doc.pages))) : null
   try {
     await exportPages(what as TextExport, cropped ? newDocument(name, cropped.id, given.length).pages : given, { handle, name }, progress, signal)
   } finally {
@@ -211,7 +223,7 @@ async function exportImages(type: ImageType, dpi: number, from: Picked, { handle
     for (let n = 2; taken.has(first); n++) first = `${stem(doc)} (${n})`
     taken.add(first)
     const digits = String(doc.pages.length).length
-    return pages.map(({ page, number }) => ({ page, name: `${first}-${String(number).padStart(digits, '0')}.${ending}` }))
+    return pages.map(({ page, number }) => ({ page, all: doc.pages, name: `${first}-${String(number).padStart(digits, '0')}.${ending}` }))
   })
   const single = files.length === 1
   const parts: Blob[] = []
@@ -221,7 +233,7 @@ async function exportImages(type: ImageType, dpi: number, from: Picked, { handle
     const pack = zip(put)
     for (const [i, file] of files.entries()) {
       signal.throwIfAborted()
-      const image = await pageImage(file.page, type, dpi, signal)
+      const image = await pictureOf(file.page, file.all, type, dpi, signal)
       if (single) await put(image)
       else await pack.add(file.name, image)
       progress((i + 1) / files.length)
@@ -240,7 +252,8 @@ let printing: HTMLIFrameElement | undefined
 
 /** Prints documents, one after another as if merged: the PDF itself, through the browser's own viewer, not this page */
 export async function print(docs: OpenDocument[]) {
-  const blob = await build(docs.length > 1 ? merge(docs, docs.map((d) => d.name).join(', ')) : docs[0]!)
+  // (each with its own page numbers)
+  const blob = await (docs.length > 1 ? build({ ...asOne, pages: docs.flatMap((d) => d.pages), mergedFrom: [], name: docs.map((d) => d.name).join(', ') }, ...docs.map((d) => d.pages)) : build(docs[0]!))
   if (printing) URL.revokeObjectURL(printing.src)
   printing?.remove() // (the one before: kept till now, as its dialog may have been open)
   const frame = (printing = document.createElement('iframe'))
@@ -255,7 +268,11 @@ export async function print(docs: OpenDocument[]) {
   frame.contentWindow!.print()
 }
 
-async function build(doc: OpenDocument): Promise<Blob> {
+/** For some pages by themselves */
+const asOne = { baseId: '', original: null, mergedFrom: null, name: '' }
+
+/** (`all`: the pages of the documents its pages are from, where they're numbered, if not its own) */
+async function build(doc: Pick<OpenDocument, 'pages' | 'original' | 'baseId' | 'mergedFrom' | 'name'>, ...all: Page[][]): Promise<Blob> {
   if (doc.pages === doc.original) return getSource(doc.baseId)!.blob // (nothing changed: the file as it was)
   const ids = [...new Set([...doc.pages.map((p) => p.sourceId), ...doc.pages.flatMap((p) => p.over?.sourceId ?? [])])]
   const arrangement: Arrangement = {
@@ -263,6 +280,7 @@ async function build(doc: OpenDocument): Promise<Blob> {
       source: ids.indexOf(sourceId), index, rotation, crop, over: over && { source: ids.indexOf(over.sourceId), index: over.index },
     })),
     base: Math.max(0, ids.indexOf(doc.baseId)), derived: !doc.original,
+    written: await writtenOn(doc, all.length ? all : [doc.pages]),
     title: doc.mergedFrom ? doc.name.replace(/\.pdf$/i, '') : undefined,
   }
   return write({ blobs: ids.map((id) => getSource(id)!.blob), arrangement })

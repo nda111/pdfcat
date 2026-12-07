@@ -1,3 +1,4 @@
+import { changeSmoothly } from '@pdfcat/ui/lib/smoothly'
 import { useSyncExternalStore } from 'react'
 
 // The editor's text. English is the source: every other language has the same keys (checked by the types).
@@ -7,13 +8,36 @@ const en = {
   documents: 'Open documents',
   tools: 'Tools',
   language: 'Language',
+  languageAuto: 'Browser default',
   organize: 'Organize pages',
+  edit: 'Edit pages',
   convert: 'Convert',
+  watermark: 'Watermark',
+  watermarkText: 'DRAFT',
+  watermarkHint: 'It goes on the pages shown here: those selected, or all.',
+  numbering: 'Page numbers',
+  numberingHint: 'They go on the pages shown here, and follow when pages are moved. The first one has the number you set.',
+  numberPlace: 'Place',
+  numberStart: 'Start at',
+  'top left': 'Top left',
+  'top center': 'Top center',
+  'top right': 'Top right',
+  'bottom left': 'Bottom left',
+  'bottom center': 'Bottom center',
+  'bottom right': 'Bottom right',
+  markColor: 'Color',
+  markSize: 'Size',
+  markOpacity: 'Opacity',
+  markAngle: 'Angle',
+  markTiled: 'Repeat over the page',
+  markUnder: 'Behind the content',
+  markRemove: 'Remove from these pages',
+  markMissing: 'These characters can’t be written: {letters}',
   merge: 'Merge files',
   split: 'Split',
   extract: 'Extract pages',
-  rotateLeft: 'Rotate left',
-  rotateRight: 'Rotate right',
+  rotateLeft: 'Rotate counterclockwise',
+  rotateRight: 'Rotate clockwise',
   remove: 'Delete pages',
   crop: 'Crop pages',
   cropText: 'Drag the frame on a page. What’s cut off is only hidden: it stays in the file.',
@@ -97,6 +121,10 @@ const en = {
   zoom: 'Zoom',
   zoomReset: 'Back to 100%',
   rename: 'Rename',
+  layout: 'Layout',
+  layoutWorkspace: 'Workspace only',
+  layoutBoth: 'Workspace and page view',
+  layoutView: 'Page view only',
   preview: 'Page view',
   viewAll: 'All pages',
   viewPages: 'Pages {range}',
@@ -110,7 +138,6 @@ const en = {
   dropNot: 'Files of this kind can’t be opened',
   linkInside: 'Show where this leads',
   linkTarget: 'Where the link leads',
-  goTo: 'Go to',
   linkGone: 'The page this leads to isn’t in the document any more.',
   linkTitle: 'Open this link in a new tab?',
   linkOpen: 'Open',
@@ -191,13 +218,36 @@ const ko: typeof en = {
   documents: '열린 문서',
   tools: '도구',
   language: '언어',
+  languageAuto: '브라우저 기본값',
   organize: '페이지 정리',
+  edit: '페이지 편집',
   convert: '변환',
-  merge: '파일 병합',
-  split: '분할',
+  watermark: '워터마크',
+  watermarkText: '초안',
+  watermarkHint: '여기 보이는 페이지(선택한 페이지, 없으면 전체)에 들어갑니다.',
+  numbering: '페이지 번호',
+  numberingHint: '여기 보이는 페이지에 들어가고, 순서를 바꾸면 번호도 따라 바뀝니다. 첫 페이지가 시작 번호입니다.',
+  numberPlace: '위치',
+  numberStart: '시작 번호',
+  'top left': '왼쪽 위',
+  'top center': '가운데 위',
+  'top right': '오른쪽 위',
+  'bottom left': '왼쪽 아래',
+  'bottom center': '가운데 아래',
+  'bottom right': '오른쪽 아래',
+  markColor: '색',
+  markSize: '크기',
+  markOpacity: '불투명도',
+  markAngle: '각도',
+  markTiled: '페이지 전체에 반복',
+  markUnder: '내용 뒤에 두기',
+  markRemove: '이 페이지들에서 지우기',
+  markMissing: '쓸 수 없는 글자: {letters}',
+  merge: '합치기',
+  split: '나누기',
   extract: '페이지 추출',
-  rotateLeft: '왼쪽으로 회전',
-  rotateRight: '오른쪽으로 회전',
+  rotateLeft: '반시계 방향으로 회전',
+  rotateRight: '시계 방향으로 회전',
   remove: '페이지 삭제',
   crop: '페이지 자르기',
   cropText: '페이지 위의 틀을 끌어 남길 부분을 정하세요. 잘린 부분은 가려질 뿐 파일에는 남습니다.',
@@ -219,7 +269,7 @@ const ko: typeof en = {
   makePdf: 'PDF로 변환',
   makeText: '어떤 파일을 변환할까요? 변환하면 새 문서로 열립니다. 글꼴은 비슷한 무료 글꼴로 바뀝니다.',
   fromImages: '이미지',
-  exportAs: '다른 형식으로 내보내기',
+  exportAs: '내보내기',
   exportDo: '내보내기',
   exportNoText: '내보낼 글자가 없는 페이지입니다. 스캔본이라면 먼저 “글자 인식 (OCR)”을 사용하세요.',
   exportLayout: '글자의 위치와 크기로 제목, 문단, 단을 알아냅니다. 이미지와 표는 옮기지 않습니다.',
@@ -229,8 +279,8 @@ const ko: typeof en = {
   editableText: '문단마다 줄 위치를 맞춘 글상자가 되고 선과 도형은 도형이 됩니다. 글꼴이 조금 달라 보일 수 있습니다. 끄면 페이지가 보이는 그대로 그림이 됩니다.',
   formatText: '텍스트',
   ocrPages: '글자 인식 (OCR)',
-  ocrNone: '이미 글자가 들어 있는 페이지입니다.',
-  ocrDone: '{n}페이지의 글자를 인식했습니다. 이제 선택하고 검색할 수 있습니다.',
+  ocrNone: '인식할 문자가 없습니다.',
+  ocrDone: '{n} 페이지의 글자를 인식했습니다. 이제 선택하고 검색할 수 있습니다.',
   ocrFailed: '글자를 인식하지 못했습니다.',
   made: '{name} 문서를 만들었습니다.',
   look: '보기',
@@ -274,27 +324,30 @@ const ko: typeof en = {
   emptyTitle: 'PDF를 열어 시작하세요',
   emptyText: '파일을 여기에 끌어다 놓거나 직접 선택하세요. 파일은 브라우저 밖으로 나가지 않습니다.',
   pages: '페이지',
-  page: '{n}페이지',
-  pageCount: '{n}페이지',
+  page: '{n} 페이지',
+  pageCount: '{n} 페이지',
   selectedCount: '{n}개 선택됨',
   size: '화면에 보이는 페이지 크기',
   zoom: '배율',
   zoomReset: '100%로 되돌리기',
   rename: '이름 수정',
+  layout: '화면 구성',
+  layoutWorkspace: '워크스페이스만',
+  layoutBoth: '워크스페이스와 페이지 보기',
+  layoutView: '페이지 보기만',
   preview: '페이지 보기',
   viewAll: '전체 페이지',
-  viewPages: '{range}페이지',
+  viewPages: '{range} 페이지',
   previewSize: '페이지 보기의 크기',
   fit: '맞춤',
   fitWidth: '가로 맞춤',
   fitHeight: '세로 맞춤',
-  fitFree: '자율',
+  fitFree: '자유 배율',
   dropHere: '여기에 놓아서 열기',
   dropText: 'PDF는 그대로 열리고, 이미지와 Office 파일은 PDF로 변환됩니다.',
   dropNot: '열 수 없는 종류의 파일입니다',
   linkInside: '가리키는 곳 보기',
   linkTarget: '링크가 가리키는 곳',
-  goTo: '이동',
   linkGone: '연결된 페이지가 문서에 더 이상 없습니다.',
   linkTitle: '새 탭에서 이 링크를 열까요?',
   linkOpen: '열기',
@@ -306,7 +359,7 @@ const ko: typeof en = {
   dropFolderText: 'PDF 파일이나 이미지를 놓아 주세요.',
   dropImages: '이미지를 놓아서 추가',
   ocr: '글자를 선택할 수 있게 하기 (OCR, 한국어와 영어)',
-  splitDoc: '분할…',
+  splitDoc: '나누기…',
   extFailed: '그 페이지에서 {name} 파일을 읽지 못했습니다. 내려받은 뒤 파일로 열어 보세요.',
   extNotPdf: '{name} 파일은 PDF가 아닙니다.',
   extFileAccess: '컴퓨터에 있는 PDF를 브라우저에서 바로 열려면 한 번 허용해야 합니다. chrome://extensions → pdfcat → 세부정보 → “파일 URL에 대한 액세스 허용”. 또는 파일을 여기에 끌어다 놓으세요.',
@@ -323,26 +376,26 @@ const ko: typeof en = {
   closeMany: '{n}개 닫기',
   closeOthers: '다른 문서 닫기',
   closeManyTitle: '문서 {n}개의 변경 사항을 저장할까요?',
-  mergeThese: '{n}개 병합…',
+  mergeThese: '{n}개 합치기…',
   missing: '파일을 찾을 수 없음',
   missingText: 'pdfcat이 이 브라우저에 보관하던 사본이 없어졌습니다. 파일이 남아 있다면 다시 열어 주세요.',
   removeFromList: '목록에서 제거',
   reopen: '{name} 다시 열기',
-  mergedFrom: '{names}에서 병합',
+  mergedFrom: '{names} 합침',
   saveMany: '{n}개 저장',
   savedMany: '문서 {n}개를 저장했습니다.',
   extracted: '{name} 문서로 추출했습니다.',
-  splitTitle: '{name} 분할',
-  splitText: '나눈 부분은 각각 새 문서가 됩니다. 원본은 그대로 남습니다.',
-  splitEvery: '부분마다 페이지 수',
+  splitTitle: '{name} 나누기',
+  splitText: 'PDF를 여러 구간으로 나눕니다.',
+  splitEvery: '균등 분할',
   splitSelected: '선택한 페이지 앞에서 나누기',
   splitRanges: '범위 지정',
   splitInto: '문서 {n}개',
   splitWrong: '1부터 {n}까지의 페이지 번호로 입력하세요. 예: 1-3, 4-',
   splitTooMany: '{n}개보다 많이 나뉩니다. 더 크게 나눠 주세요.',
   splitDone: '문서 {n}개로 나눴습니다.',
-  mergeText: '선택한 문서를 이 순서대로 이어 새 문서를 만듭니다. 원본은 그대로 남습니다.',
-  mergeDo: '{n}개 병합',
+  mergeText: '선택한 문서를 이어 붙입니다.',
+  mergeDo: '{n}개 합치기',
   merged: '합본',
   name: '이름',
   reorder: '{name} 옮기기: 끌거나 위아래 방향키',
@@ -373,38 +426,46 @@ export type TextKey = keyof typeof en
 const texts = { en, ko }
 export type Lang = keyof typeof texts
 export const LANGS: { value: Lang; label: string }[] = [{ value: 'en', label: 'English' }, { value: 'ko', label: '한국어' }]
+/** 'auto': the browser's */
+export type LangChoice = Lang | 'auto'
 
 // The language chosen, kept in this browser (and the same in every tab); none chosen: the browser's, if there's text in it
 const KEY = 'pdfcat:lang'
 const isLang = (name: string | null | undefined): name is Lang => !!name && name in texts
-function current(): Lang {
-  let kept: string | null = null
+function chosen(): LangChoice {
   try {
-    kept = localStorage.getItem(KEY)
-  } catch { /* not allowed */ }
-  return [kept, ...navigator.languages.map((l) => l.toLowerCase().split('-')[0]).slice(0, 1)].find(isLang) ?? 'en'
+    const kept = localStorage.getItem(KEY)
+    return isLang(kept) ? kept : 'auto'
+  } catch { return 'auto' } // (not allowed)
 }
-let lang = current()
+let choice = chosen()
+const langOf = (c: LangChoice): Lang => {
+  const browsers = navigator.language.toLowerCase().split('-')[0]
+  return c !== 'auto' ? c : isLang(browsers) ? browsers : 'en'
+}
+let lang = langOf(choice)
 const listeners = new Set<() => void>()
-function use(to: Lang) {
-  lang = to
-  document.documentElement.lang = to
+function use(to: LangChoice) {
+  choice = to
+  lang = langOf(to)
+  document.documentElement.lang = lang
   listeners.forEach((tell) => tell())
 }
-use(lang)
-window.addEventListener('storage', (e) => { if (e.key === KEY) use(current()) })
+use(choice)
+window.addEventListener('storage', (e) => { if (e.key === KEY || e.key === null) changeSmoothly(() => use(chosen())) })
 
-export function setLang(to: Lang) {
+export function setLang(to: LangChoice) {
   try {
-    localStorage.setItem(KEY, to)
+    if (to === 'auto') localStorage.removeItem(KEY)
+    else localStorage.setItem(KEY, to)
   } catch { /* not allowed: it isn't kept */ }
-  use(to)
+  changeSmoothly(() => use(to))
 }
-/** For the app as a whole, which is drawn anew in another language */
+/** What's chosen; for the app as a whole, too, which is drawn anew in another language */
 export const useLang = () => useSyncExternalStore((tell) => {
   listeners.add(tell)
   return () => void listeners.delete(tell)
-}, () => lang)
+}, () => choice)
 
 export const t = (key: TextKey, vars: Record<string, string> = {}) =>
   texts[lang][key].replace(/\{(\w+)\}/g, (whole, name: string) => vars[name] ?? whole)

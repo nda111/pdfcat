@@ -1,4 +1,5 @@
 import { Button } from '@pdfcat/ui/components/button'
+import { Segmented } from '@pdfcat/ui/components/segmented'
 import { Toaster } from '@pdfcat/ui/components/toaster'
 import { Tooltips } from '@pdfcat/ui/components/tooltips'
 import { ChangingText } from '@pdfcat/ui/components/changing-text'
@@ -6,25 +7,26 @@ import { ZoomControl } from '@pdfcat/ui/components/zoom-control'
 import { isTyping, keyOf } from '@pdfcat/ui/lib/keys'
 import { onFolding, roomToCome } from '@pdfcat/ui/lib/folding'
 import { fade, transitions } from '@pdfcat/ui/motion'
-import { FileUp, Redo2, Save, Undo2 } from 'lucide-react'
+import { BookOpen, Columns2, FileUp, LayoutGrid, Undo2 } from 'lucide-react'
 import { AnimatePresence, motion, type Variants } from 'motion/react'
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { commandFor, type Actions } from './commands'
+import { Controls, type Level } from './Controls'
 import { CloseDialog, ExportDialog, ImagesDialog, LinkDialog, MakeDialog, MergeDialog, SplitDialog, type PickedImage } from './dialogs'
 import { DocumentList } from './DocumentList'
-import { allDocs, isDirty, merge, newDocument, partOf, redoStep, shownDocs, undoStep, usedSources, type OpenDocument } from './documents'
+import { allDocs, isDirty, merge, newDocument, partOf, shownDocs, usedSources, type OpenDocument } from './documents'
 import { DropTarget, useFileDrop } from './DropTarget'
 import { takeFromExtension } from './extension'
 import { chooseFiles, isImage, isPdf, isWriting, type Opened } from './files'
 import { t, useLang } from './i18n'
-import { RedoAll, UndoAll } from './icons'
 import { inTurn, isAbort, job } from './jobs'
 import { Jobs } from './Jobs'
 import { useKept } from './kept'
+import type { MarkKind } from './Marking'
 import type { ImageLayout } from './pdf/images'
 import { openReader } from './pdf/ocr'
-import { askForExport, exportAs, NoTextError, pageImage, print, saveDocuments, savePages, type Export } from './pdf/save'
+import { askForExport, exportAs, NoTextError, pageImage, pictureOf, print, saveDocuments, savePages, type Export } from './pdf/save'
 import { closeSource, getSource, LockedError, openSource, pagePlace, sourceIds } from './pdf/source'
 import { unreadOn } from './pdf/unread'
 import type { TextPage } from './pdf/unseen-text'
@@ -56,7 +58,7 @@ export function App() {
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [saving, setSaving] = useState(false)
   const [asking, setAsking] = useState<Asking | null>(null)
-  const [cropping, setCropping] = useState(false) // pages in the page view
+  const [tool, setTool] = useState<'crop' | MarkKind | null>(null) // what's being done in the page view
   const [images, setImages] = useState<PickedImage[] | null>(null) // to be made into a PDF
   const picker = useRef<HTMLInputElement>(null)
   const opening = useRef(0) // files on their way in
@@ -64,7 +66,7 @@ export function App() {
   const { docs } = state
   const shown = shownDocs(state)
   const active = shown.find((d) => d.id === state.activeId) ?? shown[0]
-  if (cropping && !active) setCropping(false)
+  if (tool && !active) setTool(null)
   const selectedCount = shown.reduce((n, d) => n + d.selected.size, 0)
   const unsaved = docs.some((d) => isDirty(d) && !d.missing)
   const toClose = asking?.what === 'close' ? docs.filter((d) => asking.ids.includes(d.id)) : null
@@ -268,10 +270,10 @@ export function App() {
   }
 
   async function copyImage(picked: ReadonlySet<string>) {
-    const page = shown.flatMap((d) => d.pages.filter((p) => picked.has(p.id)))[0]!
+    const all = shown.find((d) => d.pages.some((p) => picked.has(p.id)))!.pages, page = all.find((p) => picked.has(p.id))!
     try {
       // (given as a promise: the browser allows it only right after the click)
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pageImage(page, 'image/png') })])
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pictureOf(page, all, 'image/png') })])
       toast.success(t('copiedImage'))
     } catch (e) {
       console.error(e)
@@ -317,10 +319,15 @@ export function App() {
     }
     if (active) {
       // (those in the page view: the ones selected, or all. For another, that's selected instead.)
-      actions.crop = () => {
+      const start = (which: 'crop' | MarkKind) => () => {
         if (picked.size !== selectedCount || shown.some((d) => [...d.selected].some((id) => !picked.has(id)))) dispatch({ type: 'selectThese', ids: picked })
-        setCropping(true)
+        showView()
+        setTool(which)
+        ;(document.activeElement as HTMLElement | null)?.blur() // (the keys are for that now)
       }
+      actions.crop = start('crop')
+      actions.watermark = start('watermark')
+      actions.numbering = start('numbering')
       actions.selectAll = () => dispatch({ type: 'selectAll' })
       actions.print = () => void printDocs(shown)
       actions.ocr = () => void ocrPages(picked)
@@ -331,7 +338,10 @@ export function App() {
     if (docs.filter((d) => !d.missing).length > 1) actions.merge = () => setAsking({ what: 'merge' })
     return actions
   }
-  const showInPreview = (pageId: string, down = 0) => setReveal({ pageId, down, time: performance.now() })
+  const showInPreview = (pageId: string, down = 0) => {
+    showView()
+    setReveal({ pageId, down, time: performance.now() })
+  }
   /** A link was followed to a page (which may not be in the preview, where only those selected are: then it's selected too) */
   function goTo(pageId: string | null, down: number) {
     if (!pageId) return void toast.error(t('linkGone'))
@@ -389,6 +399,10 @@ export function App() {
   // The room the workspace and the preview have between them
   const work = useRef<HTMLDivElement>(null), side = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState(0)
+  // What's in it: the workspace, the page view or both (until it's chosen: both, if they fit)
+  const [keptLayout, setKeptLayout] = useKept<'auto' | 'workspace' | 'both' | 'view'>('layout', 'auto')
+  const layout = keptLayout !== 'auto' ? keptLayout : room >= 760 ? 'both' : 'workspace'
+  function showView() { if (layout === 'workspace') setKeptLayout(room >= 540 ? 'both' : 'view') }
   const working = ready && docs.length > 0
   useLayoutEffect(() => {
     if (!working) return
@@ -405,17 +419,13 @@ export function App() {
     }
   }, [working])
 
-  const canUndo = undoStep(state) !== null, canRedo = redoStep(state) !== null, closed = state.closed.at(-1)
-  const controls = active && (
-    <div className="flex items-center gap-1">
-      <HistoryButton icon={<UndoAll />} label={t('undoAll')} disabled={undoStep(state, false) === null} onClick={() => dispatch({ type: 'undoAll' })} />
-      <HistoryButton icon={<Undo2 />} label={t('undo')} keys="Ctrl+Z" disabled={!canUndo} onClick={() => dispatch({ type: 'undo' })} />
-      <HistoryButton icon={<Redo2 />} label={t('redo')} keys="Ctrl+Shift+Z" disabled={!canRedo} onClick={() => dispatch({ type: 'redo' })} />
-      <HistoryButton icon={<RedoAll />} label={t('redoAll')} disabled={redoStep(state, false) === null} onClick={() => dispatch({ type: 'redoAll' })} />
-      <Button size="sm" className="ml-2" title={`${shown.map((d) => d.name).join(', ')} (Ctrl+S)`} disabled={saving} onClick={() => void save(shown)}>
-        <Save /> {shown.length > 1 ? t('saveMany', { n: String(shown.length) }) : t('save')}
-      </Button>
-    </div>
+  const closed = state.closed.at(-1)
+  const controls = (level: Level) => <Controls state={state} level={level} saving={saving} dispatch={dispatch} onSave={() => void save(shown)} />
+  const layoutChoice = (
+    <Segmented
+      label={t('layout')} value={layout} onChange={setKeptLayout}
+      options={[{ value: 'workspace', label: t('layoutWorkspace'), icon: LayoutGrid }, { value: 'both', label: t('layoutBoth'), icon: Columns2 }, { value: 'view', label: t('layoutView'), icon: BookOpen }]}
+    />
   )
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
@@ -437,17 +447,17 @@ export function App() {
                 <motion.div key="work" ref={work} initial="hidden" animate="shown" exit="gone" className="absolute inset-0 flex">
                   <motion.div ref={side} variants={from(-40)} className="flex">
                     <DocumentList
-                      state={state} dispatch={dispatch} onOpen={() => choose('any')} onClose={askToClose}
+                      state={state} head={layoutChoice} dispatch={dispatch} onOpen={() => choose('any')} onClose={askToClose}
                       onSave={(which) => void save(which)} onMerge={() => setAsking({ what: 'merge' })}
                       onSplit={(doc) => setAsking({ what: 'split', id: doc.id, picked: doc.selected })} onPrint={(which) => void printDocs(which)}
                     />
                   </motion.div>
-                  <motion.main variants={fade} className="flex min-w-0 flex-1 flex-col">
+                  <motion.main variants={fade} inert={layout === 'view'} className="flex min-w-0 flex-1 flex-col overflow-hidden">
                     <Workspace
-                      state={state} zoom={zoom} actionsFor={actionsFor} controls={controls} dispatch={dispatch} onClose={(d) => askToClose([d])} onZoom={setZoom}
+                      state={state} hidden={layout === 'view'} zoom={zoom} actionsFor={actionsFor} controls={controls} dispatch={dispatch} onClose={(d) => askToClose([d])} onZoom={setZoom}
                       onReveal={showInPreview} onWouldEmpty={() => toast.error(t('wouldEmpty'))}
                     />
-                    <Jobs />
+                    {layout !== 'view' && <Jobs />}
                     <footer className="bg-card text-muted-foreground flex h-9 shrink-0 items-center gap-4 border-t px-4 text-xs whitespace-nowrap">
                       <ChangingText keeps="digits" text={t('pageCount', { n: String(shown.reduce((n, d) => n + d.pages.length, 0)) })} />
                       <AnimatePresence initial={false}>
@@ -461,7 +471,7 @@ export function App() {
                     </footer>
                   </motion.main>
                   <motion.div variants={from(40)} className="flex">
-                    {room > 0 && <PreviewPanel actionsFor={actionsFor} docs={shown} room={room} reveal={reveal} cropping={cropping} onCrop={(crops) => dispatch({ type: 'crop', crops })} onCropped={() => setCropping(false)} onGo={goTo} onLink={(url) => setAsking({ what: 'link', url })} />}
+                    {room > 0 && <PreviewPanel layout={layout} controls={controls} actionsFor={actionsFor} docs={shown} room={room} reveal={reveal} tool={tool} onCrop={(crops) => dispatch({ type: 'crop', crops })} onMark={(ids, marks) => dispatch({ type: 'mark', ids, marks })} onToolEnd={() => setTool(null)} onGo={goTo} onLink={(url) => setAsking({ what: 'link', url })} />}
                   </motion.div>
                 </motion.div>
               ) : (
@@ -517,10 +527,4 @@ export function App() {
       <Tooltips />
     </div>
   )
-}
-
-type HistoryButtonProps = { icon: ReactNode; label: string; keys?: string; disabled: boolean; onClick: () => void }
-
-function HistoryButton({ icon, label, keys, disabled, onClick }: HistoryButtonProps) {
-  return <Button variant="ghost" size="icon-sm" aria-label={label} title={keys ? `${label} (${keys})` : label} disabled={disabled} onClick={onClick}>{icon}</Button>
 }

@@ -1,13 +1,13 @@
 // What can be done to pages and documents, once for all the places it's offered: the tools, the menu, the keyboard.
 import type { MenuItem } from '@pdfcat/ui/components/action-menu'
 import { isKey, type Key } from '@pdfcat/ui/lib/keys'
-import { CheckCheck, Combine, Crop, FileDown, FileOutput, FileUp, Image, Printer, RotateCcw, RotateCw, Scissors, Share, Trash2 } from 'lucide-react'
+import { CheckCheck, Combine, Crop, FileDown, FileOutput, FileUp, Hash, Image, Printer, RotateCcw, RotateCw, Scissors, Share, Stamp, Trash2 } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { t, type TextKey } from './i18n'
 import { OcrIcon } from './icons'
 
 type Icon = ComponentType<{ className?: string }>
-export type CommandId = 'rotateLeft' | 'rotateRight' | 'crop' | 'extract' | 'split' | 'merge' | 'makePdf' | 'exportAs' | 'ocr' | 'print' | 'copyImage' | 'saveAsFile' | 'selectAll' | 'remove'
+export type CommandId = 'rotateLeft' | 'rotateRight' | 'crop' | 'watermark' | 'numbering' | 'extract' | 'split' | 'merge' | 'makePdf' | 'exportAs' | 'ocr' | 'print' | 'copyImage' | 'saveAsFile' | 'selectAll' | 'remove'
 type Command = {
   label: TextKey
   icon: Icon
@@ -20,6 +20,8 @@ export const COMMANDS: Record<CommandId, Command> = {
   rotateLeft: { label: 'rotateLeft', icon: RotateCcw, shortcut: '[', key: { key: '[' } },
   rotateRight: { label: 'rotateRight', icon: RotateCw, shortcut: ']', key: { key: ']' } },
   crop: { label: 'crop', icon: Crop, shortcut: 'C', key: { key: 'c' } },
+  watermark: { label: 'watermark', icon: Stamp, shortcut: 'W', key: { key: 'w' } },
+  numbering: { label: 'numbering', icon: Hash, shortcut: 'N', key: { key: 'n' } },
   extract: { label: 'extract', icon: FileOutput, shortcut: 'E', key: { key: 'e' } },
   split: { label: 'split', icon: Scissors, shortcut: 'S', key: { key: 's' } },
   merge: { label: 'merge', icon: Combine, shortcut: 'M', key: { key: 'm' } },

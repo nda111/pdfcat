@@ -11,23 +11,24 @@ import { fade, transitions } from '@pdfcat/ui/motion'
 import { cn } from 'cn'
 import { ChevronRight, Combine, CornerLeftUp, FileText, FileX, ListX, PencilLine, Plus, Printer, Save, Scissors, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { isDirty, treeRows, type Action, type OpenDocument, type State } from './documents'
 import { t } from './i18n'
 
-const INDENT = 18
+const INDENT = 18, LEAST = 4 // (px a level is set in: less, the more there are)
 
-type Props = { state: State; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void }
+type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void }
 
 /**
  * The open documents as a tree: those split or extracted from one are under it. Clicked to show one, with Shift or Ctrl
  * several; dragged into order among those under the same one, or out from under it. (Pages dragged here from the workspace: see there.)
  */
-export function DocumentList({ state: { docs, shown, activeId }, dispatch, onClose, onSave, onMerge, onSplit, onPrint, onOpen }: Props) {
+export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onSplit, onPrint, onOpen }: Props) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const area = useRef<ScrollAreaHandle>(null)
   const list = useRef<HTMLUListElement>(null)
   const line = useRef(dropLine('bg-primary/60 right-2 h-[3px] rounded-full'))
+  const indentNow = useRef((depth: number) => depth * INDENT)
   const endPress = useRef<() => void>(undefined)
   useEffect(() => () => endPress.current?.(), [])
   const rows = treeRows(docs), tree = rows.some((r) => r.children), several = shown.size > 1
@@ -79,7 +80,7 @@ export function DocumentList({ state: { docs, shown, activeId }, dispatch, onClo
         if (parentId !== null && (at < edges[0]! - 24 || at > edges.at(-1)! + 12)) ({ depth, edges } = edgesUnder(parentId = null))
         const to = edges.reduce((best, edge, i) => (Math.abs(edge - at) < Math.abs(edges[best]! - at) ? i : best), 0)
         target = { parentId, to }
-        line.current.show(list.current!, `${parentId} ${to}`, { top: edges[to]! - 1.5, left: 8 + depth * INDENT })
+        line.current.show(list.current!, `${parentId} ${to}`, { top: edges[to]! - 1.5, left: 8 + indentNow.current(depth) })
       },
       drop: () => { if (target) dispatch({ type: 'moveDocs', ids: group(doc), ...target }) },
       end: () => {
@@ -148,9 +149,14 @@ export function DocumentList({ state: { docs, shown, activeId }, dispatch, onClo
   return (
     <SidePanel
       id="documents" side="left" title={t('documents')} width={{ initial: 240, min: 160, max: 480 }} className="bg-card"
-      text={{ resize: t('resize') }}
+      text={{ resize: t('resize') }} actions={() => head}
     >
-      {() => (
+      {(width) => {
+        // However deep the tree is, most of the panel is for the names: the levels move together, and from some depth on the outer ones aren't drawn
+        const room = width * 0.25, deepest = Math.max(1, ...rows.map((r) => r.guides.length))
+        const indent = Math.max(LEAST, Math.min(INDENT, Math.floor(room / deepest))), most = Math.max(1, Math.floor(room / indent))
+        indentNow.current = (depth) => Math.min(depth, most) * indent
+        return (
         <ScrollArea ref={area} className="flex-1">
           <ul ref={list} data-own-keys="arrows" className="relative flex flex-col px-2 pt-1">
             <AnimatePresence initial={false} mode="popLayout">
@@ -164,12 +170,12 @@ export function DocumentList({ state: { docs, shown, activeId }, dispatch, onClo
                     className="group/row flex shrink-0 items-stretch select-none"
                   >
                     {/* the tree's lines: past this one to those below it, and into this one */}
-                    {guides.map((goesOn, i) => {
-                      const last = i === guides.length - 1
+                    {guides.slice(-most).map((goesOn, i, seen) => {
+                      const last = i === seen.length - 1, at = Math.min(11, indent * 0.6)
                       return (
-                        <span key={i} aria-hidden className="relative shrink-0" style={{ width: INDENT }}>
-                          {(goesOn || last) && <span className={cn('bg-input absolute top-0 left-[11px] w-px', goesOn ? 'h-full' : 'h-1/2')} />}
-                          {last && <span className="bg-input absolute top-1/2 right-0 left-[11px] h-px" />}
+                        <span key={i} aria-hidden className="relative shrink-0" style={{ width: indent }}>
+                          {(goesOn || last) && <span className={cn('bg-input absolute top-0 w-px', goesOn ? 'h-full' : 'h-1/2')} style={{ left: at }} />}
+                          {last && <span className="bg-input absolute top-1/2 right-0 h-px" style={{ left: at }} />}
                         </span>
                       )
                     })}
@@ -193,13 +199,13 @@ export function DocumentList({ state: { docs, shown, activeId }, dispatch, onClo
                         <span className="ml-1 grid size-4 shrink-0 place-items-center *:[grid-area:1/1]">
                           <Icon
                             aria-hidden
-                            className={cn('size-4 transition-[color,opacity] duration-200', on && !doc.missing ? 'text-primary' : 'text-muted-foreground', several ? 'opacity-0' : docs.length > 1 && 'group-hover/row:opacity-0')}
+                            className={cn('size-4 transition-[color,opacity] duration-200 ease-out group-hover/row:duration-75', on && !doc.missing ? 'text-primary' : 'text-muted-foreground', several ? 'opacity-0' : docs.length > 1 && 'group-hover/row:opacity-0')}
                           />
                           {docs.length > 1 && (
                             <Checkbox
                               tabIndex={-1} checked={on} aria-label={t('showToo', { name: doc.name })} title={`${t('showTogether')} (Ctrl+Click)`} onCheckedChange={() => dispatch({ type: 'show', id: doc.id, mode: 'toggle' })}
                               // (easier to hit than it's big)
-                              className={cn('relative transition-opacity duration-200 after:absolute after:-inset-2', !several && 'opacity-0 group-hover/row:opacity-100')}
+                              className={cn('relative transition-opacity duration-200 ease-out group-hover/row:duration-75 after:absolute after:-inset-2', !several && 'opacity-0 group-hover/row:opacity-100')}
                             />
                           )}
                         </span>
@@ -228,11 +234,11 @@ export function DocumentList({ state: { docs, shown, activeId }, dispatch, onClo
                         )}
                         {/* (the count gives its place to the button; it's over it, though not seen, so it lets the pointer through) */}
                         <span className="ml-1 grid size-6 shrink-0 place-items-center *:[grid-area:1/1]">
-                          <span aria-hidden className="text-muted-foreground pointer-events-none text-[11px] tabular-nums transition-opacity duration-200 group-focus-within/row:opacity-0 group-hover/row:opacity-0">{doc.pages.length}</span>
+                          <span aria-hidden className="text-muted-foreground pointer-events-none text-[11px] tabular-nums transition-opacity duration-200 ease-out group-focus-within/row:opacity-0 group-hover/row:opacity-0 group-hover/row:duration-75">{doc.pages.length}</span>
                           <Button
                             variant="ghost" size="icon-xs" aria-label={t('close', { name: doc.name })} onClick={() => onClose([doc])}
                             className={cn(
-                              'opacity-0 transition-[opacity,color,background-color] duration-200 group-focus-within/row:opacity-100 group-hover/row:opacity-100',
+                              'opacity-0 transition-[opacity,color,background-color] duration-200 ease-out group-hover/row:duration-75 group-focus-within/row:opacity-100 group-hover/row:opacity-100',
                               on ? 'hover:bg-primary/20 hover:text-primary dark:hover:bg-primary/30' : 'hover:bg-foreground/10 dark:hover:bg-foreground/15',
                             )}
                           >
@@ -250,7 +256,8 @@ export function DocumentList({ state: { docs, shown, activeId }, dispatch, onClo
             <Button variant="ghost" size="sm" className="text-muted-foreground w-full justify-start gap-2 px-3!" onClick={onOpen}><Plus /> {t('open')}</Button>
           </motion.div>
         </ScrollArea>
-      )}
+        )
+      }}
     </SidePanel>
   )
 }
@@ -260,7 +267,7 @@ function Name({ children: name }: { children: string }) {
   if (name.length <= 16) return <span className="block truncate">{name}</span>
   return (
     <span className="block">
-      <span className="flex whitespace-pre"><span className="truncate">{name.slice(0, -10)}</span><span className="shrink-0">{name.slice(-10)}</span></span>
+      <span className="flex overflow-hidden whitespace-pre"><span className="truncate">{name.slice(0, -10)}</span><span className="shrink-0">{name.slice(-10)}</span></span>
     </span>
   )
 }

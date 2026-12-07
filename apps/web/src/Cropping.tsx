@@ -4,13 +4,14 @@ import { SelectionFrame } from '@pdfcat/ui/components/selection-frame'
 import { isTyping } from '@pdfcat/ui/lib/keys'
 import { transitions } from '@pdfcat/ui/motion'
 import { Files, Frame, Maximize, Proportions, Ruler, Shrink, StickyNote } from 'lucide-react'
-import { motion } from 'motion/react'
+import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { alike, contentOf, fromShown, isWhole, leastOf, shownSize, together, toShown, WHOLE, type Basis } from './crop'
 import type { Crop, Page } from './documents'
 import { t } from './i18n'
 import { isAbort } from './jobs'
+import { Loupe, type Looked } from './Loupe'
 import { getSource } from './pdf/source'
 
 type Props = {
@@ -33,6 +34,14 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
   const [skipped, setSkipped] = useState(0)
   const [last, setLast] = useState<string | null>(null) // the page whose frame was changed last
   const [looking, setLooking] = useState<AbortController | null>(null)
+  const [looked, setLooked] = useState<(Looked & { page: Page }) | null>(null) // the spot being dragged
+  // Frames changed by a button glide to where they're to be; those that follow one that's dragged are there at once
+  const [gliding, setGliding] = useState(0)
+  useEffect(() => {
+    if (!gliding) return
+    const timer = setTimeout(() => setGliding(0), 500)
+    return () => clearTimeout(timer)
+  }, [gliding])
   const [was, setWas] = useState(on)
   if (was !== on) {
     setWas(on)
@@ -70,7 +79,9 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
   /** Chosen anew, how the others follow: from the page last changed */
   const again = (to: typeof scope, by: Basis) => {
     const page = pages.find((p) => p.id === last)
-    if (page && to === 'all') change(page, frameOf(page), to, by)
+    if (!page || to !== 'all') return
+    setGliding((n) => n + 1)
+    change(page, frameOf(page), to, by)
   }
 
   /** Around what's on the pages: on each, or with the margins all of them have */
@@ -84,6 +95,7 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
         if (frame) found.push({ page, size, frame })
       }
       if (!found.length) return
+      setGliding((n) => n + 1)
       if (scope === 'all') {
         const { size } = found[0]!, frame = together(found, size)
         setDraft(new Map(sized.flatMap(({ page, size: to }) => {
@@ -135,8 +147,9 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
       if (!on || !source) return null
       const size = shownSize(page, source), frame = frameOf(page), mm = (pt: number) => String(Math.round((pt / 72) * 25.4))
       const note = t('mm', { w: mm(frame.width * size.width), h: mm(frame.height * size.height) })
-      return <SelectionFrame value={frame} min={leastOf(size)} label={t('cropFrame', { size: note })} note={note} onChange={(to) => change(page, to)} />
+      return <SelectionFrame value={frame} min={leastOf(size)} label={t('cropFrame', { size: note })} note={note} glides={gliding > 0} onDrag={(spot) => setLooked(spot && { ...spot, page })} onChange={(to) => change(page, to)} />
     },
+    loupe: <AnimatePresence>{on && looked && <Loupe key="loupe" {...looked} source={getSource(looked.page.sourceId)!} frame={frameOf(looked.page)} />}</AnimatePresence>,
     bar: on && (
       <motion.div
         key="crop" data-crop-bar role="group" aria-label={t('crop')} initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={transitions.base}
@@ -164,6 +177,7 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
             <Button
               variant="ghost" size="icon-sm" aria-label={t('cropWhole')} title={t('cropWhole')} disabled={pages.every((p) => isWhole(frameOf(p)))}
               onClick={() => {
+                setGliding((n) => n + 1)
                 const page = pages.find((p) => p.id === last)
                 if (scope === 'each' && page) return change(page, WHOLE)
                 setDraft(new Map(pages.map((p) => [p.id, null])))

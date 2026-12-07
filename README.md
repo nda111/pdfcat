@@ -44,7 +44,7 @@ npm run build:test -w @pdfcat/extension && python tests/test_extension.py   # �
 - 여러 곳에서 쓰는 것은 여기에 둔다:
   - `components/scroll-area`: 끝에서 튕기는 스크롤과 얇은 스크롤바 (tabcat에서 가져옴)
   - `components/glide-list`: 보이는 항목만 만드는 목록. 자리가 바뀌면 미끄러져 간다
-  - `components/side-panel`: 접고 크기를 바꾸는 옆 패널
+  - `components/side-panel`: 크기를 바꾸고, 닫거나 화면을 다 쓰게 할 수 있는 옆 패널
   - `components/tooltips`: 서비스 공통 툴팁 (tabcat 디자인). 앱에 하나만 두면 모든 `title`이 이 모양으로 나온다
   - `components/segmented`: 몇 개 중 하나를 고르는 알약 모양 아이콘 버튼
   - `components/sortable-list`: 손잡이를 잡고 순서를 바꾸는 짧은 목록
@@ -54,6 +54,7 @@ npm run build:test -w @pdfcat/extension && python tests/test_extension.py   # �
   - `components/changing-text`: 숫자가 바뀌는 글자. 남는 숫자는 미끄러지고 생기고 사라지는 숫자는 fade된다
   - `components/copy-box`: 오른쪽 위에 복사 버튼이 있는 글 상자 (주소, 코드)
   - `components/selection-frame`: 무언가의 한 부분을 고르는 틀 (자르기. 마크업과 서명도 이것을 쓸 예정)
+  - `lib/smoothly`: 화면의 많은 부분이 한꺼번에 바뀔 때 cross-fade (언어 변경. View Transitions)
   - `components/radio`, `components/spinner`: 라디오 버튼, 로딩 표시
   - `components/zoom-control`, `lib/wheel-zoom`: 배율 조절 막대와 `Ctrl`+스크롤 배율 조절
   - `lib/keys`: 단축키 판별 (한글 입력 상태에서도)
@@ -69,6 +70,8 @@ npm run build:test -w @pdfcat/extension && python tests/test_extension.py   # �
 - `session.ts`: 열린 문서와 파일 사본을 브라우저(IndexedDB)에 보관하고 다음에 복원한다. 닫은 문서는 `Ctrl+Z`로 되돌릴 수 있게 최근 10번까지 두고, 다음에 열 때 사본을 지운다.
 - `i18n.ts`: 화면의 모든 글 (영어, 한국어). 언어는 브라우저를 따르고, 도구 패널 아래에서 바꾸면 이 브라우저에 보관한다.
 - `crop.ts`, `Cropping.tsx`: 자르기. 페이지 보기에서 틀로 정하고, 저장할 때 PDF의 CropBox로 쓴다(잘린 내용은 파일에 남는다).
+- `marks.ts`, `Marking.tsx`, `MarksLayer.tsx`: 워터마크와 페이지 번호. 페이지에는 모양만 두고 번호는 문서 속 자리에서 계산한다. 화면과 저장한 PDF가 같은 글꼴을 쓴다.
+- `Controls.tsx`: 실행 취소, 저장 버튼과, 좁을 때 무엇부터 숨길지
 - `files.ts`: 파일 열기와 끌어다 놓기. 디스크의 위치도 받아 두어 저장 창이 그곳에서 열린다.
 - `jobs.ts`: 백그라운드 작업(열기, OCR, 내보내기)과 진행 상황
 - `pdf/ocr.ts`, `pdf/unseen-text.ts`: 이미지 속 글자 읽기 (Tesseract, 한국어와 영어)와 그것을 페이지 위에 보이지 않게 얹기. 엔진과 언어 데이터도 우리 사이트에서 받는다.
@@ -83,6 +86,7 @@ npm run build:test -w @pdfcat/extension && python tests/test_extension.py   # �
 - `pdf/fonts.ts`, `pdf/dress.ts`, `pdf/letters.ts`, `pdf/real-text.ts`: 벡터 글자. 앱에 든 글꼴에서 쓰인 글자만 잘라 내(HarfBuzz), 그 글꼴로 배치하고, 글자마다 자리를 재어, PDF에 쓴다. 글꼴은 필요한 것만 받는다. Carlito(Calibri 대신), Caladea(Cambria), Arimo(Arial), Tinos(Times New Roman), Cousine(Courier New), Noto Sans KR, 나눔명조, Noto Sans Symbols 2이고 모두 SIL Open Font License 1.1이다. 라이선스 전문은 글꼴과 함께 `fonts/`에 배포된다
 - `pdf/references.ts`, `pdf/cited.ts`: 인용이 가리키는 참고문헌 찾기, 저자·제목·학회 나누기
 - `pdf/place.ts`, `LinkPopup.tsx`: 링크가 가리키는 그림, 표, 수식을 찾아 링크 옆에 보여 준다
+- `pdf/named.ts`: "Fig. 4"처럼 숫자 앞의 이름까지 링크로 묶는다. 색은 숫자에만 넣는다
 - `pdf/tint.ts`: 페이지 보기에서 링크 글자를 테마색으로 (저장하거나 내보낸 파일에는 들어가지 않는다)
 - `pdf/unread.ts`: 아직 선택할 수 없는 글자가 있을 만한 페이지인지 (OCR 메뉴를 보일지)
 - `TurnAgain.tsx`: 메뉴로 회전한 뒤 포인터 자리에 뜨는 회전 버튼

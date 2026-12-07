@@ -1,6 +1,6 @@
 import { Button } from '@pdfcat/ui/components/button'
-import { fade, pop, transitions } from '@pdfcat/ui/motion'
-import { CornerDownRight, ExternalLink, ListTree, Search } from 'lucide-react'
+import { fade, pop } from '@pdfcat/ui/motion'
+import { ExternalLink, ListTree, Search } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef } from 'react'
 import { t } from './i18n'
@@ -10,13 +10,13 @@ import { parseReference } from './pdf/references'
 import type { Source } from './pdf/source'
 
 /** What a link in the text leads to: an entry of the list of references as it's written there, or a place (a figure, a formula) */
-export type Target = { at: DOMRect; go: () => void } & ({ text: string } | { source: Source; place: Place })
+export type Target = { at: DOMRect; /** the page view's pages: it stays within them */ within: DOMRect; go: () => void } & ({ text: string } | { source: Source; place: Place })
 
-const GAP = 8, EDGE = 12
-const FOOT = 48 // (the buttons' line, once it's clicked)
+const GAP = 8, EDGE = 12, PAD = 8
+const REAL = 96 / 72 // (px for a point: as big as on paper)
 
 /**
- * What a link leads to, by that link: while the pointer is on it, and once it's clicked (`open`) with what can be done there. It's
+ * What a link leads to, by that link: while the pointer is on it. An entry stays once it's clicked (`open`), with what can be done with it; to a place, it's gone. It's
  * looked up elsewhere only when asked to: nothing of the document is sent anywhere to show this.
  */
 export function LinkPopup({ target, open, onClose }: { target: Target | null; open: boolean; onClose: () => void }) {
@@ -57,30 +57,29 @@ export function LinkPopup({ target, open, onClose }: { target: Target | null; op
     </AnimatePresence>
   )
 
-  function place({ source, place: { index, left, top, width, height }, go }: Extract<Target, { place: Place }>) {
-    const page = source.sizes[index]!, w = width * page.width, h = height * page.height
-    const scale = Math.min(2, Math.min(440, innerWidth - 2 * EDGE - 18) / w, Math.min(360, innerHeight * 0.5) / h)
-    const view = { width: w * scale, height: h * scale }
+  /** As big as on paper; smaller only if the page view isn't that big */
+  function place({ source, place: { index, left, top, width, height }, at, within }: Extract<Target, { place: Place }>) {
+    const page = source.sizes[index]!, w = width * page.width, h = height * page.height, frame = 2 * PAD + 2
+    const scale = Math.min(REAL, (within.width - 2 * GAP - frame) / w, (within.height - 2 * GAP - frame) / h)
+    const view = { width: w * scale, height: h * scale }, box = { width: view.width + frame, height: view.height + frame }
+    const clamp = (n: number, from: number, to: number) => Math.max(from, Math.min(to, n))
+    // (below the link or above it; where neither has the room, on the side that has more, over the link if need be)
+    const below = at.bottom + GAP + box.height <= within.bottom - GAP || within.bottom - at.bottom > at.top - within.top && at.top - GAP - box.height < within.top + GAP
     return (
       <motion.div
-        key={`place ${index} ${left} ${top}`} ref={box} role={open ? 'dialog' : 'tooltip'} aria-label={t('linkTarget')} {...(open ? { 'data-place': '' } : { 'data-peek': '' })}
-        variants={pop} initial="hidden" animate="shown" exit="gone" style={placed(Math.max(view.width, 180) + 18, view.height + 18 + FOOT)}
-        className={open ? 'bg-popover fixed z-40 overflow-hidden rounded-lg border p-2 shadow-xl' : 'bg-popover pointer-events-none fixed z-40 overflow-hidden rounded-lg border p-2 shadow-lg'}
+        key={`place ${index} ${left} ${top}`} role="tooltip" aria-label={t('linkTarget')} data-peek variants={pop} initial="hidden" animate="shown" exit="gone"
+        className="bg-popover pointer-events-none fixed z-40 overflow-hidden rounded-lg border shadow-lg"
+        style={{
+          ...box, padding: PAD, left: clamp(at.left + at.width / 2 - box.width / 2, within.left + GAP, within.right - GAP - box.width),
+          top: clamp(below ? at.bottom + GAP : at.top - GAP - box.height, within.top + GAP, within.bottom - GAP - box.height),
+        }}
       >
         {/* (on paper, in a dark window too) */}
-        <div className="relative mx-auto overflow-hidden rounded-sm bg-white" style={view}>
+        <div className="relative overflow-hidden rounded-sm bg-white" style={view}>
           <div className="absolute" style={{ width: page.width * scale, height: page.height * scale, left: -left * page.width * scale, top: -top * page.height * scale }}>
             <PageCanvas source={source} index={index} width={page.width * scale} reading />
           </div>
         </div>
-        <AnimatePresence initial={false}>
-          {open && (
-            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 40, opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={transitions.base} className="flex items-end justify-end gap-2">
-              <Button size="sm" variant="outline" onClick={onClose}>{t('closeOne')}</Button>
-              <Button size="sm" autoFocus onClick={() => { onClose(); go() }}><CornerDownRight /> {t('goTo')}</Button>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </motion.div>
     )
   }

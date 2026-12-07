@@ -14,8 +14,8 @@ def cat(size, color=RED): return (HERE / f'raw/PDFCat-{size}.svg').read_text().r
 # A square sheet with round corners, its top left one folded over; the cat in the middle, clear of the fold
 shapes = re.sub(r'^<svg[^>]*>|</svg>\s*$', '', cat(128).strip())
 SHEET = f'''<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <path d="M36 8h68a16 16 0 0 1 16 16v80a16 16 0 0 1-16 16H24a16 16 0 0 1-16-16V36z" fill="#fff" stroke="{RED}" stroke-width="5" stroke-linejoin="round"/>
-  <path d="M36 8v20a8 8 0 0 1-8 8H8z" fill="#f7bdb9" stroke="{RED}" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M36 8h68a16 16 0 0 1 16 16v80a16 16 0 0 1-16 16H24a16 16 0 0 1-16-16V36z" fill="#fff" stroke="{RED}" stroke-width="6.5" stroke-linejoin="round"/>
+  <path d="M36 8v20a8 8 0 0 1-8 8H8z" fill="#f7bdb9" stroke="{RED}" stroke-width="6.5" stroke-linejoin="round"/>
   <svg x="27" y="32" width="80" height="80" viewBox="0 0 1254 1254">{shapes}</svg>
 </svg>
 '''

@@ -4,10 +4,26 @@ import { A4, type Leaf, type Wear } from './sheets'
 
 const px = (value: string) => parseFloat(value) || 0
 
+/** docx-preview knows nothing of letters set closer or wider: it's told as a run's language instead, which it does put on the text, for rules to go by */
+async function withSpacing(file: File) {
+  const { default: JSZip } = await import('jszip'), zip = await JSZip.loadAsync(await file.arrayBuffer()), path = 'word/document.xml', text = await zip.file(path)?.async('string'), found = new Set<string>()
+  const changed = text?.replace(/<w:rPr>(?:(?!<\/w:rPr>).)*<\/w:rPr>/gs, (props) => {
+    const by = /<w:spacing [^>]*w:val="(-?\d+)"[^>]*\/>/.exec(props)?.[1]
+    if (!by || by === '0') return props
+    found.add(by)
+    return props.replace(/<w:lang\b[^>]*\/>/g, '').replace('</w:rPr>', `<w:lang w:val="x-by${by.replace('-', 'm')}"/></w:rPr>`)
+  })
+  if (!changed || !found.size) return { file, rules: '' }
+  zip.file(path, changed)
+  return { file: await zip.generateAsync({ type: 'blob' }), rules: [...found].map((by) => `[lang="x-by${by.replace('-', 'm')}"] { letter-spacing: ${Number(by) / 20}pt }`).join('\n') }
+}
+
 /** Each is given the empty page, fills it, and tells what goes on paper */
 export async function drawDocx(file: File, page: Document, wear: Wear): Promise<Leaf[]> {
   const { renderAsync } = await import('docx-preview')
-  await renderAsync(file, page.body, page.head, { inWrapper: false, useBase64URL: true, breakPages: true, ignoreLastRenderedPageBreak: false, experimental: true })
+  const { file: spaced, rules } = await withSpacing(file)
+  await renderAsync(spaced, page.body, page.head, { inWrapper: false, useBase64URL: true, breakPages: true, ignoreLastRenderedPageBreak: false, experimental: true })
+  page.head.append(Object.assign(page.createElement('style'), { textContent: rules }))
   await wear()
   const sections = [...page.body.querySelectorAll<HTMLElement>('section')], first = sections[0]
   if (!first) return []
@@ -17,7 +33,7 @@ export async function drawDocx(file: File, page: Document, wear: Wear): Promise<
     const look = page.defaultView!.getComputedStyle(s), height = px(look.minHeight) || A4.height
     return { width: s.offsetWidth, height, runs: s.offsetHeight > height * 1.03, margins: [look.paddingTop, look.paddingRight, look.paddingBottom, look.paddingLeft].map(px) as Leaf['margins'] }
   })
-  page.head.append(Object.assign(page.createElement('style'), { textContent: `body { margin: 0; background: #fff } section { margin: 0 !important; box-shadow: none !important; overflow: hidden }
+  page.head.append(Object.assign(page.createElement('style'), { textContent: `body { margin: 0; background: #fff } [style*="vertical-align: super"], [style*="vertical-align: sub"], sup, sub { line-height: 0 } section { margin: 0 !important; box-shadow: none !important; overflow: hidden }
     section.runs { min-height: 0 !important; padding: 0 !important; overflow: visible } section.runs > header, section.runs > footer { display: none }` }))
   sections.forEach((s, i) => {
     const { runs, width, margins } = papers[i]!

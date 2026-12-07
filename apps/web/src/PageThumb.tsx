@@ -9,10 +9,10 @@ import type { Source } from './pdf/source'
 export const LABEL = 24
 const PADDING = 12
 
-type Props = { page: Page; /** its place in the document now, from 1 */ number: number; source: Source; size: number; selected: boolean; /** a menu is open for it */ pointed: boolean }
+type Props = { page: Page; /** its place in the document now, from 1 */ number: number; /** the number written on it, and the last one's */ n?: number; of?: number; source: Source; size: number; selected: boolean; /** a menu is open for it */ pointed: boolean }
 
 /** A page in the workspace. (memo: scrolling brings in others, not this one again. The cell it's in is GlideList's; `group` there tells of the pointer.) */
-export const PageThumb = memo(function PageThumb({ page, number, source, size, selected, pointed }: Props) {
+export const PageThumb = memo(function PageThumb({ page, number, n, of, source, size, selected, pointed }: Props) {
   const { width, height } = sizeOf(page, source)
   const longer = Math.max(width, height)
   return (
@@ -23,9 +23,13 @@ export const PageThumb = memo(function PageThumb({ page, number, source, size, s
       {/* a square, so a page turned on its side fits as it did; the lift is here, as the sheet itself turns */}
       <div className={cn('ease-out-soft grid aspect-square w-full place-items-center transition-transform duration-300', selected ? 'scale-95' : 'group-hover:scale-[1.03]')}>
         <PageView
-          page={page} source={source} width={((size - 2 * PADDING) * width) / longer}
+          page={page} source={source} counted={n === undefined ? undefined : { n, of: of! }} width={((size - 2 * PADDING) * width) / longer}
           // (in parts of the cell, which grows and shrinks gliding)
           style={{ width: `${(width / longer) * 100}%`, height: `${(height / longer) * 100}%` }}
+          sizeFor={(crop) => {
+            const { width: w, height: h } = sizeOf({ ...page, crop }, source), most = Math.max(w, h)
+            return { width: `${(w / most) * 100}%`, height: `${(h / most) * 100}%` }
+          }}
           className={cn('ease-out-soft transition-shadow duration-300 group-hover:shadow-lg', selected && 'ring-primary ring-[3px]')}
         />
       </div>

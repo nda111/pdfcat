@@ -18,21 +18,31 @@ export function textWriter(doc: PDFDocument, fonts: TextFont[]) {
     if (!codes.has(key)) codes.set(key, letters.push({ glyph, text }))
     return codes.get(key)!
   }
+  type Names = { font: (ref: PDFRef) => string; shade: (alpha: number) => string }
   return {
     /** Draws text on a page; the runs are in points from its top left */
     write(page: PDFPage, runs: Run[], height: number) {
+      const code = this.code(runs, height, {
+        font: (ref) => page.node.newFontDictionary('Text', ref).asString(), shade: (ca) => page.node.newExtGState('Shade', context.obj({ Type: 'ExtGState', ca })).asString(),
+      })
+      if (!code) return
+      page.node.normalize()
+      page.node.addContentStream(context.register(context.flateStream(`q\n${code}\nQ`)))
+    },
+    /** What draws it; `names` gives fonts and how much is seen through a name on the page */
+    code(runs: Run[], height: number, name: Names): string {
       const out: string[] = [], names = new Map<number, string>(), shades = new Map<number, string>()
       let color = '', alpha = 1
       for (const run of runs) {
         const font = used[run.face]!
         font.ref ??= context.nextRef()
-        if (!names.has(run.face)) names.set(run.face, page.node.newFontDictionary('Text', font.ref).asString())
+        if (!names.has(run.face)) names.set(run.face, name.font(font.ref))
         if (run.clip) out.push(`q ${n(run.clip.x)} ${n(height - run.clip.y - run.clip.h)} ${n(run.clip.w)} ${n(run.clip.h)} re W n`)
         const fill = `${run.color.map((v) => n(v)).join(' ')} rg`
         if (fill !== color) out.push((color = fill))
         if (run.alpha !== alpha) {
           alpha = run.alpha
-          if (!shades.has(alpha)) shades.set(alpha, page.node.newExtGState('Shade', context.obj({ Type: 'ExtGState', ca: alpha })).asString())
+          if (!shades.has(alpha)) shades.set(alpha, name.shade(alpha))
           out.push(`${shades.get(alpha)} gs`)
         }
         const [a, b, c, d, e, f] = run.matrix, size = Math.hypot(c, d) || 1
@@ -57,9 +67,7 @@ export function textWriter(doc: PDFDocument, fonts: TextFont[]) {
           alpha = NaN
         }
       }
-      if (!out.length) return
-      page.node.normalize()
-      page.node.addContentStream(context.register(context.flateStream(`q\n${out.join('\n')}\nQ`)))
+      return out.join('\n')
     },
     /** Puts in the fonts, once all is written */
     end() {

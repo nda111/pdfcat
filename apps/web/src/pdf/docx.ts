@@ -79,9 +79,9 @@ export async function toDocx(pages: Page[], progress: (done: number) => void, si
     const at = rels.findIndex((r) => r[0] === kind && r[1] === target)
     return `rId${at < 0 ? rels.push([kind, target, outside]) : at + 1}`
   }
-  const runXml = ({ text, bold, italic, shift, look }: Run, heading = false) => {
+  const runXml = ({ text, bold, italic, shift, look }: Run, heading = false, closer = 0) => {
     const korean = /[가-힣]/.test(text)
-    const props = `${look ? `<w:rFonts w:ascii="${look.font}" w:hAnsi="${look.font}" w:eastAsia="${korean ? look.font : '맑은 고딕'}" w:cs="${look.font}"/>` : ''}${bold ? '<w:b/>' : heading ? '<w:b w:val="0"/>' : ''}${italic ? '<w:i/>' : ''}${look && look.color !== '000000' ? `<w:color w:val="${look.color}"/>` : ''}`
+    const props = `${look ? `<w:rFonts w:ascii="${look.font}" w:hAnsi="${look.font}" w:eastAsia="${korean ? look.font : '맑은 고딕'}" w:cs="${look.font}"/>` : ''}${bold ? '<w:b/>' : heading ? '<w:b w:val="0"/>' : ''}${italic ? '<w:i/>' : ''}${look && look.color !== '000000' ? `<w:color w:val="${look.color}"/>` : ''}${closer ? `<w:spacing w:val="${closer}"/>` : ''}`
       + `${look ? `<w:sz w:val="${Math.max(2, Math.round(look.size * 2))}"/><w:szCs w:val="${Math.max(2, Math.round(look.size * 2))}"/>` : ''}${look?.underline ? '<w:u w:val="single"/>' : ''}${shift ? `<w:vertAlign w:val="${shift > 0 ? 'superscript' : 'subscript'}"/>` : ''}`
     const run = `<w:r>${props && `<w:rPr>${props}</w:rPr>`}<w:t xml:space="preserve">${xml(text)}</w:t></w:r>`
     if (!look?.link || !text.trim()) return run
@@ -94,9 +94,33 @@ export async function toDocx(pages: Page[], progress: (done: number) => void, si
     return runs.map((r) => (r.shift && r.look && main ? { ...r, look: { ...r.look, size: main } } : r))
   }
   const JC: Record<Align, string> = { left: 'left', center: 'center', right: 'right', justify: 'both' }
+  /** How much closer letters have to be (twips) for text to have no more lines than it had: the fonts in Word are others, and words aren't divided */
+  const closerIn = (runs: Run[], size: number, count: number, room: number, first = 0) => {
+    const words: { wide: number; letters: number; space: number }[] = [{ wide: 0, letters: 0, space: 0 }]
+    for (const r of runs) for (const part of r.text.split(/( )/)) {
+      const wide = widthIn(r.look?.font ?? 'Calibri', (r.look?.size ?? size) * (r.shift ? 0.66 : 1), part, r), word = words.at(-1)!
+      if (part === ' ') words.push({ wide: 0, letters: 0, space: wide })
+      else Object.assign(word, { wide: word.wide + wide, letters: word.letters + part.length })
+    }
+    const fits = (by: number) => {
+      let lines = 1, x = first
+      for (const w of words) {
+        const wide = w.wide + w.letters * by, space = w.space + by
+        if (x > 0 && x + space + wide > room) [lines, x] = [lines + 1, wide]
+        else x += (x ? space : 0) + wide
+      }
+      return lines <= count
+    }
+    return [0, -1, -2, -3, -4, -6, -8].find((twentieths) => fits(twentieths / 20)) ?? -10
+  }
+  const closerFor = (block: Block, most: number, column: Column) => {
+    if (block.kind === 'region') return 0
+    const { lines } = block, rest = lines.length > 1 ? Math.min(...lines.slice(1).map((l) => l.x)) : lines[0]!.x, jc = alignOf(lines, column), set = jc === 'left' || jc === 'justify'
+    return closerIn(sized(block.runs), lines[0]!.size, lines.length, most - (set ? Math.min(most * 0.6, Math.max(0, rest - column.x)) : 0) - 3, set ? Math.max(0, lines[0]!.x - rest) : 0)
+  }
   let images = 0
-  const picture = (region: Region, most: number) => {
-    const wide = region.box.x1 - region.box.x0, shrink = Math.min(1, most / wide), cx = Math.round(wide * shrink * 12700), cy = Math.round((region.box.y1 - region.box.y0) * shrink * 12700), id = ++images
+  const picture = (region: Region, most: number, fit: number) => {
+    const wide = region.box.x1 - region.box.x0, shrink = Math.min(1, most / wide) * fit, cx = Math.round(wide * shrink * 12700), cy = Math.round((region.box.y1 - region.box.y0) * shrink * 12700), id = ++images
     return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="${id}"/><a:graphic><a:graphicData uri="${OFFICE}/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="${id}"/><pic:cNvPicPr/></pic:nvPicPr>`
       + `<pic:blipFill><a:blip r:embed="${relation('image', pictures.get(region)!)}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`
   }
@@ -122,8 +146,9 @@ export async function toDocx(pages: Page[], progress: (done: number) => void, si
       const left = c.lines.length ? Math.min(...c.lines.map((l) => l.x)) - x : 0, after = c.lines.length ? right - Math.max(...c.lines.map((l) => l.right)) : 0
       const jc = c.span === 1 ? ways[at]! : Math.abs(left - after) < 12 ? 'center' : left > after ? 'right' : 'left'
       const runs = sized(c.lines.flatMap((l, i) => (i ? [{ ...l.runs[0]!, text: ' ' }, ...l.runs] : l.runs)))
+      const closer = c.lines.length ? closerIn(runs, c.lines[0]!.size, new Set(c.lines.map((l) => Math.round(l.y / 3))).size, across / 20 - 5) : 0
       return `<w:tc><w:tcPr><w:tcW w:w="${across}" w:type="dxa"/>${c.span > 1 ? `<w:gridSpan w:val="${c.span}"/>` : ''}<w:tcBorders>${line(c.top, 'top')}${line(c.left, 'left')}${line(c.bottom, 'bottom')}${line(c.right, 'right')}</w:tcBorders>${c.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${c.fill.slice(1)}"/>` : ''}<w:vAlign w:val="center"/></w:tcPr>`
-        + `<w:p><w:pPr><w:suppressLineNumbers/><w:spacing w:before="0" w:after="0" w:line="${twips(Math.max(6, ...c.lines.map((l) => l.size * 1.12)))}" w:lineRule="exact"/><w:jc w:val="${jc}"/></w:pPr>${runs.map((r) => runXml(r)).join('')}</w:p></w:tc>`
+        + `<w:p><w:pPr><w:suppressLineNumbers/><w:spacing w:before="0" w:after="0" w:line="${twips(Math.max(6, ...c.lines.map((l) => l.size * 1.12)))}" w:lineRule="exact"/><w:jc w:val="${jc}"/></w:pPr>${runs.map((r) => runXml(r, false, closer)).join('')}</w:p></w:tc>`
     }
     return `<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="${align === 'center' ? 'center' : align === 'right' ? 'right' : 'left'}"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="40" w:type="dxa"/><w:right w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`
       + region.rows.map(({ cells, height: high }) => {
@@ -137,29 +162,62 @@ export async function toDocx(pages: Page[], progress: (done: number) => void, si
   }
 
   const numberings: number[] = [] // (each list that's numbered starts where it does)
-  type Placed = { block: Block; column: Column; columns: 1 | 2; before: number; breaks: boolean }
+  // Each page starts on a page of its own, and each column where it did: whatever Word makes a little taller or shorter than it was
+  // stays within that, rather than pushing a figure that no longer fits on to the next page, and all after it along.
+  type Placed = { block: Block; column: Column; columns: 1 | 2; before: number; breaks: 'page' | 'column' | null; /** how much smaller its picture is, to fit */ fit: number; /** letters closer together (twips) */ closer: number }
   const placed: Placed[] = []
-  let ended = 1 // (how far down the page before went)
+  const mostOf = (columns: 1 | 2) => (columns === 2 ? (inner - 18) / 2 : inner)
+  const bottom = Math.max(22, running.bottom.title || running.bottom.number ? Math.min(36, margin.bottom / 2) + 16 : 0, margin.bottom - 44) // (room to spare below)
+  const spare = Math.max(bottom, margin.bottom - 8) // (which isn't counted on: what's taller than thought goes there)
   for (const [n, list] of blocks.entries()) {
-    const page = read[n]!, lines = bodyOf(list), gutter = gutterOf(lines), left = Math.min(...lines.map((l) => l.x)), right = Math.max(...lines.map((l) => l.right))
+    const lines = bodyOf(list), gutter = gutterOf(lines), left = Math.min(...lines.map((l) => l.x)), right = Math.max(...lines.map((l) => l.right))
     const sides = gutter === null ? [] : [lines.filter((l) => l.right <= gutter + 3), lines.filter((l) => l.x >= gutter - 3)].map((s) => ({ x: Math.min(...s.map((l) => l.x)), right: Math.max(...s.map((l) => l.right)) }))
-    let last: { y: number; column: Column } | null = null
-    for (const [i, block] of list.entries()) {
-      const crosses = gutter === null || block.lines.some((l) => l.x < gutter - 3 && l.right > gutter + 3), column = crosses ? { x: left, right } : block.lines[0]!.x >= gutter - 3 ? sides[1]! : sides[0]!
-      const top = block.kind === 'region' ? block.region.box.y0 : block.lines[0]!.y - block.lines[0]!.size
-      placed.push({ block, column, columns: crosses ? 1 : 2, before: last && last.column.x === column.x && last.column.right === column.right ? Math.max(0, Math.min(40, top - last.y)) : 0, breaks: !i && n > 0 && ended < 0.72 })
-      last = { y: block.lines.at(-1)!.y, column }
+    const topOf = (b: Block) => (b.kind === 'region' ? b.region.box.y0 : b.lines[0]!.y - b.lines[0]!.size), endOf = (b: Block) => (b.kind === 'region' ? b.region.box.y1 : b.lines.at(-1)!.y)
+    const sideOf = (b: Block) => (gutter === null || b.lines.some((l) => l.x < gutter - 3 && l.right > gutter + 3) ? 0 : b.lines[0]!.x >= gutter - 3 ? 2 : 1)
+    // What stands side by side, band after band: each is one column (all across), or two
+    const bands: { columns: 1 | 2; blocks: Block[][] }[] = []
+    for (const block of list) {
+      const side = sideOf(block), columns = side ? 2 : 1, band = bands.at(-1)
+      const into = band?.columns === columns ? band : (bands.push({ columns, blocks: columns === 2 ? [[], []] : [[]] }), bands.at(-1)!)
+      into.blocks[side === 2 ? 1 : 0]!.push(block)
     }
-    if (lines.length) ended = Math.max(...lines.map((l) => l.y)) / page.height
+    let at = margin.top // (where Word has come to, about)
+    for (const [b, band] of bands.entries()) {
+      const most = mostOf(band.columns), top = Math.min(...band.blocks.flat().map(topOf)), wanted = Math.max(0, top - at), next = bands.slice(b + 1).flatMap((o) => o.blocks.flat())
+      // (as far down as it may go: where what's below it starts, or the page's end)
+      const end = next.length ? Math.min(height - spare, Math.min(...next.map(topOf))) : height - spare
+      let reached = at
+      band.blocks.forEach((blocks, side) => {
+        const some = blocks.map((block, i) => {
+          const before = i ? Math.max(0, topOf(block) - endOf(blocks[i - 1]!)) : wanted + topOf(block) - top
+          const { lines } = block, wide = block.kind === 'region' ? Math.min(1, most / (block.region.box.x1 - block.region.box.x0)) : 1
+          const high = block.kind === 'region' ? (block.region.box.y1 - block.region.box.y0) * wide + (block.region.kind === 'table' ? 10 : 6) : endOf(block) - topOf(block) + lines[0]!.size * 0.25
+          return { block, before, high }
+        })
+        // Too high for its place: less room between, then smaller pictures
+        const room = Math.max(40, end - at - 2 * Number(!!next.length)), gaps = some.reduce((sum, x) => sum + x.before, 0), solid = some.reduce((sum, x) => sum + x.high, 0)
+        const tight = gaps + solid > room ? Math.max(0.25, Math.min(1, (room - solid) / (gaps || 1))) : 1
+        const drawn = some.filter((x) => x.block.kind === 'region' && x.block.region.kind === 'picture').reduce((sum, x) => sum + x.high, 0), over = gaps * tight + solid - room
+        const fit = over > 0 && drawn ? Math.max(0.6, 1 - over / drawn) : 1
+        some.forEach(({ block, before }, i) => placed.push({
+          block, column: band.columns === 1 ? { x: left, right } : sides[side]!, columns: band.columns, before: before * tight, fit, closer: closerFor(block, most, band.columns === 1 ? { x: left, right } : sides[side]!),
+          breaks: !i && side === 1 ? 'column' : !i && !b && !side && n > 0 && blocks.length ? 'page' : null,
+        }))
+        reached = Math.max(reached, at + Math.min(room, gaps * tight + solid))
+      })
+      // (nothing on the left: the page starts with what's on the right)
+      if (!b && n > 0 && !band.blocks[0]!.length) placed[placed.length - band.blocks.flat().length]!.breaks = 'page'
+      at = reached
+    }
   }
 
-  const paragraph = ({ block, column, before, breaks, columns }: Placed, previous: Placed | undefined) => {
-    const most = columns === 2 ? (inner - 18) / 2 : inner, pageBreak = breaks ? '<w:pageBreakBefore/>' : ''
+  const paragraph = ({ block, column, before, breaks, columns, fit, closer }: Placed, previous: Placed | undefined) => {
+    const most = mostOf(columns), pageBreak = breaks === 'page' ? '<w:pageBreakBefore/>' : '', next = breaks === 'column' ? '<w:r><w:br w:type="column"/></w:r>' : ''
     if (block.kind === 'region') {
       const { region } = block, align = alignOf([{ ...block.lines[0]!, size: 10 }], column)
-      if (region.kind === 'table') return (breaks ? `<w:p><w:pPr>${pageBreak}<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>` : '') + table(region, most, align)
-      if (region.kind === 'rule') return `<w:p><w:pPr>${pageBreak}<w:suppressLineNumbers/><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:pBdr><w:spacing w:before="0" w:after="40" w:line="60" w:lineRule="exact"/><w:ind w:right="${twips(Math.max(0, most - (region.box.x1 - region.box.x0)))}"/></w:pPr></w:p>`
-      return `<w:p><w:pPr>${pageBreak}<w:spacing w:before="${twips(Math.min(12, before))}" w:after="60" w:line="240" w:lineRule="auto"/><w:jc w:val="${align === 'left' && region.box.x0 - column.x > 12 ? 'center' : JC[align]}"/></w:pPr>${picture(region, most)}</w:p>`
+      if (region.kind === 'table') return (breaks || before > 1 ? `<w:p><w:pPr>${pageBreak}<w:suppressLineNumbers/><w:spacing w:before="${twips(before)}" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>${next}</w:p>` : '') + table(region, most, align)
+      if (region.kind === 'rule') return `<w:p><w:pPr>${pageBreak}<w:suppressLineNumbers/><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/></w:pBdr><w:spacing w:before="${twips(Math.max(0, before - 3))}" w:after="0" w:line="60" w:lineRule="exact"/><w:ind w:right="${twips(Math.max(0, most - (region.box.x1 - region.box.x0)))}"/></w:pPr>${next}</w:p>`
+      return `<w:p><w:pPr>${pageBreak}<w:spacing w:before="${twips(Math.max(0, before - 1))}" w:after="20" w:line="240" w:lineRule="auto"/><w:jc w:val="${align === 'left' && region.box.x0 - column.x > 12 ? 'center' : JC[align]}"/></w:pPr>${next}${picture(region, most, fit)}</w:p>`
     }
     const { lines } = block, first = lines[0]!, jc = alignOf(lines, column), size = first.size
     const leading = lines.length > 1 ? Math.max(size, (lines.at(-1)!.y - first.y) / (lines.length - 1)) : size * 1.2
@@ -183,7 +241,7 @@ export async function toDocx(pages: Page[], progress: (done: number) => void, si
     }
     // (in the order Word wants them: where its number is comes after where it breaks)
     const [, styled = style, num] = /^(.*?)NUM(\d+)$/.exec(style) ?? []
-    return `<w:p><w:pPr>${styled}${pageBreak}${num ? `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${num}"/></w:numPr>` : ''}<w:spacing w:before="${twips(Math.max(0, before - (leading - size)))}" w:after="0" w:line="${twips(leading)}" w:lineRule="${lines.length > 1 ? 'exact' : 'atLeast'}"/>${indent}<w:jc w:val="${JC[jc]}"/></w:pPr>${broken ? lines.map((l) => sized(l.runs).map((r) => runXml(r, block.kind === 'heading')).join('')).join('<w:r><w:br/></w:r>') : runs.map((r) => runXml(r, block.kind === 'heading')).join('')}</w:p>`
+    return `<w:p><w:pPr>${styled}${pageBreak}${num ? `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${num}"/></w:numPr>` : ''}<w:spacing w:before="${twips(Math.max(0, before - (leading - size)))}" w:after="0" w:line="${twips(leading)}" w:lineRule="exact"/>${indent}<w:jc w:val="${JC[jc]}"/></w:pPr>${next}${broken ? lines.map((l) => sized(l.runs).map((r) => runXml(r, block.kind === 'heading', closer)).join('')).join('<w:r><w:br/></w:r>') : runs.map((r) => runXml(r, block.kind === 'heading', closer)).join('')}</w:p>`
   }
 
   // ---- sections: as many columns as there are, changing within a page
@@ -201,7 +259,7 @@ export async function toDocx(pages: Page[], progress: (done: number) => void, si
   const numbers = numbered.length > read.length / 2 ? `<w:lnNumType w:countBy="${numbered[0]!.numbers!.step}" w:start="${Math.max(0, numbered[0]!.numbers!.first - 1)}" w:restart="${again ? 'newPage' : 'continuous'}"/>` : ''
   const first = read.find((_, i) => blocks[i]!.length), firstNumber = Number(first && running.bottom.number?.text.replace(/\D/g, '')) || 1
   const section = (columns: 1 | 2, start: boolean) => `<w:sectPr>${start ? runners : ''}<w:type w:val="continuous"/><w:pgSz w:w="${twips(width)}" w:h="${twips(height)}"${width > height ? ' w:orient="landscape"' : ''}/>`
-    + `<w:pgMar w:top="${twips(margin.top)}" w:right="${twips(margin.right)}" w:bottom="${twips(margin.bottom)}" w:left="${twips(margin.left)}" w:header="${twips(Math.min(36, margin.top / 2))}" w:footer="${twips(Math.min(36, margin.bottom / 2))}" w:gutter="0"/>${numbers}${start && firstNumber > 1 ? `<w:pgNumType w:start="${firstNumber}"/>` : ''}<w:cols w:num="${columns}" w:space="360"/></w:sectPr>`
+    + `<w:pgMar w:top="${twips(margin.top)}" w:right="${twips(margin.right)}" w:bottom="${twips(bottom)}" w:left="${twips(margin.left)}" w:header="${twips(Math.min(36, margin.top / 2))}" w:footer="${twips(Math.min(36, margin.bottom / 2))}" w:gutter="0"/>${numbers}${start && firstNumber > 1 ? `<w:pgNumType w:start="${firstNumber}"/>` : ''}<w:cols w:num="${columns}" w:space="360"/></w:sectPr>`
   let body = '', start = true
   placed.forEach((p, i) => {
     const before = placed[i - 1]

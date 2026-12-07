@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState, type RefObject } from 'react'
 import type { OpenDocument } from './documents'
 import { t } from './i18n'
+import { numbersOf } from './marks'
 import { fit, FittedPage } from './PageView'
 import { getSource } from './pdf/source'
 
@@ -69,7 +70,7 @@ function panel({ pageId, cell }: { pageId: string; cell: DOMRect }, docs: OpenDo
           key={page.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.fast}
           className="absolute inset-x-0 grid place-items-center" style={{ top: PADDING, bottom: HINT + PADDING }}
         >
-          <FittedPage page={page} source={source} fitted={fitted} />
+          <FittedPage page={page} source={source} fitted={fitted} counted={numbersOf(docs.find((d) => d.pages.includes(page))!.pages).get(page.id)} />
         </motion.div>
       </AnimatePresence>
       <p className="text-muted-foreground absolute inset-x-0 bottom-1.5 truncate px-2 text-center text-[11px]">{t('ctrlClick')}</p>

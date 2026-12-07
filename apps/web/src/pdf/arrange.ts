@@ -8,6 +8,8 @@ import {
   PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNull, PDFNumber, PDFRawStream, PDFRef, PDFStream, PDFString,
   type PDFContext, type PDFObject,
 } from '@cantoo/pdf-lib'
+import type { Written } from '../marks'
+import { textWriter } from './real-text'
 
 /** A page of the result: of which file, which one it was, and how far it's turned from how it was (clockwise, in 90° steps) */
 export type ArrangedPage = { source: number; index: number; rotation: number; /** what's left of it, in parts of it as it was shown before that turn */ crop?: { left: number; top: number; width: number; height: number }; /** a page of another of the files laid over it, the same size */ over?: { source: number; index: number } }
@@ -18,11 +20,13 @@ export type Arrangement = {
   derived: boolean
   /** its title, if not the base's */
   title?: string
+  /** what's to be written on each of the pages */
+  written?: Written | null
 }
 
 const N = (name: string) => PDFName.of(name)
 
-export async function arrange(files: ArrayBuffer[], { pages, base, derived, title }: Arrangement): Promise<Uint8Array> {
+export async function arrange(files: ArrayBuffer[], { pages, base, derived, title, written }: Arrangement): Promise<Uint8Array> {
   const load = (file: number) => PDFDocument.load(files[file]!, { updateMetadata: false })
   const used = (file: number) => new Set(pages.filter((p) => p.source === file).map((p) => p.index))
   const doc = await load(base)
@@ -49,23 +53,26 @@ export async function arrange(files: ArrayBuffer[], { pages, base, derived, titl
   }
 
   const root = catalog.get(N('Pages')) as PDFRef
-  const placed = new Map<PDFRef, { was: number; box: PDFObject | undefined }>() // the pages in, how they were turned in their file, and cropped
-  const kids = pages.map(({ source, index, rotation, crop, over }) => {
+  const placed = new Map<PDFRef, { was: number; own: [string, PDFObject | undefined][] }>() // the pages in, how they were turned in their file, and what else of them is changed here
+  const writer = written && textWriter(doc, written.fonts)
+  const kids = pages.map(({ source, index, rotation, crop, over }, at) => {
     let ref = refs.get(source)!.get(index)!
     const page = context.lookup(ref, PDFDict)
     const before = page.lookup(N('Rotate'))
-    const first = placed.get(ref) ?? { was: before instanceof PDFNumber ? before.asNumber() : 0, box: page.get(N('CropBox')) }, { was } = first
+    const first = placed.get(ref) ?? { was: before instanceof PDFNumber ? before.asNumber() : 0, own: ['CropBox', 'Contents', 'Resources'].map((key): [string, PDFObject | undefined] => [key, page.get(N(key))]) }, { was } = first
     if (placed.has(ref)) ref = again(context, page)
     else placed.set(ref, first)
     const now = context.lookup(ref, PDFDict)
     now.set(N('Rotate'), PDFNumber.of((((was + rotation) % 360) + 360) % 360))
     now.set(N('Parent'), root)
-    if (first.box) now.set(N('CropBox'), first.box)
-    else now.delete(N('CropBox'))
+    for (const [key, value] of first.own) if (value) now.set(N(key), value); else now.delete(N(key))
     if (over) layOver(context, now, overlays.get(`${over.source} ${over.index}`)!)
     if (crop) cropTo(context, now, was, crop)
+    const lines = written?.lines[at]
+    if (lines?.length) writeOn(context, now, lines, written!.fonts, writer!)
     return ref
   })
+  writer?.end()
   const tree = context.lookup(root, PDFDict)
   tree.set(N('Kids'), context.obj(kids))
   tree.set(N('Count'), PDFNumber.of(kids.length))
@@ -103,6 +110,52 @@ function cropTo(context: PDFContext, page: PDFDict, rotate: number, { left, top,
   }
   const [ax, ay] = at(left, top), [bx, by] = at(left + width, top + height), round = (n: number) => Math.round(n * 1000) / 1000
   page.set(N('CropBox'), context.obj([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)].map(round)))
+}
+
+/** Writes lines on a page: over what's there, or under it. They're upright as the page is shown, whichever way it's turned. */
+function writeOn(context: PDFContext, page: PDFDict, lines: Written['lines'][number], fonts: Written['fonts'], writer: ReturnType<typeof textWriter>) {
+  const resources = page.lookup(N('Resources'))
+  // (its own lists of what's used, not those shared with other pages)
+  const own = PDFDict.fromMapWithContext(new Map(resources instanceof PDFDict ? resources.entries() : []), context)
+  const list = (key: string) => {
+    const there = own.lookup(N(key)), mine = PDFDict.fromMapWithContext(new Map(there instanceof PDFDict ? there.entries() : []), context)
+    own.set(N(key), mine)
+    return (start: string, value: PDFObject) => {
+      let n = 1
+      while (mine.has(N(`${start}${n}`))) n++
+      mine.set(N(`${start}${n}`), value)
+      return `/${start}${n}`
+    }
+  }
+  const fontName = list('Font'), shadeName = list('ExtGState')
+  page.set(N('Resources'), own)
+  const box = [0, 1, 2, 3].map((i) => ((page.lookup(N('CropBox')) ?? page.lookup(N('MediaBox'))) as PDFArray).lookup(i, PDFNumber).asNumber())
+  const [x0, y0, x1, y1] = [Math.min(box[0]!, box[2]!), Math.min(box[1]!, box[3]!), Math.max(box[0]!, box[2]!), Math.max(box[1]!, box[3]!)]
+  const turned = page.lookup(N('Rotate'), PDFNumber).asNumber(), side = turned % 180 !== 0, height = side ? x1 - x0 : y1 - y0
+  // From the page as it's shown (from its bottom left, upwards) to its own units
+  const matrix = ({ 0: [1, 0, 0, 1, x0, y0], 90: [0, 1, -1, 0, x1, y0], 180: [-1, 0, 0, -1, x1, y1], 270: [0, -1, 1, 0, x0, y1] } as Record<number, number[]>)[turned]!
+  const runs = lines.map((l) => {
+    const font = fonts[l.font]!, glyphs: { glyph: number; text: string; at: number }[] = []
+    let end = 0
+    for (const text of l.text) {
+      const glyph = font.glyphs.get(text.codePointAt(0)!)
+      if (!glyph) continue
+      glyphs.push({ glyph, text, at: end })
+      end += font.widths[glyph]!
+    }
+    const a = (l.turn * Math.PI) / 180, [cos, sin] = [Math.cos(a) * l.size, Math.sin(a) * l.size], back = l.anchor === 'middle' ? end / 2 : l.anchor === 'end' ? end : 0, down = 0.35 // (its middle, not its baseline, is at that place)
+    const color = [1, 3, 5].map((i) => parseInt(l.color.slice(i, i + 2), 16) / 255) as [number, number, number]
+    return { under: l.under, run: { face: l.font, glyphs, end, matrix: [cos, sin, sin, -cos, l.x - back * cos - down * sin, l.y - back * sin + down * cos] as [number, number, number, number, number, number], color, alpha: l.opacity, space: false } }
+  })
+  const add = (code: string) => context.register(context.flateStream(code))
+  const drawn = (under: boolean) => {
+    const some = runs.filter((r) => r.under === under).map((r) => r.run)
+    if (!some.length) return []
+    const code = writer.code(some, height, { font: (ref) => fontName('PdfcatFont', ref), shade: (ca) => shadeName('PdfcatShade', context.obj({ Type: 'ExtGState', ca })) })
+    return [add(`/Artifact BMC q ${matrix.join(' ')} cm\n${code}\nQ EMC\n`)]
+  }
+  const there = page.lookup(N('Contents')), raw = page.get(N('Contents')), before = there instanceof PDFArray ? there.asArray() : raw ? [raw] : []
+  page.set(N('Contents'), context.obj([...drawn(true), add('q\n'), ...before, add('\nQ\n'), ...drawn(false)]))
 }
 
 /** Draws another page over this one, as a whole. (What it shares with others, its list of resources say, is copied first.) */

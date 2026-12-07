@@ -3,7 +3,8 @@
 import { cn } from 'cn'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { t } from './i18n'
-import { layText, pageLinks, type PageLink, type Source } from './pdf/source'
+import { seenLinks } from './pdf/named'
+import { layText, type PageLink, type Source } from './pdf/source'
 
 type LayerProps = { source: Source; index: number }
 
@@ -41,7 +42,7 @@ export function LinkLayer({ source, index, onFollow, onPeek }: LayerProps & { on
     let gone = false
     const timer = setTimeout(async () => {
       try {
-        const found = await pageLinks(source, index)
+        const found = await seenLinks(source, index)
         if (!gone) setLinks(found)
       } catch (e) {
         if (!gone) console.error(e)

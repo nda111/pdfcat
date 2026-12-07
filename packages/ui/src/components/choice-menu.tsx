@@ -17,7 +17,7 @@ export function ChoiceMenu<T extends string>({ label, value, options, onChange, 
           <DropdownMenu.RadioGroup value={value} onValueChange={(to) => onChange(to as T)}>
             {options.map((o) => (
               <DropdownMenu.RadioItem
-                key={o.value} value={o.value} lang={o.value}
+                key={o.value} value={o.value}
                 className="focus:bg-accent data-[state=checked]:text-primary flex cursor-default items-center justify-between gap-4 rounded-sm px-2 py-1.5 text-sm outline-none select-none data-[state=checked]:font-medium"
               >
                 {o.label}

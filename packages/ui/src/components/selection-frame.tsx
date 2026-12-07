@@ -13,6 +13,10 @@ type Props = {
   label: string
   /** said beside it while it's dragged, and with the pointer on it */
   note?: string
+  /** it's changed from elsewhere: it glides there */
+  glides?: boolean
+  /** being dragged: the spot of it that is (in parts, as `value`), and the pointer on the screen; null: no longer */
+  onDrag?: (spot: { at: { x: number; y: number }; pointer: { x: number; y: number }; width: number } | null) => void
   className?: string
 }
 
@@ -25,8 +29,9 @@ const clamp = (n: number, from: number, to: number) => Math.max(from, Math.min(t
  * corners are dragged, and within it all of it; from outside, or while it's around everything, a new one is drawn. By keys:
  * arrows move it, with Shift its lower right corner.
  */
-export function SelectionFrame({ value, onChange, min = { width: 0.05, height: 0.05 }, label, note, className }: Props) {
+export function SelectionFrame({ value, onChange, min = { width: 0.05, height: 0.05 }, label, note, glides, onDrag, className }: Props) {
   const box = useRef<HTMLDivElement>(null)
+  const group = useRef<HTMLDivElement>(null)
   const stop = useRef<() => void>(undefined)
   useEffect(() => () => stop.current?.(), [])
   const latest = useRef(onChange)
@@ -39,6 +44,7 @@ export function SelectionFrame({ value, onChange, min = { width: 0.05, height: 0
     if (e.button !== 0) return
     e.preventDefault()
     e.stopPropagation()
+    group.current!.focus({ preventScroll: true }) // (what keys are pressed next is for this)
     const area = box.current!.getBoundingClientRect()
     const at = (x: number, y: number) => [clamp((x - area.left) / area.width, 0, 1), clamp((y - area.top) / area.height, 0, 1)] as const
     const [fromX, fromY] = at(e.clientX, e.clientY), scrolled = () => box.current!.getBoundingClientRect().top - area.top
@@ -59,11 +65,17 @@ export function SelectionFrame({ value, onChange, min = { width: 0.05, height: 0
           const t = v < 0 ? clamp(value.top + dy, 0, bottom - min.height) : value.top, b = v > 0 ? clamp(bottom + dy, value.top + min.height, 1) : bottom
           next = { left: l, top: t, width: r - l, height: b - t }
         }
-        if (JSON.stringify(next) === last) return
-        last = JSON.stringify(next)
+        const [h, v] = typeof how === 'string' ? [0, 0] : how
+        const spot = { x: h < 0 ? next.left : h > 0 ? next.left + next.width : nowX, y: v < 0 ? next.top : v > 0 ? next.top + next.height : nowY }
+        if (last !== `${x} ${y}`) onDrag?.({ at: spot, pointer: { x, y }, width: area.width })
+        if (last === `${x} ${y}`) return
+        last = `${x} ${y}`
         latest.current(next)
       },
-      end: () => delete box.current?.dataset.held,
+      end: () => {
+        delete box.current?.dataset.held
+        onDrag?.(null)
+      },
       start: () => { box.current!.dataset.held = '' },
     })
   }
@@ -78,15 +90,17 @@ export function SelectionFrame({ value, onChange, min = { width: 0.05, height: 0
       : { ...value, left: clamp(value.left + dx, 0, 1 - value.width), top: clamp(value.top + dy, 0, 1 - value.height) })
   }
   const part = (n: number) => `${n * 100}%`
+  const place = { left: part(value.left), top: part(value.top), width: part(value.width), height: part(value.height) }
+  const gliding = glides && 'ease-out-soft transition-[left,top,width,height] duration-[420ms]'
   return (
     <div ref={box} data-frame className={cn('group/frame absolute inset-0 cursor-crosshair touch-none select-none', className)} onPointerDown={(e) => drag(e, 'new')}>
       <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute shadow-[0_0_0_100vmax_rgb(0_0_0/.45)]" style={{ left: part(value.left), top: part(value.top), width: part(value.width), height: part(value.height) }} />
+        <div className={cn('absolute shadow-[0_0_0_100vmax_rgb(0_0_0/.45)]', gliding)} style={place} />
       </div>
       <div
-        role="group" tabIndex={0} aria-label={label} onKeyDown={keys} onPointerDown={(e) => drag(e, whole ? 'new' : 'move')}
-        className={cn('border-primary focus-visible:ring-primary/30 absolute border-[1.5px] outline-none focus-visible:ring-4', whole ? 'cursor-crosshair' : 'cursor-move')}
-        style={{ left: part(value.left), top: part(value.top), width: part(value.width), height: part(value.height) }}
+        ref={group} role="group" tabIndex={0} aria-label={label} onKeyDown={keys} onPointerDown={(e) => drag(e, whole ? 'new' : 'move')}
+        className={cn('border-primary focus-visible:ring-primary/30 absolute border-[1.5px] outline-none focus-visible:ring-4', whole ? 'cursor-crosshair' : 'cursor-move', gliding)}
+        style={place}
       >
         {SIDES.map(([h, v], i) => (
           <span

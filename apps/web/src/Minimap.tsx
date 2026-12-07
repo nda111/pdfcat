@@ -4,12 +4,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type R
 import { FittedPage, scaled, type Fitted } from './PageView'
 import { getSource } from './pdf/source'
 import type { Page } from './documents'
+import type { Counted } from './marks'
 
 export const MINIMAP = 76
 const SIDE = 8
 const STEP = 100
 
-type Item = { key: string; page?: Page; fitted?: Fitted; x: number; y: number; width: number; height: number }
+type Item = { key: string; page?: Page; counted?: Counted; fitted?: Fitted; x: number; y: number; width: number; height: number }
 type Props = { area: RefObject<ScrollAreaHandle | null>; items: Item[]; /** of what's scrolled */ width: number; height: number; viewHeight: number }
 
 /**
@@ -101,12 +102,12 @@ export function Minimap({ area, items, width, height, viewHeight }: Props) {
   return (
     <div data-minimap aria-hidden onPointerDown={down} className="bg-muted relative h-full shrink-0 cursor-default overflow-hidden border-l select-none" style={{ width: MINIMAP }}>
       <div ref={inner} className="absolute inset-x-0 top-0" style={{ height: mapHeight }}>
-        {items.map(({ key, page, fitted, x, y }) => {
+        {items.map(({ key, page, counted, fitted, x, y }) => {
           const source = page && getSource(page.sourceId)
           if (!page || !fitted || !source || (y + fitted.box.height) * scale < from - STEP || y * scale > from + viewHeight + 2 * STEP) return null
           return (
             <div key={key} className="absolute" style={{ left: SIDE + x * scale, top: y * scale }}>
-              <FittedPage page={page} source={source} fitted={scaled(fitted, scale)} className="shadow-none" />
+              <FittedPage page={page} source={source} counted={counted} fitted={scaled(fitted, scale)} className="shadow-none" />
             </div>
           )
         })}

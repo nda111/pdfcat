@@ -10,13 +10,16 @@ import { press } from '@pdfcat/ui/lib/press'
 import { useWheelZoom } from '@pdfcat/ui/lib/wheel-zoom'
 import { onFolding, roomToCome } from '@pdfcat/ui/lib/folding'
 import { fade, slide, transitions } from '@pdfcat/ui/motion'
+import { cn } from 'cn'
 import { AnimatePresence, motion } from 'motion/react'
 import { FileX } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { commandItems, type Actions, type CommandId } from './commands'
+import { controlsWidth, levelFor, widthOf, type Level } from './Controls'
 import { copyPages, shownDocs, type Action, type OpenDocument, type State } from './documents'
 import { HoverPreview } from './HoverPreview'
 import { t } from './i18n'
+import { numbersOf } from './marks'
 import { LABEL, PageThumb } from './PageThumb'
 import { getSource } from './pdf/source'
 import { askUnread, mayBeUnread, useUnread } from './pdf/unread'
@@ -44,11 +47,13 @@ function gridLayout(count: number, size: number, width: number) {
 
 type Props = {
   state: State
+  /** only the page view is seen */
+  hidden: boolean
   zoom: number
   /** what can be done to some pages */
   actionsFor: (picked: ReadonlySet<string>) => Actions
   /** at the top right, over the documents' names */
-  controls: ReactNode
+  controls: (level: Level) => ReactNode
   dispatch: Dispatch<Action>
   /** a page asked to be shown in the preview */
   onReveal: (pageId: string) => void
@@ -59,7 +64,7 @@ type Props = {
 }
 
 /** The pages of the documents shown, each document a section under its name */
-export function Workspace({ state, zoom, actionsFor, controls, dispatch, onReveal, onWouldEmpty, onClose, onZoom }: Props) {
+export function Workspace({ state, hidden, zoom, actionsFor, controls, dispatch, onReveal, onWouldEmpty, onClose, onZoom }: Props) {
   const area = useRef<ScrollAreaHandle>(null)
   const content = useRef<HTMLDivElement>(null)
   const line = useRef(dropLine('bg-primary/60 w-[3px] rounded-full'))
@@ -97,7 +102,10 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
   const size = (PAGE_SIZE * zoom) / 100
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
-    const measure = () => setWidth(Math.round(content.current!.getBoundingClientRect().width + roomToCome())) // (as it'll be, with a panel on its way)
+    const measure = () => {
+      const to = Math.round(content.current!.getBoundingClientRect().width + roomToCome()) // (as it'll be, with a panel on its way)
+      if (to > 120) setWidth(to) // (pushed out of sight by the page view: it stays as it is meanwhile)
+    }
     const resized = new ResizeObserver(measure)
     resized.observe(content.current!)
     measure()
@@ -107,6 +115,11 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
       resized.disconnect()
     }
   }, [])
+
+  // The line at the top: with less room, less is in it
+  const nameWidth = (d: OpenDocument) => Math.min(160, widthOf(d.name, '600 16px') + 14)
+  const counted = Math.max(0, ...docs.map((d) => widthOf(t('pageCount', { n: String(d.pages.length) }), '12px') + 12))
+  const level = width ? levelFor(width, docs.length, Math.max(0, ...docs.map(nameWidth)), counted, 24 + 24 + 16) : 0
 
   /** A document's grid, and where it is on the screen now */
   function gridOf(docId: string) {
@@ -217,13 +230,14 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
 
   /** Where a point is among all the pages, in reading order: 2.5 is halfway across the third */
   function placeAt(x: number, y: number) {
+    const all = shownDocs(latest.current), last = all.at(-1)
     let before = 0
-    for (const doc of shownDocs(latest.current)) {
+    for (const doc of all) {
       const g = gridOf(doc.id), count = doc.pages.length
-      const row = Math.floor((y - g.top) / g.height)
-      if (row < 0) return before
-      if (row < Math.ceil(count / g.columns)) {
-        return before + Math.min(count, row * g.columns + Math.max(0, Math.min(g.columns, (x - g.left) / g.width)))
+      // (above its first row or below its last, it's as in those: where it is across still tells)
+      const rows = Math.ceil(count / g.columns), row = Math.max(0, Math.floor((y - g.top) / g.height))
+      if (row < rows || doc === last || y < g.top + rows * g.height + BOTTOM) {
+        return before + Math.min(count, Math.min(rows - 1, row) * g.columns + Math.max(0, Math.min(g.columns, (x - g.left) / g.width)))
       }
       before += count
     }
@@ -296,7 +310,7 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
   // The keys that go from page to page. At an end, going on bounces off it.
   const onKey = (e: KeyboardEvent) => {
     const target = e.target as Element
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || isTyping(target) || target.closest('[role=dialog], [role=menu], [role=separator]')) return
+    if (hidden || e.defaultPrevented || e.ctrlKey || e.metaKey || isTyping(target) || target.closest('[role=dialog], [role=menu], [role=separator]')) return
     const own = target.closest<HTMLElement>('[data-own-keys]')?.dataset.ownKeys // (a list with the focus has keys of its own, all or just those)
     if (own !== undefined && (own !== 'arrows' || /^Arrow| /.test(e.key))) return
     const doc = docs.find((d) => d.pages.some((p) => p.id === state.cursor)) ?? docs[0]
@@ -362,7 +376,7 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
 
   return (
     <div ref={frame} className="relative min-h-0 flex-1" onPointerDown={down}>
-      <ActionMenu groups={[['rotateLeft', 'rotateRight', 'crop'], ['copyImage', 'saveAsFile', 'exportAs'], ['ocr'], ['extract', 'split'], ['selectAll'], ['remove']].map((ids) => commandItems(ids as CommandId[], actions, ['copyImage', 'ocr']))} onOpenChange={(open) => { if (!open) setPointed(null) }}>
+      <ActionMenu groups={[['rotateLeft', 'rotateRight'], ['crop', 'watermark', 'numbering'], ['copyImage', 'saveAsFile', 'exportAs'], ['ocr'], ['extract', 'split'], ['selectAll'], ['remove']].map((ids) => commandItems(ids as CommandId[], actions, ['copyImage', 'ocr']))} onOpenChange={(open) => { if (!open) setPointed(null) }}>
         <div className="h-full" onContextMenuCapture={menu} onPointerOver={(e) => { const id = (e.target as Element).closest<HTMLElement>('[data-page]')?.dataset.page; if (id && !e.buttons) askUnread(pages.filter((p) => p.id === id)) }}>
           <ScrollArea ref={area} settle={sections.map((d) => `${d.id} ${d.pages.length}`).join()} className="h-full">
             <div ref={content} className="relative flex-1">
@@ -379,12 +393,18 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
                     {doc.missing ? <Missing doc={doc} onClose={() => onClose(doc)} /> : (
                       <>
                         {/* (kept at the top while its pages are in sight; the next document's pushes it out) */}
-                        <header className="bg-background sticky top-0 z-[5] flex items-center gap-3 pr-72 pl-6" style={{ height: HEADER }}>
+                        <header className="bg-background sticky top-0 z-[5] flex items-center gap-3 overflow-hidden pl-6" style={{ height: HEADER, paddingRight: controlsWidth(level, docs.length) + 40 }}>
                           <EditableText
                             value={doc.name} label={t('rename')} onCommit={(name) => dispatch({ type: 'rename', id: doc.id, name })}
-                            className="-ml-[7px] min-w-0 text-base font-semibold"
+                            className={cn('-ml-[7px] min-w-0 text-base font-semibold', level === 5 && 'invisible opacity-0')}
                           />
-                          <ChangingText keeps="digits" text={t('pageCount', { n: String(doc.pages.length) })} className="text-muted-foreground shrink-0 text-xs" />
+                          <AnimatePresence initial={false}>
+                            {level === 0 && (
+                              <motion.span key="count" variants={fade} initial="hidden" animate="shown" exit="gone" className="text-muted-foreground shrink-0 text-xs whitespace-nowrap">
+                                <ChangingText keeps="digits" text={t('pageCount', { n: String(doc.pages.length) })} />
+                              </motion.span>
+                            )}
+                          </AnimatePresence>
                         </header>
                         <Pages
                           doc={doc} size={size} width={width} focusable={focusable} pointed={pointed} ref={(list) => { if (list) lists.current.set(doc.id, list); else lists.current.delete(doc.id) }} />
@@ -400,7 +420,9 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
         </div>
       </ActionMenu>
       {/* (as far from the right as the names are from the left) */}
-      <div className="absolute top-0 right-6 z-[6] flex items-center" style={{ height: HEADER }}>{controls}</div>
+      <div className="absolute top-0 right-6 z-[6] flex items-center" style={{ height: HEADER }}>{controls(level)}</div>
+      {/* (on the pages, which go under the names) */}
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-[4] shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]" style={{ height: HEADER }} />
       <div ref={badge} className="bg-primary text-primary-foreground pointer-events-none fixed z-50 hidden rounded-md px-2 py-1 text-xs font-medium shadow-lg" />
       <HoverPreview docs={docs} area={area} thumbSize={gridLayout(0, size, width).cell} />
       {buttons}
@@ -422,6 +444,7 @@ function Pages({ ref, doc, size, width, focusable, pointed }: PagesProps) {
   const items = width ? doc.pages.map((page, i) => ({
     key: page.id, page, x: g.left + (i % g.columns) * g.stepX, y: TOP + Math.floor(i / g.columns) * g.stepY, width: g.cell, height: g.cell + LABEL,
   })) : []
+  const numbers = numbersOf(doc.pages)
   return (
     <GlideList
       ref={ref} items={items} width="100%" height={g.height} always={focusable}
@@ -433,7 +456,7 @@ function Pages({ ref, doc, size, width, focusable, pointed }: PagesProps) {
       })}
     >
       {({ page }, i) => (
-        <PageThumb page={page} number={i + 1} source={getSource(page.sourceId)!} size={g.cell} selected={doc.selected.has(page.id)} pointed={page.id === pointed} />
+        <PageThumb page={page} number={i + 1} {...numbers.get(page.id)} source={getSource(page.sourceId)!} size={g.cell} selected={doc.selected.has(page.id)} pointed={page.id === pointed} />
       )}
     </GlideList>
   )
