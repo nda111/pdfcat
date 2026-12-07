@@ -1,0 +1,33 @@
+"""Makes the icons from raw/ (temporary ones, till there's a logo): the cat in the theme's red for toolbars and tabs, and for
+the store and the list of extensions the same on a sheet of paper. Run after changing raw/: uv run python apps/assets/icons/make.py"""
+import pathlib, re
+from playwright.sync_api import sync_playwright
+
+HERE = pathlib.Path(__file__).resolve().parent
+EXTENSION = HERE.parents[1] / 'extension/public/icon'
+RED = '#d31510'  # (--primary in packages/ui/src/styles.css)
+
+
+def cat(size, color=RED): return (HERE / f'raw/PDFCat-{size}.svg').read_text().replace('#000', color)
+
+
+# A square sheet with round corners, its top left one folded over; the cat in the middle, clear of the fold
+shapes = re.sub(r'^<svg[^>]*>|</svg>\s*$', '', cat(128).strip())
+SHEET = f'''<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <path d="M36 8h68a16 16 0 0 1 16 16v80a16 16 0 0 1-16 16H24a16 16 0 0 1-16-16V36z" fill="#fff" stroke="{RED}" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M36 8v20a8 8 0 0 1-8 8H8z" fill="#f7bdb9" stroke="{RED}" stroke-width="5" stroke-linejoin="round"/>
+  <svg x="27" y="32" width="80" height="80" viewBox="0 0 1254 1254">{shapes}</svg>
+</svg>
+'''
+
+made = {f'cat-{n}': cat(n) for n in (16, 24, 32, 48)} | {'logo': cat(24, 'currentColor'), 'sheet-128': SHEET}
+for name, svg in made.items(): (HERE / f'{name}.svg').write_text(svg)
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    page = browser.new_page()
+    for name, size in [*((f'cat-{n}', n) for n in (16, 24, 32, 48)), ('sheet-128', 48), ('sheet-128', 128)]:
+        page.set_viewport_size({'width': size, 'height': size})
+        page.set_content(f'<body style="margin:0">{re.sub("width=.[0-9]+. height=.[0-9]+.", f"width={chr(34)}{size}{chr(34)} height={chr(34)}{size}{chr(34)}", made[name], count=1)}')
+        page.screenshot(path=EXTENSION / f'{name.split("-")[0]}-{size}.png', omit_background=True)
+    browser.close()

@@ -1,5 +1,5 @@
 """Conversions in the built editor: text read in images and scans (columns, figures, text on its side), exports as Markdown,
-HTML, text and PowerPoint, Markdown printed, and a citation's reference. Build first (npm run build), then:
+HTML, text, Word, Excel and PowerPoint, files of those made into PDFs, and a citation's reference. Build first (npm run build), then:
 uv run python tests/test_convert.py [folder for screenshots]"""
 import functools, http.server, io, pathlib, re, sys, tempfile, threading, zipfile
 from playwright.sync_api import expect, sync_playwright
@@ -85,21 +85,25 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     assert page.evaluate('opened').startswith('https://scholar.google.com/scholar?q=%22Sleeping%20all%20day'), page.evaluate('opened')
     link.click(); popup.get_by_role('button', name='목록으로 이동').click(); page.wait_for_timeout(900); assert page.locator('aside[aria-label="페이지 보기"] [data-scroller]').evaluate('e => e.scrollTop') > 300
 
-    # ---- Markdown: printed by the browser, nothing in it run
-    page.evaluate("""() => { const real = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow').get
-        Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { get() { return 'print' in this.dataset ? { focus() {}, print: () => { window.printed = this.contentDocument.body.innerHTML + '|' + this.contentDocument.title } } : real.call(this) } }) }""")
-    picker.set_input_files([file('메모.md', '# 제목\n\n- 하나\n- 둘\n\n<script>parent.hacked = 1</script>'.encode(), 'text/markdown')]); page.wait_for_timeout(1000)
-    printed = page.evaluate('printed'); assert '<h1>제목</h1>' in printed and '<li>하나</li>' in printed and printed.endswith('|메모') and page.evaluate('window.hacked') is None, printed
-    problems[:] = [q for q in problems if 'sandboxed' not in q and 'Content Security Policy' not in q]  # (the browser saying it didn't run that)
+    # ---- the menu offers to read text only where there may be some that can't be selected
+    first = page.locator('[data-page]').first; first.hover(); page.wait_for_timeout(600); first.click(button='right'); menu = page.get_by_role('menu'); expect(menu).to_be_visible(); assert menu.get_by_role('menuitem', name='글자 인식').count() == 0; page.keyboard.press('Escape'); expect(menu).to_have_count(0)
 
-    # ---- Word and PowerPoint: drawn with their styles and masters, a page each
-    for name, has, pages_ in (('word.docx', ['고양이 보고서', '머리글 Header', '•'], 2), ('slides.pptx', ['고양이 수면 연구', '둥근 사각형', '3행 3열'], 3)):
-        page.evaluate('() => { window.printed = null }'); picker.set_input_files(str(ROOT / 'tests/files' / name))
-        for _ in range(100):
-            if page.evaluate('printed'): break
-            page.wait_for_timeout(100)
-        html = page.evaluate('printed') or ''; frame = page.locator('iframe[data-print]').element_handle().content_frame(); look = html + frame.evaluate("[...document.querySelectorAll('style')].map(s => s.textContent).join()"); plain = re.sub(r'<[^>]+>', '', look)
-        assert all(h in plain for h in has), (name, plain[:300]); assert frame.locator('section, .slide').count() == pages_, name
+    # ---- files made into PDFs: each a new document, shown, its text there and nothing in it run or fetched
+    asked = []; page.on('request', lambda q: asked.append(q.url) if 'example.com' in q.url else None)
+    note = '# 제목\n\n- 하나\n- 둘\n\n[링크](https://example.com/there)\n\n<script>parent.hacked = 1</script>\n\n' + '\n\n'.join(f'## 부분 {i}\n\n' + '고양이는 잠을 많이 잔다. ' * 40 for i in range(9))
+    (pathlib.Path(tmp) / '메모.md').write_text(note)
+    for path, has, pages_, size in ((pathlib.Path(tmp) / '메모.md', ['제목', '하나', '부분 8'], None, (596, 842)), (ROOT / 'tests/files/word.docx', ['고양이 보고서', '머리글 Header', '2-3'], 2, (596, 842)),
+                                    (ROOT / 'tests/files/slides.pptx', ['고양이 수면 연구', '둥근 사각형', '3행 3열'], 3, (960, 540)), (ROOT / 'tests/files/table.xlsx', ['2026-01-01', '1,250.50', '91.5%', '옆의 빈 칸으로'], 3, (596, 842)),
+                                    (ROOT / 'tests/files/charts.xlsx', ['월별 매출 Monthly sales', '2,500', '100%', '도넛 Doughnut', '26%', '이 종류의 차트는', '혼자 Alone'], 5, (596, 842))):
+        picker.set_input_files(str(path)); name = path.stem + '.pdf'; expect(page.locator('[data-section]:not([inert])')).to_have_attribute('aria-label', name, timeout=30000); page.wait_for_timeout(700); _, made = download(lambda: button('저장').click()); r_ = PdfReader(io.BytesIO(made)); got = '\n'.join(q.extract_text() for q in r_.pages)
+        assert all(h in got or h.replace(' ', '') in got.replace(' ', '') for h in has), (name, got[:400]); assert pages_ is None or len(r_.pages) == pages_, (name, len(r_.pages)); assert tuple(round(float(v)) for v in r_.pages[0].mediabox[2:]) == size, (name, r_.pages[0].mediabox)
+        # (real text, once: in fonts that are in the file, none of it laid unseen over a picture)
+        fonts = {f['/BaseFont']: f for q in r_.pages for f in (v.get_object() for v in q['/Resources'].get('/Font', {}).values())}; assert fonts and not any('GlyphLess' in f for f in fonts), (name, list(fonts))
+        assert all('/FontFile2' in f['/DescendantFonts'][0].get_object()['/FontDescriptor'] for f in fonts.values()), (name, fonts); assert got.count(has[0]) == 1, (name, got.count(has[0]))
+        if path.suffix == '.md': assert len(r_.pages) > 1 and [str(q.get_object()['/A']['/URI']) for q in r_.pages[0]['/Annots']] == ['https://example.com/there']
+    assert page.evaluate('window.hacked') is None and not asked, asked; shot('from-excel')
+    problems[:] = [q for q in problems if 'sandboxed' not in q and 'Content Security Policy' not in q]  # (the browser saying it didn't run that)
+    page.locator('[data-name]', has_text='논문.pdf').click(); page.wait_for_timeout(700)
 
     # ---- text read in images, in the background: columns in order, words in a figure, and on their side
     scan = bytes(page.evaluate("""async () => { const c = new OffscreenCanvas(1700, 1500), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 1700, 1500); x.fillStyle = '#000'; x.font = '34px "Noto Sans CJK KR", sans-serif'
@@ -128,6 +132,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     assert got.index('apple') < got.index('right column') and 'banana' in got and 'Baseline' in got and 'Proposed' in got and 'Accuracy' in got and '왼쪽' in got, got
     a = page.locator('[data-text] span', has_text='Accuracy').first.bounding_box(); sheet = page.locator('[data-preview] [data-sheet]').first.bounding_box(); s = sheet['width'] / 1700
     assert a['height'] > a['width'] and abs((a['x'] - sheet['x']) / s - 220) < 40, (a, sheet)  # (on its side, where it's seen)
+
+    # ---- in Word, what's drawn in a scan is a picture, with all its words in it: none of them among the writing
+    name, word = export('Word'); assert name == '스캔.docx'
+    with zipfile.ZipFile(io.BytesIO(word)) as z: body = re.sub(r'<[^>]+>', ' ', z.read('word/document.xml').decode()); pictures = [n for n in z.namelist() if n.startswith('word/media/')]
+    assert len(pictures) == 1 and 'apple' in body and 'banana' in body and not re.search('Baseline|Proposed|Accuracy|percent', body), (pictures, body)
 
     # ---- text on its side, either way, and Korean written downwards: read the right way round, and selected along it
     side = bytes(page.evaluate("""async () => { const c = new OffscreenCanvas(1400, 1300), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 1400, 1300); x.fillStyle = '#000'; x.font = '36px "Noto Sans CJK KR", sans-serif'

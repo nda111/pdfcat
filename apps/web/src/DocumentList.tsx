@@ -1,5 +1,6 @@
 import { ActionMenu, type MenuItem } from '@pdfcat/ui/components/action-menu'
 import { Button } from '@pdfcat/ui/components/button'
+import { Checkbox } from '@pdfcat/ui/components/checkbox'
 import { EditableText } from '@pdfcat/ui/components/editable-text'
 import { ScrollArea, type ScrollAreaHandle } from '@pdfcat/ui/components/scroll-area'
 import { SidePanel } from '@pdfcat/ui/components/side-panel'
@@ -29,7 +30,7 @@ export function DocumentList({ state: { docs, shown, activeId }, dispatch, onClo
   const line = useRef(dropLine('bg-primary/60 right-2 h-[3px] rounded-full'))
   const endPress = useRef<() => void>(undefined)
   useEffect(() => () => endPress.current?.(), [])
-  const rows = treeRows(docs)
+  const rows = treeRows(docs), tree = rows.some((r) => r.children), several = shown.size > 1
 
   // F2: the name of the one with the focus, or last used; in the workspace, when this list is folded
   const rename = (e: globalThis.KeyboardEvent) => {
@@ -187,10 +188,23 @@ export function DocumentList({ state: { docs, shown, activeId }, dispatch, onClo
                           >
                             <ChevronRight className={cn('ease-out-soft transition-transform duration-200', !doc.folded && 'rotate-90')} />
                           </Button>
-                        ) : <span className="w-2 shrink-0" />}
+                        ) : <span className={cn('shrink-0', tree ? 'w-5' : 'w-2')} />}
+                        {/* what it is; with the pointer here, or several shown, a box to show it along with the others */}
+                        <span className="ml-1 grid size-4 shrink-0 place-items-center *:[grid-area:1/1]">
+                          <Icon
+                            aria-hidden
+                            className={cn('size-4 transition-[color,opacity] duration-200', on && !doc.missing ? 'text-primary' : 'text-muted-foreground', several ? 'opacity-0' : docs.length > 1 && 'group-hover/row:opacity-0')}
+                          />
+                          {docs.length > 1 && (
+                            <Checkbox
+                              tabIndex={-1} checked={on} aria-label={t('showToo', { name: doc.name })} title={`${t('showTogether')} (Ctrl+Click)`} onCheckedChange={() => dispatch({ type: 'show', id: doc.id, mode: 'toggle' })}
+                              // (easier to hit than it's big)
+                              className={cn('relative transition-opacity duration-200 after:absolute after:-inset-2', !several && 'opacity-0 group-hover/row:opacity-100')}
+                            />
+                          )}
+                        </span>
                         {renaming === doc.id ? (
-                          <div className="flex min-w-0 flex-1 items-center gap-2 py-1 pl-1">
-                            <Icon aria-hidden className={cn('size-4 shrink-0', on ? 'text-primary' : 'text-muted-foreground')} />
+                          <div className="flex min-w-0 flex-1 items-center py-1 pl-2">
                             {/* (the text just where it was, so only the frame comes; and gone once that has faded out) */}
                             <EditableText
                               autoFocus value={doc.name} label={t('rename')} className="-my-1 -ml-[7px] min-w-0 flex-1"
@@ -203,11 +217,10 @@ export function DocumentList({ state: { docs, shown, activeId }, dispatch, onClo
                           onPointerDown={(e) => down(e, doc)} onKeyDown={(e) => keys(e, doc, children)}
                           // (the pointer's clicks are handled above; this one is the keyboard's)
                           onClick={(e) => { if (e.detail === 0) dispatch({ type: 'show', id: doc.id, mode: 'only' }) }}
-                          className="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md py-1 pl-1 text-left outline-none focus-visible:ring-2"
+                          className="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md py-1 pl-2 text-left outline-none focus-visible:ring-2"
                         >
-                          <Icon aria-hidden className={cn('size-4 shrink-0 transition-colors duration-300', on && !doc.missing ? 'text-primary' : 'text-muted-foreground')} />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate">{doc.name}</span>
+                            <Name>{doc.name}</Name>
                             {about && <span className="text-muted-foreground block truncate text-[11px] leading-tight">{about}</span>}
                           </span>
                           {isDirty(doc) && !doc.missing && <span role="img" aria-label={t('unsaved')} title={t('unsaved')} className="bg-primary size-1.5 shrink-0 rounded-full" />}
@@ -239,5 +252,15 @@ export function DocumentList({ state: { docs, shown, activeId }, dispatch, onClo
         </ScrollArea>
       )}
     </SidePanel>
+  )
+}
+
+/** A name cut in its middle where there's no room: how it ends (which pages, which version) tells it from others */
+function Name({ children: name }: { children: string }) {
+  if (name.length <= 16) return <span className="block truncate">{name}</span>
+  return (
+    <span className="block">
+      <span className="flex whitespace-pre"><span className="truncate">{name.slice(0, -10)}</span><span className="shrink-0">{name.slice(-10)}</span></span>
+    </span>
   )
 }

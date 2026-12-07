@@ -142,20 +142,35 @@ export async function layText(source: Source, index: number, container: HTMLElem
   await layer.render()
 }
 
-/** A link on a page: to another site, or a place in the same file. Where it is, in parts of the page (0 to 1). */
-export type PageLink = { url?: string; dest?: unknown; left: number; top: number; width: number; height: number }
+type Part = { left: number; top: number; width: number; height: number }
+/** A link on a page: to another site, or a place in the same file. Where it is, in parts of the page (0 to 1): in several if it goes on in the next line. */
+export type PageLink = { url?: string; dest?: unknown; parts: Part[] }
 
 export async function pageLinks(source: Source, index: number): Promise<PageLink[]> {
   const page = await (await pdfOf(source)).getPage(index + 1)
   const viewport = page.getViewport({ scale: 1 })
   const found = (await page.getAnnotations()) as { subtype: string; rect: number[]; url?: string; dest?: unknown }[]
-  return found.flatMap(({ subtype, rect, url, dest }) => {
-    if (subtype !== 'Link' || !(url || dest)) return []
+  const links: PageLink[] = []
+  for (const { subtype, rect, url, dest } of found) {
+    if (subtype !== 'Link' || !(url || dest)) continue
     const [x1, y1] = viewport.convertToViewportPoint(rect[0]!, rect[1]!) as [number, number]
     const [x2, y2] = viewport.convertToViewportPoint(rect[2]!, rect[3]!) as [number, number]
     const { width, height } = viewport
-    return [{ url, dest, left: Math.min(x1, x2) / width, top: Math.min(y1, y2) / height, width: Math.abs(x2 - x1) / width, height: Math.abs(y2 - y1) / height }]
-  })
+    const part = { left: Math.min(x1, x2) / width, top: Math.min(y1, y2) / height, width: Math.abs(x2 - x1) / width, height: Math.abs(y2 - y1) / height }
+    // LaTeX makes a link of each bit (a name, then the year; each line of it): those to the same place, next to each other, are one
+    const before = links.at(-1), last = before?.parts.at(-1)
+    if (!before || !last || before.url !== url || JSON.stringify(before.dest) !== JSON.stringify(dest)) {
+      links.push({ url, dest, parts: [part] })
+      continue
+    }
+    const high = Math.max(last.height, part.height), down = part.top + part.height - last.top - last.height, gap = (part.left - last.left - last.width) * width
+    if (Math.abs(down) < high * 0.5 && gap > -2 && gap < 1.5 * high * height) {
+      const top = Math.min(last.top, part.top), bottom = Math.max(last.top + last.height, part.top + part.height)
+      Object.assign(last, { top, height: bottom - top, width: part.left + part.width - last.left })
+    } else if (down > 0 && down < high * 2.2 && part.left < last.left) before.parts.push(part)
+    else links.push({ url, dest, parts: [part] })
+  }
+  return links
 }
 
 /** Where a link in the file leads: which page of it, and how far down that (0 to 1) */
@@ -193,6 +208,7 @@ export async function pageText(source: Source, index: number, rotation = 0): Pro
   return content.items.flatMap((item) => {
     if (!('str' in item) || (!item.str && !item.hasEOL)) return []
     const [a, b, , , e, f] = pdfjs.Util.transform(viewport.transform, item.transform) as number[]
+    if (item.str && (e! < -item.width - 1 || e! > viewport.width + 1 || f! < -1 || f! > viewport.height + Math.abs(item.height) + 1)) return [] // (outside of what's shown of the page)
     if (!fonts.has(item.fontName)) fonts.set(item.fontName, page.commonObjs.has(item.fontName) ? ((page.commonObjs.get(item.fontName) as { name?: string }).name ?? '') : '')
     const font = fonts.get(item.fontName)!
     return [{

@@ -2,7 +2,7 @@
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 
-type Box = { x0: number; y0: number; x1: number; y1: number }
+export type Box = { x0: number; y0: number; x1: number; y1: number }
 type Matrix = [number, number, number, number, number, number]
 /** [x, y]: a line to there (or, the first of a part, where that starts); with four more before them, a curve */
 export type Step = { to?: [number, number]; curve?: [number, number, number, number]; starts?: boolean; closes?: boolean }
@@ -21,13 +21,13 @@ const touch = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b
  * The shapes on a page (pt, from its top left, turned by `rotation`), and which of the steps it's drawn in they are; `rest`:
  * there's more than these and text, which stays in a picture behind them. (So a shape with a picture over it stays there too.)
  */
-export async function shapesOf(page: PDFPageProxy, rotation: number): Promise<{ shapes: Shape[]; steps: Set<number>; rest: boolean }> {
+export async function shapesOf(page: PDFPageProxy, rotation: number): Promise<{ shapes: Shape[]; steps: Set<number>; rest: boolean; /** where its pictures are */ images: Box[]; /** and what else isn't among the shapes: shaded, cut, seen through */ others: Box[]; /** the shapes that tell how the page is laid out: long lines and big areas, even if there are too many to give */ long: Shape[] }> {
   const { fnArray, argsArray } = await page.getOperatorList()
   const viewport = page.getViewport({ scale: 1, rotation: page.rotate + rotation })
   const whole: Box = { x0: 0, y0: 0, x1: viewport.width, y1: viewport.height }
   type State = { matrix: Matrix; fill: string | null; stroke: string | null; fillAlpha: number; strokeAlpha: number; lineWidth: number; dashed: boolean; clip: Box; masked: boolean }
   let now: State = { matrix: viewport.transform as Matrix, fill: '#000000', stroke: '#000000', fillAlpha: 1, strokeAlpha: 1, lineWidth: 1, dashed: false, clip: whole, masked: false }
-  const saved: State[] = [], found: { shape: Shape; step: number }[] = [], others: { box: Box; step: number }[] = []
+  const saved: State[] = [], found: { shape: Shape; step: number }[] = [], others: { box: Box; step: number }[] = [], images: Box[] = []
   let clips = false
   const at = (x: number, y: number): [number, number] => {
     const [a, b, c, d, e, f] = now.matrix
@@ -66,7 +66,11 @@ export async function shapesOf(page: PDFPageProxy, rotation: number): Promise<{ 
       }
     } else if (op === OPS.clip || op === OPS.eoClip) clips = true
     else if (op === OPS.shadingFill) others.push({ box: now.clip, step })
-    else if (IMAGES.has(op)) others.push({ box: op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject || op === OPS.paintImageMaskXObject ? meet(now.clip, around([at(0, 0), at(1, 0), at(1, 1), at(0, 1)])) : now.clip, step })
+    else if (IMAGES.has(op)) {
+      const box = op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject || op === OPS.paintImageMaskXObject ? meet(now.clip, around([at(0, 0), at(1, 0), at(1, 1), at(0, 1)])) : now.clip
+      others.push({ box, step })
+      images.push(box)
+    }
     else if (op === OPS.constructPath) {
       const [paint, data] = args as [number, (Float32Array | null)[]], path = data?.[0]
       if (!path || !('length' in path)) {
@@ -119,8 +123,18 @@ export async function shapesOf(page: PDFPageProxy, rotation: number): Promise<{ 
       } })
     }
   })
-  if (found.length > MOST) return { shapes: [], steps: new Set(), rest: true }
+  if (found.length > MOST) {
+    const all = found.map((f) => f.shape), isLong = ({ box: b }: Shape) => b.x1 - b.x0 >= 40 || b.y1 - b.y0 >= 40
+    // (a drawing of thousands of dots is where they are, in squares of 12)
+    const squares = new Map<string, Box>()
+    for (const box of [...all.filter((s) => !isLong(s) && s.fill !== '#ffffff').map((s) => s.box), ...others.map((o) => o.box).filter((b) => !images.includes(b))]) {
+      const key = `${Math.floor(box.x0 / 12)} ${Math.floor(box.y0 / 12)}`, there = squares.get(key)
+      squares.set(key, there ? { x0: Math.min(there.x0, box.x0), y0: Math.min(there.y0, box.y0), x1: Math.max(there.x1, box.x1), y1: Math.max(there.y1, box.y1) } : box)
+    }
+    return { shapes: [], steps: new Set(), rest: true, images, others: [...squares.values()], long: all.filter(isLong) }
+  }
   // (what's drawn over by something that stays behind has to stay behind as well)
   const free = found.filter((f) => !others.some((o) => o.step > f.step && touch(o.box, f.shape.box)))
-  return { shapes: free.map((f) => f.shape), steps: new Set(free.map((f) => f.step)), rest: others.length > 0 || free.length < found.length }
+  const shapes = free.map((f) => f.shape)
+  return { shapes, long: shapes, steps: new Set(free.map((f) => f.step)), rest: others.length > 0 || free.length < found.length, images, others: [...others.map((o) => o.box).filter((b) => !images.includes(b)), ...found.filter((f) => !free.includes(f)).map((f) => f.shape.box)].filter((b) => b.x1 - b.x0 > 2.5 && b.y1 - b.y0 > 2.5) }
 }

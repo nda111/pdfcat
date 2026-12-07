@@ -1,6 +1,8 @@
 // Images as a PDF: each on a page of its own.
-import { PDFDocument } from '@cantoo/pdf-lib'
+import { PDFDocument, PDFString, type PDFRef } from '@cantoo/pdf-lib'
+import type { Run } from './letters'
 import type { Word } from './ocr'
+import { textWriter, type TextFont } from './real-text'
 import { layWords, unseenFont } from './unseen-text'
 
 export type ImageLayout = {
@@ -39,6 +41,31 @@ export async function imagesToPdf(files: Blob[], { paper, margin }: ImageLayout,
     sheet.drawImage(image, at)
     if (font) layWords(sheet, font, words[i]!, { corner: [at.x, at.y + height], right: [at.x + width, at.y + height], bottom: [at.x, at.y] })
   }
+  return doc.save()
+}
+
+/** A sheet of paper laid out already (see sheets.ts): how big it is, a picture of what isn't text and where that goes, its text, and its links (pt, from its top left) */
+export type SheetLink = { url: string; x: number; y: number; width: number; height: number }
+export type Sheet = { image?: { file: Blob; x: number; y: number; width: number; height: number }; width: number; height: number; text: Run[]; /** text that's in the picture, to lie over it unseen */ words: Word[]; links: SheetLink[] }
+
+export async function sheetsToPdf(sheets: Sheet[], fonts: TextFont[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.create(), writer = textWriter(doc, fonts)
+  let font: PDFRef | undefined
+  for (const { image: picture, width, height, text, words, links } of sheets) {
+    const page = doc.addPage([width, height])
+    if (picture) {
+      const { bytes, jpeg } = await embeddable(picture.file), image = jpeg ? await doc.embedJpg(bytes) : await doc.embedPng(bytes)
+      page.drawImage(image, { x: picture.x, y: height - picture.y - picture.height, width: picture.width, height: picture.height })
+    }
+    writer.write(page, text, height)
+    if (words.length) layWords(page, (font ??= unseenFont(doc)), words, { corner: [0, height], right: [width, height], bottom: [0, 0] })
+    for (const { url, ...at } of links) {
+      page.node.addAnnot(doc.context.register(doc.context.obj({
+        Type: 'Annot', Subtype: 'Link', Border: [0, 0, 0], Rect: [at.x, height - at.y - at.height, at.x + at.width, height - at.y], A: { Type: 'Action', S: 'URI', URI: PDFString.of(url) },
+      })))
+    }
+  }
+  writer.end()
   return doc.save()
 }
 

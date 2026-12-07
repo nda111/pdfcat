@@ -1,4 +1,5 @@
 import { GlideList, type Placed } from '@pdfcat/ui/components/glide-list'
+import { ChangingText } from '@pdfcat/ui/components/changing-text'
 import { ScrollArea, type ScrollAreaHandle } from '@pdfcat/ui/components/scroll-area'
 import { ActionMenu, type MenuItem } from '@pdfcat/ui/components/action-menu'
 import { Segmented } from '@pdfcat/ui/components/segmented'
@@ -8,20 +9,25 @@ import { press } from '@pdfcat/ui/lib/press'
 import { useWheelZoom } from '@pdfcat/ui/lib/wheel-zoom'
 import { easeOutSoft } from '@pdfcat/ui/motion'
 import { Copy, ExternalLink, Link2, MoveHorizontal, MoveVertical, Scaling, Search } from 'lucide-react'
+import { AnimatePresence } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { commandItems, type Actions } from './commands'
-import type { OpenDocument, Page } from './documents'
+import { useCropping } from './Cropping'
+import type { Crop, OpenDocument, Page } from './documents'
 import { t } from './i18n'
+import { LinkPopup, type Target } from './LinkPopup'
 import { Minimap, MINIMAP } from './Minimap'
 import { LinkLayer, TextLayer } from './page-layers'
 import { useKept } from './kept'
 import { fit, FittedPage, type Fitted } from './PageView'
-import { referenceAt } from './pdf/references'
-import { destination, getSource, pageText, type PageLink, type Source } from './pdf/source'
+import { referenceOf } from './pdf/cited'
+import { placeOf } from './pdf/place'
+import { destination, getSource, type PageLink, type Source } from './pdf/source'
+import { askUnread, mayBeUnread, useUnread } from './pdf/unread'
 import { formatRanges } from './ranges'
-import { ReferencePopup, type Reference } from './ReferencePopup'
 import { selectTo } from './text-selection'
+import { useTurnAgain } from './TurnAgain'
 
 const PREVIEW_ZOOM = { min: 10, max: 400 }
 const REAL = 96 / 72 // (px for a point, at 100%: as big as on paper)
@@ -34,11 +40,15 @@ export type Reveal = { pageId: string; /** how far down it (0 to 1) */ down?: nu
 
 /** The pages to read: those selected, or with none selected all of them */
 /** `room`: the width there is for it and the workspace together, which they share half and half to begin with */
-export function PreviewPanel({ docs, room, reveal, actionsFor, onLink, onGo }: {
+export function PreviewPanel({ docs, room, reveal, cropping, actionsFor, onLink, onGo, onCrop, onCropped }: {
   actionsFor: (picked: ReadonlySet<string>) => Actions
   docs: OpenDocument[]
   room: number
   reveal: Reveal | null
+  /** pages are being cropped: those here */
+  cropping: boolean
+  onCrop: (crops: ReadonlyMap<string, Crop | null>) => void
+  onCropped: () => void
   /** a link to another site was clicked */
   onLink: (url: string) => void
   /** a link to a page of these documents was; null: it isn't in them any more */
@@ -53,48 +63,69 @@ export function PreviewPanel({ docs, room, reveal, actionsFor, onLink, onGo }: {
     setFitTo('free')
   }
   const some = docs.some((d) => d.selected.size)
-  const [reference, setReference] = useState<Reference | null>(null)
-  async function follow({ url, dest }: PageLink, from: Page, source: Source, at: DOMRect) {
-    if (url) return onLink(url)
+  // What a link leads to is shown by it: with the pointer on it at once, clicked with what can be done there
+  const [target, setTarget] = useState<{ of: Target; open: boolean } | null>(null)
+  const asked = useRef(0) // (the pointer may be elsewhere by the time it's found)
+  async function look({ dest }: PageLink, from: Page, source: Source, at: DOMRect, open: boolean) {
+    const mine = ++asked.current
+    if (!open) await new Promise((rested) => setTimeout(rested, 120))
+    if (mine !== asked.current) return
     const to = await destination(source, dest).catch(() => null)
     const leadsTo = (p: Page) => p.sourceId === source.id && p.index === to?.index
     // (in the same document, if it's there; a page turned since is gone to from its top)
     const page = [...docs].sort((a, b) => Number(b.pages.includes(from)) - Number(a.pages.includes(from))).flatMap((d) => d.pages).find(leadsTo)
-    const go = () => onGo(page?.id ?? null, page && page.rotation % 360 === 0 ? to!.down : 0)
-    // A citation shows what it refers to, right there (LaTeX calls such places cite.something; else it's told by what's written)
-    if (to) {
-      const look = async (index: number) => (source.sizes[index] ? { pieces: await pageText(source, index).catch(() => []), height: source.sizes[index].height } : null)
-      const [there, next] = await Promise.all([look(to.index), look(to.index + 1)])
-      const text = there && referenceAt(there, next, to.x, to.down * there.height, typeof dest === 'string' && /^(cite|bib)[.:]/i.test(dest))
-      if (text) return setReference({ text, at, go })
-    }
-    go()
+    const { top, height } = page?.crop ?? { top: 0, height: 1 }
+    const go = () => onGo(page?.id ?? null, page && page.rotation % 360 === 0 ? Math.max(0, Math.min(1, (to!.down - top) / height)) : 0)
+    const text = await referenceOf(source, dest), place = text ? null : await placeOf(source, dest).catch((e) => void console.error(e))
+    if (mine !== asked.current) return
+    if (text) setTarget({ of: { text, at, go }, open })
+    else if (place) setTarget({ of: { source, place, at, go }, open })
+    else if (open) go()
+  }
+  const close = () => {
+    asked.current++
+    setTarget(null)
+  }
+  const links: LinkHandlers = {
+    onFollow: (link, from, source, at) => (link.url ? onLink(link.url) : void look(link, from, source, at, true)),
+    onPeek: (link, from, source, at) => {
+      if (target?.open) return
+      if (link) void look(link, from, source, at!, false)
+      else close()
+    },
   }
   const groups = docs
     .map((doc) => ({ doc, pages: doc.pages.map((page, i) => ({ page, number: i + 1 })).filter(({ page }) => !some || doc.selected.has(page.id)) }))
     .filter((g) => g.pages.length)
-  const numbers = groups.map(({ doc, pages }) => `${docs.length > 1 ? `${doc.name} ` : ''}${formatRanges(pages.map((p) => p.number))}`)
+  const ranges = groups.map(({ doc, pages }) => `${docs.length > 1 ? `${doc.name} ` : ''}${formatRanges(pages.map((p) => p.number))}`).join(' · ')
+  const heading = !some ? t('viewAll') : docs.length > 1 ? ranges : t('viewPages', { range: ranges })
+  const { bar, frame } = useCropping({ on: cropping, pages: groups.flatMap((g) => g.pages.map((p) => p.page)), onApply: onCrop, onEnd: onCropped })
 
   // The menu: for what's under the pointer (text selected, a link, the page)
   const [under, setUnder] = useState<{ pageId?: string; text: string; url?: string }>({ text: '' })
   function menu(e: MouseEvent) {
-    const target = e.target as Element
+    const target = e.target as Element, pageId = target.closest<HTMLElement>('[data-preview]')?.dataset.preview
+    askUnread(docs.flatMap((d) => d.pages).filter((p) => p.id === pageId))
     setUnder({
-      pageId: target.closest<HTMLElement>('[data-preview]')?.dataset.preview, text: getSelection()?.toString().trim() ?? '',
+      pageId, text: getSelection()?.toString().trim() ?? '',
       url: target.closest<HTMLElement>('[data-url]')?.dataset.url,
     })
   }
+  useUnread()
+  const pageUnder = docs.flatMap((d) => d.pages).find((p) => p.id === under.pageId)
   const copy = (text: string) => () => void navigator.clipboard.writeText(text).then(() => toast.success(t('copied')), () => toast.error(t('copyFailed')))
-  const actions = actionsFor(new Set(under.pageId ? [under.pageId] : []))
+  const { turns, buttons } = useTurnAgain()
+  const actions = turns(actionsFor(new Set(under.pageId ? [under.pageId] : [])))
+  if (!pageUnder || !mayBeUnread([pageUnder])) delete actions.ocr
   const items: MenuItem[][] = [
     under.text ? [
       { label: t('copyText'), icon: Copy, shortcut: 'Ctrl+C', key: { key: 'c', ctrl: true }, run: copy(under.text) },
       { label: t('searchText'), icon: Search, run: () => onLink(`https://www.google.com/search?q=${encodeURIComponent(under.text.replace(/\s+/g, ' ').slice(0, 300))}`) },
     ] : [],
     under.url ? [{ label: t('openLinkItem'), icon: ExternalLink, run: () => onLink(under.url!) }, { label: t('copyLink'), icon: Link2, run: copy(under.url) }] : [],
-    under.pageId ? commandItems(['rotateLeft', 'rotateRight'], actions) : [],
+    under.pageId ? commandItems(['rotateLeft', 'rotateRight', 'crop'], actions) : [],
     // (with text selected, Ctrl+C is for that)
-    under.pageId ? commandItems(['copyImage', 'saveAsFile', 'extract', 'ocr'], actions).map((i) => (under.text && i.key?.key === 'c' ? { ...i, shortcut: undefined, key: undefined } : i)) : [],
+    under.pageId ? commandItems(['copyImage', 'saveAsFile', 'extract', 'ocr'], actions, ['ocr']).map((i) => (under.text && i.key?.key === 'c' ? { ...i, shortcut: undefined, key: undefined } : i)) : [],
     commandItems(['print'], actions),
     under.pageId ? commandItems(['remove'], actions) : [],
   ]
@@ -102,8 +133,8 @@ export function PreviewPanel({ docs, room, reveal, actionsFor, onLink, onGo }: {
   return (
     <>
       <SidePanel
-        id="preview" side="right" title={t('preview')} heading={some ? `${t('preview')}: ${numbers.join(' · ')}` : undefined}
-        width={{ initial: room / 2, min: 240, max: Math.max(240, room - 280) }} initiallyOpen={room >= 760} className="bg-muted" openFor={reveal}
+        id="preview" side="right" title={t('preview')} heading={heading} head={<ChangingText text={heading} />}
+        width={{ initial: room / 2, min: 240, max: Math.max(240, room - 280) }} initiallyOpen={room >= 760} className="bg-muted" openFor={cropping || reveal}
         actions={(width) => (
           <Segmented
             style={{ marginRight: hasMap(width) ? MINIMAP : 0 }} label={t('fit')} value={fitTo} onChange={(to) => { if (to === 'free') setFree(zoom); setFitTo(to) }}
@@ -117,29 +148,36 @@ export function PreviewPanel({ docs, room, reveal, actionsFor, onLink, onGo }: {
       >
         {(width) => (
           <>
-            <Pages groups={groups} named={docs.length > 1} panelWidth={width} fitTo={fitTo} zoom={zoom} reveal={reveal} onZoom={setZoom} onFitted={setFitted} onFollow={follow} menu={(pages) => <ActionMenu groups={items}><div className="min-w-0 flex-1" onContextMenuCapture={menu}>{pages}</div></ActionMenu>} />
+            <AnimatePresence initial={false}>{bar}</AnimatePresence>
+            <Pages groups={groups} named={docs.length > 1} panelWidth={width} fitTo={fitTo} zoom={zoom} reveal={reveal} onZoom={setZoom} onFitted={setFitted} links={links} cropping={cropping} frame={frame} menu={(pages) => <ActionMenu groups={items}><div className="min-w-0 flex-1" onContextMenuCapture={menu}>{pages}</div></ActionMenu>} />
             <footer className="bg-card text-muted-foreground flex h-9 shrink-0 items-center justify-end border-t px-3 text-xs">
               <ZoomControl zoom={zoom} {...PREVIEW_ZOOM} label={t('previewSize')} text={{ zoom: t('zoom'), reset: t('zoomReset') }} onChange={setZoom} />
             </footer>
           </>
         )}
       </SidePanel>
-      <ReferencePopup reference={reference} onClose={() => setReference(null)} />
+      {buttons}
+      <LinkPopup target={target?.of ?? null} open={!!target?.open} onClose={close} />
     </>
   )
 }
 
+type LinkHandlers = {
+  onFollow: (link: PageLink, from: Page, source: Source, at: DOMRect) => void
+  /** null: the pointer left it */
+  onPeek: (link: PageLink | null, from: Page, source: Source, at?: DOMRect) => void
+}
 type Group = { doc: OpenDocument; pages: { page: Page; number: number }[] }
 type Item = Placed & { heading?: string; page?: Page; number?: number; fitted?: Fitted; zoom?: number }
 
 const GAP = 16, SIDE = 16, HEADING = 16, CAPTION = 22
 
-type PagesProps = { groups: Group[]; named: boolean; panelWidth: number; fitTo: Fit; zoom: number; reveal: Reveal | null; onZoom: (zoom: number) => void; onFitted: (zoom: number) => void; onFollow: (link: PageLink, from: Page, source: Source, at: DOMRect) => void; /** puts the pages where the menu is */ menu: (pages: ReactNode) => ReactNode }
+type PagesProps = { groups: Group[]; named: boolean; panelWidth: number; fitTo: Fit; zoom: number; reveal: Reveal | null; onZoom: (zoom: number) => void; onFitted: (zoom: number) => void; links: LinkHandlers; /** whole pages are shown then, each with its frame */ cropping: boolean; frame: (page: Page) => ReactNode; /** puts the pages where the menu is */ menu: (pages: ReactNode) => ReactNode }
 
 /** Whether there's room for the small pages beside them */
 const hasMap = (width: number) => width >= 440
 
-function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, onFitted, onFollow, menu }: PagesProps) {
+function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, onFitted, links, cropping, frame: frameOn, menu }: PagesProps) {
   const mapped = hasMap(whole), panelWidth = whole - (mapped ? MINIMAP : 0)
   const area = useRef<ScrollAreaHandle>(null)
   const frame = useRef<HTMLDivElement>(null)
@@ -160,7 +198,8 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
   // Everything's place, one under another
   const sized = groups.map(({ doc, pages }) => ({
     doc,
-    pages: pages.flatMap(({ page, number }) => {
+    pages: pages.flatMap(({ page: given, number }) => {
+      const page = cropping && given.crop ? { ...given, crop: undefined } : given
       const source = getSource(page.sourceId)
       if (!source) return []
       const real = fit(page, source, Infinity, Infinity, REAL) // (as big as on paper)
@@ -265,7 +304,7 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
     if (s && item) area.current!.element.scrollTo({ left: item.x + s.across * item.width - s.x, top: item.y + s.down * item.height - s.y, behavior: 'instant' })
   }, [zoom, fitTo])
 
-  // Dragged from its text, that's selected; from anywhere else, what's there moves along
+  // Dragged from its text, that's selected
   function down(e: PointerEvent) {
     if (e.button !== 0) return
     const { element } = area.current!
@@ -276,16 +315,12 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
       return
     }
     getSelection()?.empty()
-    const { scrollLeft, scrollTop } = element, { clientX, clientY } = e
-    endPress.current = press(e, {
-      slack: 3, move: ({ x, y }) => element.scrollTo({ left: scrollLeft + clientX - x, top: scrollTop + clientY - y, behavior: 'instant' }),
-    })
   }
 
   return (
     <div ref={frame} data-own-keys className="flex min-h-0 flex-1">
       {menu(
-        <div className="h-full cursor-grab select-none active:cursor-grabbing" onPointerDown={down}>
+        <div className="h-full select-none" onPointerDown={down}>
           <ScrollArea ref={area} label={t('preview')} sideways bar={!mapped} settle={items.map((i) => i.key).join()} className="h-full">
             <GlideList
               items={items} width={width} height={height} jump={`${panelWidth} ${viewHeight} ${fitTo} ${fitTo === 'free' ? zoom : ''}`}
@@ -293,14 +328,21 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
             >
               {({ heading, page, number, fitted }) => {
                 if (!page || !fitted) return <h3 className="truncate text-xs leading-4 font-semibold">{heading}</h3>
-                const source = getSource(page.sourceId)!
+                const source = getSource(page.sourceId)!, over = page.over && getSource(page.over.sourceId), wide = fitted.sheet.width / (page.crop?.width ?? 1)
                 return (
                   <figure className="flex flex-col items-center gap-1.5">
-                    <FittedPage page={page} source={source} fitted={fitted} spinner>
-                      <TextLayer source={source} index={page.index} width={fitted.sheet.width} />
-                    {page.over && getSource(page.over.sourceId) && <TextLayer source={getSource(page.over.sourceId)!} index={page.over.index} width={fitted.sheet.width} />}
-                      <LinkLayer source={source} index={page.index} onFollow={(link, at) => onFollow(link, page, source, at)} />
-                    </FittedPage>
+                    <div className="relative">
+                      <FittedPage page={page} source={source} fitted={fitted} spinner reading>
+                        {!cropping && (
+                          <>
+                            <TextLayer source={source} index={page.index} width={wide} />
+                            {over && <TextLayer source={over} index={page.over!.index} width={wide} />}
+                            <LinkLayer source={source} index={page.index} onFollow={(link, at) => links.onFollow(link, page, source, at)} onPeek={(link, at) => links.onPeek(link, page, source, at)} />
+                          </>
+                        )}
+                      </FittedPage>
+                      {frameOn(page)}
+                    </div>
                     <figcaption className="text-muted-foreground text-xs leading-4 tabular-nums">{number}</figcaption>
                   </figure>
                 )

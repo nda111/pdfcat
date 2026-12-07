@@ -10,7 +10,7 @@ import {
 } from '@cantoo/pdf-lib'
 
 /** A page of the result: of which file, which one it was, and how far it's turned from how it was (clockwise, in 90° steps) */
-export type ArrangedPage = { source: number; index: number; rotation: number; /** a page of another of the files laid over it, the same size */ over?: { source: number; index: number } }
+export type ArrangedPage = { source: number; index: number; rotation: number; /** what's left of it, in parts of it as it was shown before that turn */ crop?: { left: number; top: number; width: number; height: number }; /** a page of another of the files laid over it, the same size */ over?: { source: number; index: number } }
 export type Arrangement = {
   pages: ArrangedPage[]
   base: number
@@ -49,18 +49,21 @@ export async function arrange(files: ArrayBuffer[], { pages, base, derived, titl
   }
 
   const root = catalog.get(N('Pages')) as PDFRef
-  const placed = new Map<PDFRef, number>() // the pages in, and how they were turned in their file
-  const kids = pages.map(({ source, index, rotation, over }) => {
+  const placed = new Map<PDFRef, { was: number; box: PDFObject | undefined }>() // the pages in, how they were turned in their file, and cropped
+  const kids = pages.map(({ source, index, rotation, crop, over }) => {
     let ref = refs.get(source)!.get(index)!
     const page = context.lookup(ref, PDFDict)
     const before = page.lookup(N('Rotate'))
-    const was = placed.get(ref) ?? (before instanceof PDFNumber ? before.asNumber() : 0)
+    const first = placed.get(ref) ?? { was: before instanceof PDFNumber ? before.asNumber() : 0, box: page.get(N('CropBox')) }, { was } = first
     if (placed.has(ref)) ref = again(context, page)
-    else placed.set(ref, was)
+    else placed.set(ref, first)
     const now = context.lookup(ref, PDFDict)
     now.set(N('Rotate'), PDFNumber.of((((was + rotation) % 360) + 360) % 360))
     now.set(N('Parent'), root)
+    if (first.box) now.set(N('CropBox'), first.box)
+    else now.delete(N('CropBox'))
     if (over) layOver(context, now, overlays.get(`${over.source} ${over.index}`)!)
+    if (crop) cropTo(context, now, was, crop)
     return ref
   })
   const tree = context.lookup(root, PDFDict)
@@ -79,6 +82,27 @@ export async function arrange(files: ArrayBuffer[], { pages, base, derived, titl
   }
   sweep(context)
   return doc.save({ addDefaultPage: false, updateFieldAppearances: false })
+}
+
+/** Has only part of a page shown: what's drawn elsewhere stays in the file, as with any other editor's cropping */
+function cropTo(context: PDFContext, page: PDFDict, rotate: number, { left, top, width, height }: NonNullable<ArrangedPage['crop']>) {
+  const read = (key: string) => {
+    const box = page.lookup(N(key))
+    if (!(box instanceof PDFArray) || box.size() !== 4) return null
+    const [a, b, c, d] = [0, 1, 2, 3].map((i) => box.lookup(i, PDFNumber).asNumber()) as [number, number, number, number]
+    return [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)] as const
+  }
+  const media = read('MediaBox') ?? [0, 0, 612, 792], own = read('CropBox') ?? media
+  // (what's shown of it now: a crop box may reach beyond the page)
+  const both = [Math.max(media[0], own[0]), Math.max(media[1], own[1]), Math.min(media[2], own[2]), Math.min(media[3], own[3])] as const
+  const [x0, y0, x1, y1] = both[2] > both[0] && both[3] > both[1] ? both : media
+  // A place on the page as it's shown, in its own units
+  const at = (u: number, v: number) => {
+    const [x, y] = ({ 0: [u, 1 - v], 90: [v, u], 180: [1 - u, v], 270: [1 - v, 1 - u] } as Record<number, [number, number]>)[((rotate % 360) + 360) % 360]!
+    return [x0 + x * (x1 - x0), y0 + y * (y1 - y0)] as const
+  }
+  const [ax, ay] = at(left, top), [bx, by] = at(left + width, top + height), round = (n: number) => Math.round(n * 1000) / 1000
+  page.set(N('CropBox'), context.obj([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)].map(round)))
 }
 
 /** Draws another page over this one, as a whole. (What it shares with others, its list of resources say, is copied first.) */

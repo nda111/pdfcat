@@ -1,8 +1,9 @@
-import { merge, partOf, type OpenDocument, type Page } from '../documents'
+import { toShown } from '../crop'
+import { merge, newDocument, partOf, type OpenDocument, type Page } from '../documents'
 import { zip } from '../zip'
 import type { Block } from './layout'
 import type { Arrangement } from './arrange'
-import { drawPage, getSource, pageText, type FileHandle, type TextPiece } from './source'
+import { closeSource, drawPage, getSource, openSource, pageText, type FileHandle, type TextPiece } from './source'
 import { write } from './write'
 
 type FolderHandle = FileSystemDirectoryHandle
@@ -28,7 +29,6 @@ const askForFile = (doc: OpenDocument | undefined, suggestedName: string, types:
 
 /** Where each document was saved to, under which name: saved again, it goes there without asking (renamed, it asks) */
 const handles = new Map<string, { handle: FileHandle; name: string }>()
-export const forgetSave = (docId: string) => handles.delete(docId)
 
 /** A document's name as a file's: ending in .pdf, without what file names can't have */
 export const fileName = (name: string) => `${name.replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')}.pdf`
@@ -81,15 +81,23 @@ function download(blob: Blob, name: string) {
 export type ImageType = 'image/png' | 'image/jpeg'
 const PNG = { description: 'PNG', accept: { 'image/png': ['.png'] } }, JPEG = { description: 'JPEG', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } }
 
-/** A page as a picture, turned as it is */
-export async function pageImage(page: Page, type: ImageType, dpi = 200, signal = new AbortController().signal): Promise<Blob> {
+/** A page as a picture, turned and cropped as it is */
+export async function pageImage(page: Page, type: ImageType, dpi = 200, signal = new AbortController().signal, without?: 'text'): Promise<Blob> {
   const source = getSource(page.sourceId)!
   const { width, height } = source.sizes[page.index]!
   const scale = Math.min(dpi / 72, 8192 / Math.max(width, height)) // (canvases have their limits)
-  const canvas = await drawPage(source, page.index, width * scale, signal, page.rotation)
+  let canvas = await drawPage(source, page.index, width * scale, signal, page.rotation, without)
   signal.throwIfAborted()
   if (!canvas) throw new Error('the file was closed')
-  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no image'))), type, 0.92))
+  if (page.crop) {
+    const all = canvas, { left, top, width: w, height: h } = toShown(page.crop, page.rotation)
+    canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(w * all.width))
+    canvas.height = Math.max(1, Math.round(h * all.height))
+    canvas.getContext('2d')!.drawImage(all, -Math.round(left * all.width), -Math.round(top * all.height))
+  }
+  const image = canvas
+  return new Promise((resolve, reject) => image.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no image'))), type, 0.92))
 }
 
 async function putInto(handle: FileHandle, blob: Blob) {
@@ -116,6 +124,7 @@ export async function savePages(docs: OpenDocument[], picked: ReadonlySet<string
 
 /** The documents, with the pages picked of each */
 export type Picked = { doc: OpenDocument; pages: { page: Page; number: number }[] }[]
+type TextExport = Extract<Export, { as: 'pptx' | keyof typeof FORMATS }>
 export type Export = { from: Picked } & ({ as: ImageType; dpi: number } | { as: 'pptx'; editable: boolean } | { as: 'docx' | 'xlsx' | 'markdown' | 'html' | 'text' })
 
 const stem = (doc: OpenDocument) => fileName(doc.name).replace(/\.pdf$/, '')
@@ -156,9 +165,20 @@ export async function askForExport(what: Export): Promise<{ handle?: FileHandle;
 /** Writes it there, or has it downloaded; `progress` is told how far it is (0 to 1) */
 export async function exportAs(what: Export, { handle, name }: { handle?: FileHandle; name: string }, progress: (done: number) => void, signal: AbortSignal) {
   if (what.as === 'image/png' || what.as === 'image/jpeg') return exportImages(what.as, what.dpi, what.from, { handle, name }, progress, signal)
-  const pages = what.from.flatMap((f) => f.pages.map((p) => p.page))
+  const given = what.from.flatMap((f) => f.pages.map((p) => p.page))
+  // (cropped ones are taken from a file where they are so: everything on them is then where it's seen)
+  const cropped = given.some((p) => p.crop) ? await openSource(await build({ ...what.from[0]!.doc, pages: given, original: null })) : null
+  try {
+    await exportPages(what as TextExport, cropped ? newDocument(name, cropped.id, given.length).pages : given, { handle, name }, progress, signal)
+  } finally {
+    if (cropped) closeSource(cropped.id)
+  }
+}
+
+async function exportPages(what: TextExport, pages: Page[], { handle, name }: { handle?: FileHandle; name: string }, progress: (done: number) => void, signal: AbortSignal) {
   let blob: Blob
-  if (what.as === 'pptx') blob = await (await import('./pptx')).toPptx(pages, what.editable, progress, signal)
+  if (what.as === 'docx') blob = await (await import('./docx')).toDocx(pages, progress, signal, () => new NoTextError())
+  else if (what.as === 'pptx') blob = await (await import('./pptx')).toPptx(pages, what.editable, progress, signal)
   else {
     const layout = await import('./layout')
     const read: { pieces: TextPiece[]; height: number }[] = []
@@ -169,11 +189,8 @@ export async function exportAs(what: Export, { handle, name }: { handle?: FileHa
     }
     const blocks: Block[][] = layout.blocksOf(read)
     if (!blocks.flat().length) throw new NoTextError()
-    if (what.as === 'docx' || what.as === 'xlsx') {
-      const { toDocx, toXlsx } = await import('./ooxml')
-      const { sourceId, index, rotation } = pages[0]!, { width, height } = getSource(sourceId)!.sizes[index]!
-      blob = what.as === 'xlsx' ? await toXlsx(read.map((p) => p.pieces)) : await toDocx(blocks, rotation % 180 ? { width: height, height: width } : { width, height })
-    } else {
+    if (what.as === 'xlsx') blob = await (await import('./ooxml')).toXlsx(read.map((p) => p.pieces))
+    else {
       const text = what.as === 'markdown' ? layout.toMarkdown(blocks) : what.as === 'html' ? layout.toHtml(blocks, name.replace(/\.\w+$/, '')) : layout.toText(blocks)
       blob = new Blob([text], { type: `${FORMATS[what.as].mime};charset=utf-8` })
     }
@@ -221,61 +238,29 @@ async function exportImages(type: ImageType, dpi: number, from: Picked, { handle
 
 let printing: HTMLIFrameElement | undefined
 
-/** Prints what's put in a frame of its own, out of sight */
-async function printFrame(fill: (frame: HTMLIFrameElement) => void, draw?: (page: Document) => Promise<unknown>) {
-  if (printing?.src.startsWith('blob:')) URL.revokeObjectURL(printing.src)
+/** Prints documents, one after another as if merged: the PDF itself, through the browser's own viewer, not this page */
+export async function print(docs: OpenDocument[]) {
+  const blob = await build(docs.length > 1 ? merge(docs, docs.map((d) => d.name).join(', ')) : docs[0]!)
+  if (printing) URL.revokeObjectURL(printing.src)
   printing?.remove() // (the one before: kept till now, as its dialog may have been open)
   const frame = (printing = document.createElement('iframe'))
   frame.dataset.print = ''
   frame.style.cssText = 'position: fixed; right: 100%; width: 800px; height: 600px; border: 0' // (one not shown at all isn't loaded)
-  fill(frame)
+  frame.src = URL.createObjectURL(blob)
   await new Promise((loaded) => {
     frame.onload = loaded
     document.body.append(frame)
   })
-  if (draw) await draw(frame.contentDocument!)
   frame.contentWindow!.focus()
   frame.contentWindow!.print()
-}
-
-/** Prints documents, one after another as if merged: the PDF itself, through the browser's own viewer, not this page */
-export async function print(docs: OpenDocument[]) {
-  const blob = await build(docs.length > 1 ? merge(docs, docs.map((d) => d.name).join(', ')) : docs[0]!)
-  await printFrame((frame) => { frame.src = URL.createObjectURL(blob) })
-}
-
-const PAPER = `@page { margin: 18mm } body { font: 11pt/1.6 system-ui, "Noto Sans KR", sans-serif; color: #222; overflow-wrap: anywhere }
-pre, code { font-family: ui-monospace, monospace; font-size: .9em; white-space: pre-wrap } pre { background: #f5f5f5; padding: 1em; border-radius: 6px }
-table { border-collapse: collapse } th, td { border: 1px solid #bbb; padding: .3em .6em } blockquote { margin-left: 0; padding-left: 1em; border-left: 3px solid #ccc; color: #555 }
-img { max-width: 100% } h1, h2, h3 { line-height: 1.3; break-after: avoid } pre, table, img { break-inside: avoid }`
-
-/**
- * Prints a Markdown, HTML, Word or PowerPoint file, to be saved as a PDF in the browser's dialog (only the browser can lay out such a page, and
- * it gives the result to the user alone). Nothing in it is run, and nothing it refers to elsewhere is fetched.
- */
-export async function printFile(file: File) {
-  const title = document.createElement('title')
-  title.textContent = file.name.replace(/\.\w+$/, '') // (what it's called in the dialog)
-  const sealed = (frame: HTMLIFrameElement, html: string) => {
-    frame.setAttribute('sandbox', 'allow-same-origin allow-modals') // (no scripts)
-    frame.srcdoc = html
-  }
-  if (/\.(docx|pptx)$/i.test(file.name)) {
-    const { drawDocx, drawPptx } = await import('./office')
-    return printFrame((frame) => sealed(frame, `<!doctype html><meta charset="utf-8">${title.outerHTML}<body>`), (page) => (/\.pptx$/i.test(file.name) ? drawPptx : drawDocx)(file, page))
-  }
-  const text = await file.text()
-  const html = /\.html?$/i.test(file.name) || file.type === 'text/html'
-    ? text : `<!doctype html><meta charset="utf-8">${title.outerHTML}<style>${PAPER}</style>${await (await import('marked')).marked.parse(text)}`
-  await printFrame((frame) => sealed(frame, html))
 }
 
 async function build(doc: OpenDocument): Promise<Blob> {
   if (doc.pages === doc.original) return getSource(doc.baseId)!.blob // (nothing changed: the file as it was)
   const ids = [...new Set([...doc.pages.map((p) => p.sourceId), ...doc.pages.flatMap((p) => p.over?.sourceId ?? [])])]
   const arrangement: Arrangement = {
-    pages: doc.pages.map(({ sourceId, index, rotation, over }) => ({
-      source: ids.indexOf(sourceId), index, rotation, over: over && { source: ids.indexOf(over.sourceId), index: over.index },
+    pages: doc.pages.map(({ sourceId, index, rotation, crop, over }) => ({
+      source: ids.indexOf(sourceId), index, rotation, crop, over: over && { source: ids.indexOf(over.sourceId), index: over.index },
     })),
     base: Math.max(0, ids.indexOf(doc.baseId)), derived: !doc.original,
     title: doc.mergedFrom ? doc.name.replace(/\.pdf$/i, '') : undefined,

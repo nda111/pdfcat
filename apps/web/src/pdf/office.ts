@@ -1,35 +1,42 @@
-// Word and PowerPoint files drawn in a page of their own, to be printed (see printFile in save.ts): with the fonts there are on
-// this computer, their styles, masters and layouts
+// Word and PowerPoint files laid out in a page of their own, to be made into a PDF (see sheets.ts): with their styles,
+// masters and layouts
+import { A4, type Leaf, type Wear } from './sheets'
+
 const px = (value: string) => parseFloat(value) || 0
 
-/** Each is given the empty page, and fills it */
-export async function drawDocx(file: File, page: Document) {
+/** Each is given the empty page, fills it, and tells what goes on paper */
+export async function drawDocx(file: File, page: Document, wear: Wear): Promise<Leaf[]> {
   const { renderAsync } = await import('docx-preview')
   await renderAsync(file, page.body, page.head, { inWrapper: false, useBase64URL: true, breakPages: true, ignoreLastRenderedPageBreak: false, experimental: true })
+  await wear()
   const sections = [...page.body.querySelectorAll<HTMLElement>('section')], first = sections[0]
-  if (!first) return
-  const look = page.defaultView!.getComputedStyle(first), width = first.offsetWidth, height = px(look.minHeight)
-  const style = page.createElement('style')
+  if (!first) return []
   // Word notes where its pages ended: each is a section here then, as high as the paper. A file without that (not written by
   // Word) has long ones: they're let run over the paper, with its margins, and without their running heads.
-  const runs = sections.some((s) => s.offsetHeight > height * 1.03)
-  style.textContent = `${runs ? `@page { size: ${width}px ${height}px; margin: ${look.paddingTop} ${look.paddingRight} ${look.paddingBottom} ${look.paddingLeft} }
-    section { width: auto !important; min-height: 0 !important; padding: 0 !important } section > header, section > footer { display: none }`
-    : `@page { size: ${width}px ${height}px; margin: 0 } section { overflow: hidden }`}
-    body { margin: 0; background: #fff } section { margin: 0 !important; box-shadow: none !important; break-after: page } section:last-of-type { break-after: auto }`
-  page.head.append(style)
-  // (bullets are written in Word's own symbol fonts, which other computers don't have)
-  const symbols: Record<string, string> = { '\uf0b7': '•', '\uf0a7': '▪', '\uf0d8': '➢', '\uf0fc': '✓', '\uf076': '❖', '\uf0a8': '◻', '\uf0e0': '→' }
-  for (const sheet of page.querySelectorAll('style')) if (/[\uf000-\uf0ff]/.test(sheet.textContent)) sheet.textContent = sheet.textContent.replace(/[\uf000-\uf0ff]/g, (c) => symbols[c] ?? '•').replace(/font-family:\s*"?(Symbol|Wingdings[^;"]*)"?/g, 'font-family: sans-serif')
+  const papers = sections.map((s) => {
+    const look = page.defaultView!.getComputedStyle(s), height = px(look.minHeight) || A4.height
+    return { width: s.offsetWidth, height, runs: s.offsetHeight > height * 1.03, margins: [look.paddingTop, look.paddingRight, look.paddingBottom, look.paddingLeft].map(px) as Leaf['margins'] }
+  })
+  page.head.append(Object.assign(page.createElement('style'), { textContent: `body { margin: 0; background: #fff } section { margin: 0 !important; box-shadow: none !important; overflow: hidden }
+    section.runs { min-height: 0 !important; padding: 0 !important; overflow: visible } section.runs > header, section.runs > footer { display: none }` }))
+  sections.forEach((s, i) => {
+    const { runs, width, margins } = papers[i]!
+    if (!runs) return
+    s.classList.add('runs')
+    s.style.width = `${width - margins![1] - margins![3]}px`
+  })
+  return sections.map((element, i) => ({ element, width: papers[i]!.width, height: papers[i]!.height, margins: papers[i]!.runs ? papers[i]!.margins : undefined }))
 }
 
-export async function drawPptx(file: File, page: Document) {
+export async function drawPptx(file: File, page: Document, wear: Wear): Promise<Leaf[]> {
   const { PptxViewer, RECOMMENDED_ZIP_LIMITS } = await import('@aiden0z/pptx-renderer')
+  const [{ use }, { SVGRenderer }] = await Promise.all([import('echarts/core'), import('echarts/renderers')])
+  // (its charts are drawn by ECharts, as coarse as the screen: have them made of lines and text instead)
+  use((charts) => SVGRenderer({ registerPainter: (_: string, painter: Parameters<typeof charts.registerPainter>[1]) => charts.registerPainter('canvas', painter) } as typeof charts))
   const viewer = await PptxViewer.open(await file.arrayBuffer(), page.createElement('div'), { zipLimits: RECOMMENDED_ZIP_LIMITS, renderMode: 'slide', pdfjs: false })
   const { slideWidth: width, slideHeight: height } = viewer
   const style = page.head.appendChild(page.createElement('style'))
-  style.textContent = `@page { size: ${width}px ${height}px; margin: 0 } body { margin: 0; background: #fff }
-    .slide { position: relative; width: ${width}px; height: ${height}px; overflow: hidden; break-after: page } .slide:last-child { break-after: auto } * { print-color-adjust: exact; -webkit-print-color-adjust: exact }`
+  style.textContent = `body { margin: 0; background: #fff } .slide { position: relative; width: ${width}px; height: ${height}px; overflow: hidden }`
   const slides = Array.from({ length: viewer.slideCount }, (_, i) => {
     const holder = page.body.appendChild(page.createElement('div'))
     holder.className = 'slide'
@@ -42,5 +49,8 @@ export async function drawPptx(file: File, page: Document) {
     } catch { /* one of the page's own styles' */ }
   }
   await Promise.all(slides)
-  await page.fonts.ready
+  // (text that's to fit its box is looked at once more, a few frames later)
+  await Promise.race([new Promise((done) => setTimeout(done, 500)), (async () => { for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame) })()])
+  await wear(true)
+  return [...page.querySelectorAll<HTMLElement>('body > .slide')].map((element) => ({ element, width, height }))
 }

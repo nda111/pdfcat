@@ -9,13 +9,13 @@ import { getSource } from './pdf/source'
 
 const MARGIN = 12, PADDING = 8, HINT = 24
 
-type Props = { /** a page not to show (it's being turned, and seen well enough) */ not?: string; docs: OpenDocument[]; area: RefObject<ScrollAreaHandle | null>; thumbSize: number }
+type Props = { docs: OpenDocument[]; area: RefObject<ScrollAreaHandle | null>; thumbSize: number }
 
 /**
  * The page under the pointer, bigger, beside it. There's one panel: it fades in and out, and gone to another page before
  * it's out, it slides over there, the one page fading into the other. (The pointer goes through it, fading or not.)
  */
-export function HoverPreview({ not, docs, area, thumbSize }: Props) {
+export function HoverPreview({ docs, area, thumbSize }: Props) {
   const [over, setOver] = useState<{ pageId: string; cell: DOMRect } | null>(null)
 
   useEffect(() => {
@@ -42,7 +42,7 @@ export function HoverPreview({ not, docs, area, thumbSize }: Props) {
     return () => listening.abort()
   }, [area])
 
-  return <AnimatePresence>{over && over.pageId !== not && panel(over, docs, thumbSize)}</AnimatePresence>
+  return <AnimatePresence>{over && panel(over, docs, thumbSize)}</AnimatePresence>
 }
 
 function panel({ pageId, cell }: { pageId: string; cell: DOMRect }, docs: OpenDocument[], thumbSize: number) {

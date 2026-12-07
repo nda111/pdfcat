@@ -1,8 +1,10 @@
 import { Button } from '@pdfcat/ui/components/button'
 import { Toaster } from '@pdfcat/ui/components/toaster'
 import { Tooltips } from '@pdfcat/ui/components/tooltips'
+import { ChangingText } from '@pdfcat/ui/components/changing-text'
 import { ZoomControl } from '@pdfcat/ui/components/zoom-control'
 import { isTyping, keyOf } from '@pdfcat/ui/lib/keys'
+import { onFolding, roomToCome } from '@pdfcat/ui/lib/folding'
 import { fade, transitions } from '@pdfcat/ui/motion'
 import { FileUp, Redo2, Save, Undo2 } from 'lucide-react'
 import { AnimatePresence, motion, type Variants } from 'motion/react'
@@ -15,15 +17,16 @@ import { allDocs, isDirty, merge, newDocument, partOf, redoStep, shownDocs, undo
 import { DropTarget, useFileDrop } from './DropTarget'
 import { takeFromExtension } from './extension'
 import { chooseFiles, isImage, isPdf, isWriting, type Opened } from './files'
-import { t } from './i18n'
+import { t, useLang } from './i18n'
 import { RedoAll, UndoAll } from './icons'
 import { inTurn, isAbort, job } from './jobs'
 import { Jobs } from './Jobs'
 import { useKept } from './kept'
 import type { ImageLayout } from './pdf/images'
 import { openReader } from './pdf/ocr'
-import { askForExport, exportAs, forgetSave, NoTextError, pageImage, print, printFile, saveDocuments, savePages, type Export } from './pdf/save'
-import { closeSource, getSource, LockedError, openSource, pagePlace, pageText, sourceIds } from './pdf/source'
+import { askForExport, exportAs, NoTextError, pageImage, print, saveDocuments, savePages, type Export } from './pdf/save'
+import { closeSource, getSource, LockedError, openSource, pagePlace, sourceIds } from './pdf/source'
+import { unreadOn } from './pdf/unread'
 import type { TextPage } from './pdf/unseen-text'
 import { write } from './pdf/write'
 import { PreviewPanel, type Reveal } from './PreviewPanel'
@@ -45,6 +48,7 @@ const grow: Variants = {
 type Asking = { what: 'close'; ids: string[] } | { what: 'split'; id: string; picked: ReadonlySet<string> } | { what: 'merge' } | { what: 'make' } | { what: 'link'; url: string } | { what: 'export'; picked: ReadonlySet<string> }
 
 export function App() {
+  useLang()
   const state = useSyncExternalStore(store.subscribe, store.get)
   const [ready, setReady] = useState(false)
   const [kept, setKept] = useState(false) // what's done is there again on the next visit
@@ -52,6 +56,7 @@ export function App() {
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const [saving, setSaving] = useState(false)
   const [asking, setAsking] = useState<Asking | null>(null)
+  const [cropping, setCropping] = useState(false) // pages in the page view
   const [images, setImages] = useState<PickedImage[] | null>(null) // to be made into a PDF
   const picker = useRef<HTMLInputElement>(null)
   const opening = useRef(0) // files on their way in
@@ -59,6 +64,7 @@ export function App() {
   const { docs } = state
   const shown = shownDocs(state)
   const active = shown.find((d) => d.id === state.activeId) ?? shown[0]
+  if (cropping && !active) setCropping(false)
   const selectedCount = shown.reduce((n, d) => n + d.selected.size, 0)
   const unsaved = docs.some((d) => isDirty(d) && !d.missing)
   const toClose = asking?.what === 'close' ? docs.filter((d) => asking.ids.includes(d.id)) : null
@@ -120,20 +126,18 @@ export function App() {
     const pictures = files.filter(({ file }) => isImage(file))
     if (pictures.length) setImages((now) => [...(now ?? []), ...pictures.map(({ file }) => ({ id: crypto.randomUUID(), file }))])
     const writing = files.filter(({ file }) => !isImage(file) && isWriting(file))
-    for (const { file } of writing) await job('make', file.name, () => printFile(file)).catch((e) => {
-      console.error(e)
-      toast.error(t('printFailed'))
-    })
     // (all in the list from the start, one opened after another)
     let before: Promise<unknown> = Promise.resolve()
-    await Promise.all(files.filter((f) => !pictures.includes(f) && !writing.includes(f)).map(async ({ file, handle }) => {
+    await Promise.all(files.filter((f) => !pictures.includes(f)).map(async ({ file, handle }) => {
       const name = file.name
-      if (!isPdf(file)) return void toast.error(t('notPdf', { name }))
+      const written = writing.includes(files.find((f) => f.file === file)!)
+      if (!isPdf(file) && !written) return void toast.error(t('notPdf', { name }))
       opening.current++
       try {
-        await job('open', name, (progress, signal) => {
-          const mine = before.then(() => {
+        await job(written ? 'make' : 'open', name, (progress, signal) => {
+          const mine = before.then(async () => {
             signal.throwIfAborted()
+            if (written) return openPdf(await (await import('./pdf/sheets')).fileToPdf(file, progress, signal), `${name.replace(/\.\w+$/, '')}.pdf`, { saved: false, signal })
             return openPdf(file, name, { handle, progress, signal })
           })
           before = mine.catch(() => {})
@@ -142,7 +146,7 @@ export function App() {
       } catch (e) {
         if (isAbort(e)) return
         if (!(e instanceof LockedError)) console.error(e)
-        toast.error(t(e instanceof LockedError ? 'locked' : 'openFailed', { name }))
+        toast.error(t(e instanceof LockedError ? 'locked' : written ? 'convertFailed' : 'openFailed', { name }))
       } finally {
         opening.current--
       }
@@ -184,17 +188,22 @@ export function App() {
     }
   }
 
-  /** Reads the text on pages that have none (scans), and lays it over them. Pages picked are read again, if they were before. */
+  /** Reads the text on pages that have none (scans), or in the pictures of those that have, and lays it over them. Pages picked are read again, if they were before. */
   async function ocrPages(picked: ReadonlySet<string>) {
     const pages = shown.flatMap((d) => d.pages.filter((p) => !picked.size || picked.has(p.id)))
     const from = shown.filter((d) => d.pages.some((p) => pages.includes(p)))
     opening.current++
     try {
       await job('ocr', from.map((d) => d.name).join(', '), async (progress, signal) => {
-        const bare: typeof pages = []
-        for (const p of pages) if ((picked.size || !p.over) && (await pageText(getSource(p.sourceId)!, p.index)).reduce((n, piece) => n + piece.text.trim().length, 0) < 10) bare.push(p)
+        const bare: typeof pages = [], written = new Set<(typeof pages)[number]>()
+        for (const p of pages) {
+          signal.throwIfAborted()
+          const unread = picked.size || !p.over ? await unreadOn(getSource(p.sourceId)!, p.index) : null
+          if (unread) bare.push(p)
+          if (unread === 'pictures') written.add(p) // (read without the text it has: that would be there twice)
+        }
         if (!bare.length) return void toast.info(t('ocrNone'))
-        const words = await inTurn(() => read(bare.map((p) => () => pageImage(p, 'image/png', 300, signal)), progress, signal))
+        const words = await inTurn(() => read(bare.map((p) => () => pageImage({ ...p, crop: undefined }, 'image/png', 300, signal, written.has(p) ? 'text' : undefined)), progress, signal))
         const over: TextPage[] = []
         for (const [i, p] of bare.entries()) over.push({ ...(await pagePlace(getSource(p.sourceId)!, p.index, p.rotation)), words: words[i]! })
         const source = await openSource(await write({ blobs: [], textPages: over }))
@@ -217,7 +226,8 @@ export function App() {
       const to = await askForExport(what)
       if (!to) return
       setAsking(null)
-      await job('export', to.name, (progress, signal) => exportAs(what, to, progress, signal))
+      opening.current++ // (a file may be made for it on the way)
+      await job('export', to.name, (progress, signal) => exportAs(what, to, progress, signal)).finally(() => opening.current--)
       toast.success(t('saved', { name: to.name }))
     } catch (e) {
       if (isAbort(e)) return
@@ -249,7 +259,6 @@ export function App() {
   function close(which: OpenDocument[]) {
     setAsking(null)
     dispatch({ type: 'close', ids: new Set(which.map((d) => d.id)) })
-    for (const d of which) forgetSave(d.id)
   }
   function askToClose(which: OpenDocument[]) {
     const asks = (d: OpenDocument) => isDirty(d) && !d.missing
@@ -307,6 +316,11 @@ export function App() {
       }
     }
     if (active) {
+      // (those in the page view: the ones selected, or all. For another, that's selected instead.)
+      actions.crop = () => {
+        if (picked.size !== selectedCount || shown.some((d) => [...d.selected].some((id) => !picked.has(id)))) dispatch({ type: 'selectThese', ids: picked })
+        setCropping(true)
+      }
       actions.selectAll = () => dispatch({ type: 'selectAll' })
       actions.print = () => void printDocs(shown)
       actions.ocr = () => void ocrPages(picked)
@@ -378,21 +392,26 @@ export function App() {
   const working = ready && docs.length > 0
   useLayoutEffect(() => {
     if (!working) return
-    const measure = () => setRoom(work.current!.clientWidth - side.current!.clientWidth)
+    // (as it'll be, with a panel on its way: but for those within, which share it)
+    const measure = () => setRoom(Math.round(work.current!.getBoundingClientRect().width - side.current!.getBoundingClientRect().width + roomToCome() - roomToCome(work.current)))
     const resized = new ResizeObserver(measure)
     resized.observe(work.current!)
     resized.observe(side.current!)
     measure()
-    return () => resized.disconnect()
+    const stop = onFolding(measure)
+    return () => {
+      stop()
+      resized.disconnect()
+    }
   }, [working])
 
-  const canUndo = undoStep(state) !== null, canRedo = redoStep(state) !== null
+  const canUndo = undoStep(state) !== null, canRedo = redoStep(state) !== null, closed = state.closed.at(-1)
   const controls = active && (
     <div className="flex items-center gap-1">
-      <HistoryButton icon={<UndoAll />} label={t('undoAll')} disabled={!canUndo} onClick={() => dispatch({ type: 'undoAll' })} />
+      <HistoryButton icon={<UndoAll />} label={t('undoAll')} disabled={undoStep(state, false) === null} onClick={() => dispatch({ type: 'undoAll' })} />
       <HistoryButton icon={<Undo2 />} label={t('undo')} keys="Ctrl+Z" disabled={!canUndo} onClick={() => dispatch({ type: 'undo' })} />
       <HistoryButton icon={<Redo2 />} label={t('redo')} keys="Ctrl+Shift+Z" disabled={!canRedo} onClick={() => dispatch({ type: 'redo' })} />
-      <HistoryButton icon={<RedoAll />} label={t('redoAll')} disabled={!canRedo} onClick={() => dispatch({ type: 'redoAll' })} />
+      <HistoryButton icon={<RedoAll />} label={t('redoAll')} disabled={redoStep(state, false) === null} onClick={() => dispatch({ type: 'redoAll' })} />
       <Button size="sm" className="ml-2" title={`${shown.map((d) => d.name).join(', ')} (Ctrl+S)`} disabled={saving} onClick={() => void save(shown)}>
         <Save /> {shown.length > 1 ? t('saveMany', { n: String(shown.length) }) : t('save')}
       </Button>
@@ -430,13 +449,19 @@ export function App() {
                     />
                     <Jobs />
                     <footer className="bg-card text-muted-foreground flex h-9 shrink-0 items-center gap-4 border-t px-4 text-xs whitespace-nowrap">
-                      <span>{t('pageCount', { n: String(shown.reduce((n, d) => n + d.pages.length, 0)) })}</span>
-                      {selectedCount > 0 && <span className="text-primary font-medium">{t('selectedCount', { n: String(selectedCount) })}</span>}
+                      <ChangingText keeps="digits" text={t('pageCount', { n: String(shown.reduce((n, d) => n + d.pages.length, 0)) })} />
+                      <AnimatePresence initial={false}>
+                        {selectedCount > 0 && (
+                          <motion.span key="selected" variants={fade} initial="hidden" animate="shown" exit="gone" className="text-primary font-medium">
+                            <ChangingText keeps="digits" text={t('selectedCount', { n: String(selectedCount) })} />
+                          </motion.span>
+                        )}
+                      </AnimatePresence>
                       <ZoomControl zoom={zoom} {...ZOOM} label={t('size')} text={{ zoom: t('zoom'), reset: t('zoomReset') }} className="ml-auto" onChange={setZoom} />
                     </footer>
                   </motion.main>
                   <motion.div variants={from(40)} className="flex">
-                    {room > 0 && <PreviewPanel actionsFor={actionsFor} docs={shown} room={room} reveal={reveal} onGo={goTo} onLink={(url) => setAsking({ what: 'link', url })} />}
+                    {room > 0 && <PreviewPanel actionsFor={actionsFor} docs={shown} room={room} reveal={reveal} cropping={cropping} onCrop={(crops) => dispatch({ type: 'crop', crops })} onCropped={() => setCropping(false)} onGo={goTo} onLink={(url) => setAsking({ what: 'link', url })} />}
                   </motion.div>
                 </motion.div>
               ) : (
@@ -445,6 +470,7 @@ export function App() {
                     <h1 className="text-xl font-semibold">{t('emptyTitle')}</h1>
                     <p className="text-muted-foreground text-balance break-keep">{t('emptyText')}</p>
                     <Button size="lg" className="mt-3" onClick={() => choose('any')}><FileUp /> {t('open')}</Button>
+                    {closed && <Button variant="ghost" size="sm" title="Ctrl+Z" className="text-muted-foreground max-w-full" onClick={() => dispatch({ type: 'undo' })}><Undo2 /> <span className="truncate">{t('reopen', { name: closed.docs.map((d) => d.name).join(', ') })}</span></Button>}
                   </div>
                   <Jobs />
                 </motion.main>

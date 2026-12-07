@@ -1,5 +1,6 @@
 import { ActionMenu } from '@pdfcat/ui/components/action-menu'
 import { Button } from '@pdfcat/ui/components/button'
+import { ChangingText } from '@pdfcat/ui/components/changing-text'
 import { EditableText } from '@pdfcat/ui/components/editable-text'
 import { GlideList, type GlideListHandle } from '@pdfcat/ui/components/glide-list'
 import { ScrollArea, type ScrollAreaHandle } from '@pdfcat/ui/components/scroll-area'
@@ -7,10 +8,10 @@ import { isTyping } from '@pdfcat/ui/lib/keys'
 import { dropLine } from '@pdfcat/ui/lib/drop-line'
 import { press } from '@pdfcat/ui/lib/press'
 import { useWheelZoom } from '@pdfcat/ui/lib/wheel-zoom'
-import { fade, pop, transitions } from '@pdfcat/ui/motion'
-import { cn } from 'cn'
+import { onFolding, roomToCome } from '@pdfcat/ui/lib/folding'
+import { fade, slide, transitions } from '@pdfcat/ui/motion'
 import { AnimatePresence, motion } from 'motion/react'
-import { FileX, RotateCcw, RotateCw } from 'lucide-react'
+import { FileX } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { commandItems, type Actions, type CommandId } from './commands'
 import { copyPages, shownDocs, type Action, type OpenDocument, type State } from './documents'
@@ -18,6 +19,8 @@ import { HoverPreview } from './HoverPreview'
 import { t } from './i18n'
 import { LABEL, PageThumb } from './PageThumb'
 import { getSource } from './pdf/source'
+import { askUnread, mayBeUnread, useUnread } from './pdf/unread'
+import { useTurnAgain } from './TurnAgain'
 
 const GAP = 8, TOP = 8, BOTTOM = 24
 const SIDE = 2 * GAP // (at least: never less than twice the gap between pages)
@@ -69,17 +72,40 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
 
   const sections = state.docs.filter((d) => state.shown.has(d.id))
   const docs = shownDocs(state)
+
+  // Other documents shown: they come from where they are in the list, seen from those before. Added to some (which stay), they'd
+  // often be out of sight: it's gone on to where the first starts.
+  const ids = sections.map((d) => d.id), shownBefore = useRef(ids), way = useRef(1)
+  if (ids.join() !== shownBefore.current.join()) {
+    const place = (id: string | undefined) => state.docs.findIndex((d) => d.id === id)
+    const stay = ids.some((id) => shownBefore.current.includes(id))
+    way.current = stay || place(ids[0]) >= place(shownBefore.current[0]) ? 1 : -1
+  }
+  useLayoutEffect(() => {
+    const before = shownBefore.current
+    shownBefore.current = ids
+    const added = ids.find((id) => !before.includes(id))
+    if (!added || !ids.some((id) => before.includes(id))) return
+    const { element } = area.current!, top = content.current!.querySelector<HTMLElement>(`[data-section="${added}"]`)!.offsetTop
+    const at = top - element.scrollTop, high = element.clientHeight
+    if (at >= 0 && at < high * 0.6) return
+    element.scrollTo({ top: at < 0 ? top : top - high * 0.3, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  }, [ids.join()])
   const pages = docs.flatMap((d) => d.pages)
   const focusable = pages.some((p) => p.id === state.cursor) ? state.cursor : pages[0]?.id
 
   const size = (PAGE_SIZE * zoom) / 100
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
-    const measure = () => setWidth(content.current!.clientWidth)
+    const measure = () => setWidth(Math.round(content.current!.getBoundingClientRect().width + roomToCome())) // (as it'll be, with a panel on its way)
     const resized = new ResizeObserver(measure)
     resized.observe(content.current!)
     measure()
-    return () => resized.disconnect()
+    const stop = onFolding(measure)
+    return () => {
+      stop()
+      resized.disconnect()
+    }
   }, [])
 
   /** A document's grid, and where it is on the screen now */
@@ -130,6 +156,11 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
     const ids = selected.has(pageId) ? selected : new Set([pageId])
     let target: { docId: string; to: number } | null = null
     let lit: HTMLElement | null = null
+    /** Whether they're there already: next to each other, and going right before, between or after them */
+    const stays = ({ docId, to }: { docId: string; to: number }) => {
+      const places = latest.current.docs.find((d) => d.id === docId)!.pages.flatMap((p, i) => (ids.has(p.id) ? [i] : []))
+      return places.length === ids.size && places.at(-1)! - places[0]! === places.length - 1 && to >= places[0]! && to <= places.at(-1)! + 1
+    }
     const light = (row: HTMLElement | null) => {
       if (row === lit) return
       delete lit?.dataset.drop
@@ -157,6 +188,13 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
           line.current.show(content.current!, `${doc.id} ${row} ${column}`, {
             left: g.left - box.left + column * g.width - GAP / 2 - 1.5, top: g.top - box.top + row * g.height, height: g.height - GAP,
           })
+        }
+        if (!ctrl && stays(target)) {
+          // (they'd stay where they are: nothing to show, and nothing to do)
+          target = null
+          line.current.hide()
+          badge.current!.style.removeProperty('display')
+          return
         }
         Object.assign(badge.current!.style, { display: 'block', left: `${x + 14}px`, top: `${y + 14}px` })
         badge.current!.textContent = `${ctrl ? '+ ' : ''}${t('pageCount', { n: String(ids.size) })}`
@@ -241,24 +279,19 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
 
   /** The menu is for the pages selected, or one that isn't by itself: marked while the menu is there, not selected */
   const [pointed, setPointed] = useState<string | null>(null)
-  const [menuPage, setMenuPage] = useState<string | null>(null) // the one it was opened on, selected or not
-  const [turning, setTurning] = useState<{ pageId: string; ids: ReadonlySet<string>; time: number } | null>(null) // just turned from the menu: see TurnAgain
+  const { turns, buttons } = useTurnAgain()
   function menu(e: MouseEvent) {
     const target = e.target as Element
     if (isTyping(target)) return e.stopPropagation() // (the browser's own, to paste a name)
     const pageId = target.closest<HTMLElement>('[data-page]')?.dataset.page
-    setMenuPage(pageId ?? null)
+    askUnread(pageId ? pages.filter((p) => p.id === pageId || docs.some((d) => d.selected.has(pageId) && d.selected.has(p.id))) : pages)
     setPointed(pageId && !docs.some((d) => d.selected.has(pageId)) ? pageId : null)
   }
   const picked = new Set(pointed ? [pointed] : docs.flatMap((d) => [...d.selected]))
-  const actions = actionsFor(picked)
-  for (const id of ['rotateLeft', 'rotateRight'] as const) {
-    const turn = actions[id]
-    if (turn && menuPage) actions[id] = () => {
-      turn()
-      setTurning({ pageId: menuPage, ids: picked, time: performance.now() })
-    }
-  }
+  const actions = turns(actionsFor(picked))
+  useUnread()
+  const pickedPages = picked.size ? pages.filter((p) => picked.has(p.id)) : pages
+  if (!mayBeUnread(pickedPages)) delete actions.ocr // (in the menu only: the tool is always there)
 
   // The keys that go from page to page. At an end, going on bounces off it.
   const onKey = (e: KeyboardEvent) => {
@@ -329,18 +362,20 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
 
   return (
     <div ref={frame} className="relative min-h-0 flex-1" onPointerDown={down}>
-      <ActionMenu groups={[['rotateLeft', 'rotateRight'], ['copyImage', 'saveAsFile', 'exportAs'], ['ocr'], ['extract', 'split'], ['selectAll'], ['remove']].map((ids) => commandItems(ids as CommandId[], actions, ['copyImage']))} onOpenChange={(open) => { if (!open) setPointed(null) }}>
-        <div className="h-full" onContextMenuCapture={menu}>
+      <ActionMenu groups={[['rotateLeft', 'rotateRight', 'crop'], ['copyImage', 'saveAsFile', 'exportAs'], ['ocr'], ['extract', 'split'], ['selectAll'], ['remove']].map((ids) => commandItems(ids as CommandId[], actions, ['copyImage', 'ocr']))} onOpenChange={(open) => { if (!open) setPointed(null) }}>
+        <div className="h-full" onContextMenuCapture={menu} onPointerOver={(e) => { const id = (e.target as Element).closest<HTMLElement>('[data-page]')?.dataset.page; if (id && !e.buttons) askUnread(pages.filter((p) => p.id === id)) }}>
           <ScrollArea ref={area} settle={sections.map((d) => `${d.id} ${d.pages.length}`).join()} className="h-full">
             <div ref={content} className="relative flex-1">
-              <AnimatePresence initial={false} mode="popLayout">
+              <AnimatePresence initial={false} mode="popLayout" custom={way.current}>
                 {sections.map((doc, i) => (
                   <motion.section
                     key={doc.id} data-section={doc.id} aria-label={doc.name} variants={fade} initial="hidden" animate="shown" exit="gone"
                     // (glides when those above it come, go or change, not at every change of zoom)
                     layout="position" layoutDependency={sections.slice(0, i).map((d) => `${d.id} ${d.pages.length}`).join()} transition={{ layout: transitions.move }}
-                    className={cn(i > 0 && 'border-input border-t-4')}
+                    className="relative"
                   >
+                    {i > 0 && <hr className="border-input absolute inset-x-6 top-0 z-[6] border-t" />}
+                    <motion.div variants={slide} custom={way.current}>
                     {doc.missing ? <Missing doc={doc} onClose={() => onClose(doc)} /> : (
                       <>
                         {/* (kept at the top while its pages are in sight; the next document's pushes it out) */}
@@ -349,13 +384,13 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
                             value={doc.name} label={t('rename')} onCommit={(name) => dispatch({ type: 'rename', id: doc.id, name })}
                             className="-ml-[7px] min-w-0 text-base font-semibold"
                           />
-                          <span className="text-muted-foreground shrink-0 text-xs">{t('pageCount', { n: String(doc.pages.length) })}</span>
+                          <ChangingText keeps="digits" text={t('pageCount', { n: String(doc.pages.length) })} className="text-muted-foreground shrink-0 text-xs" />
                         </header>
                         <Pages
-                          turning={turning} onTurn={(by) => { dispatch({ type: 'rotate', ids: turning!.ids, by }); setTurning({ ...turning!, time: performance.now() }) }} onTurned={() => setTurning(null)}
                           doc={doc} size={size} width={width} focusable={focusable} pointed={pointed} ref={(list) => { if (list) lists.current.set(doc.id, list); else lists.current.delete(doc.id) }} />
                       </>
                     )}
+                    </motion.div>
                   </motion.section>
                 ))}
               </AnimatePresence>
@@ -367,7 +402,8 @@ export function Workspace({ state, zoom, actionsFor, controls, dispatch, onRevea
       {/* (as far from the right as the names are from the left) */}
       <div className="absolute top-0 right-6 z-[6] flex items-center" style={{ height: HEADER }}>{controls}</div>
       <div ref={badge} className="bg-primary text-primary-foreground pointer-events-none fixed z-50 hidden rounded-md px-2 py-1 text-xs font-medium shadow-lg" />
-      <HoverPreview not={turning?.pageId} docs={docs} area={area} thumbSize={gridLayout(0, size, width).cell} />
+      <HoverPreview docs={docs} area={area} thumbSize={gridLayout(0, size, width).cell} />
+      {buttons}
     </div>
   )
 }
@@ -379,12 +415,9 @@ type PagesProps = {
   width: number
   focusable: string | null | undefined
   pointed: string | null
-  turning: { pageId: string; time: number } | null
-  onTurn: (by: 90 | -90) => void
-  onTurned: () => void
 }
 
-function Pages({ ref, doc, size, width, focusable, pointed, turning, onTurn, onTurned }: PagesProps) {
+function Pages({ ref, doc, size, width, focusable, pointed }: PagesProps) {
   const g = gridLayout(doc.pages.length, size, width)
   const items = width ? doc.pages.map((page, i) => ({
     key: page.id, page, x: g.left + (i % g.columns) * g.stepX, y: TOP + Math.floor(i / g.columns) * g.stepY, width: g.cell, height: g.cell + LABEL,
@@ -396,44 +429,13 @@ function Pages({ ref, doc, size, width, focusable, pointed, turning, onTurn, onT
       item={({ page }, i) => ({
         role: 'option', 'aria-selected': doc.selected.has(page.id), 'aria-label': t('page', { n: String(i + 1) }),
         'aria-setsize': doc.pages.length, 'aria-posinset': i + 1, 'data-page': page.id, tabIndex: page.id === focusable ? 0 : -1,
-        className: 'group cursor-default outline-none select-none', style: { zIndex: turning?.pageId === page.id ? 4 : undefined },
+        className: 'group cursor-default outline-none select-none',
       })}
     >
       {({ page }, i) => (
-        <>
-          <PageThumb page={page} number={i + 1} source={getSource(page.sourceId)!} size={g.cell} selected={doc.selected.has(page.id)} pointed={page.id === pointed} still={turning?.pageId === page.id} />
-          <AnimatePresence>{turning?.pageId === page.id && <TurnAgain key="turn" last={(i + 1) % g.columns === 0} pageId={page.id} time={turning.time} onTurn={onTurn} onGone={onTurned} />}</AnimatePresence>
-        </>
+        <PageThumb page={page} number={i + 1} source={getSource(page.sourceId)!} size={g.cell} selected={doc.selected.has(page.id)} pointed={page.id === pointed} />
       )}
     </GlideList>
-  )
-}
-
-/** Beside a page just turned from the menu: to turn it on without the menu. It goes after a while, or once the pointer is on another page. */
-function TurnAgain({ last, pageId, time, onTurn, onGone }: { /** (nothing beside it but the edge) */ last: boolean; pageId: string; time: number; onTurn: (by: 90 | -90) => void; onGone: () => void }) {
-  const gone = useRef(onGone)
-  useEffect(() => { gone.current = onGone })
-  useEffect(() => {
-    const timer = setTimeout(() => gone.current(), 5000) // (from the last turn)
-    const over = (e: globalThis.PointerEvent) => {
-      const other = (e.target as Element).closest?.<HTMLElement>('[data-page]')?.dataset.page
-      if (other && other !== pageId) gone.current()
-    }
-    document.addEventListener('pointerover', over)
-    return () => {
-      clearTimeout(timer)
-      document.removeEventListener('pointerover', over)
-    }
-  }, [pageId, time])
-  return (
-    <motion.div
-      data-turn-again variants={pop} initial="hidden" animate="shown" exit="gone"
-      // (as wide as there's room between two pages, whichever way they lie)
-      className={cn('bg-popover absolute top-1/2 z-10 -mt-10 flex w-7 flex-col gap-0.5 rounded-full border p-px shadow-md', last ? '-right-4' : '-right-[18px]')}
-    >
-      <Button variant="ghost" size="icon-xs" className="rounded-full" aria-label={t('rotateRight')} title={t('rotateRight')} onClick={() => onTurn(90)}><RotateCw /></Button>
-      <Button variant="ghost" size="icon-xs" className="rounded-full" aria-label={t('rotateLeft')} title={t('rotateLeft')} onClick={() => onTurn(-90)}><RotateCcw /></Button>
-    </motion.div>
   )
 }
 

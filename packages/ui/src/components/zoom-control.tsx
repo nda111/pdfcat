@@ -2,6 +2,7 @@ import { cn } from 'cn'
 import { RotateCcw } from 'lucide-react'
 import { Button } from './button'
 import { EditableText } from './editable-text'
+import { Slider } from './slider'
 
 type Props = {
   zoom: number
@@ -19,10 +20,7 @@ type Props = {
 export function ZoomControl({ zoom, min, max, label, text, className, onChange }: Props) {
   return (
     <div role="group" aria-label={label} className={cn('flex min-w-0 items-center gap-1', className)}>
-      <input
-        type="range" min={min} max={max} step={10} value={zoom} aria-label={label} title={label}
-        onChange={(e) => onChange(e.target.valueAsNumber)} className="accent-primary mr-1 w-40 min-w-0 shrink"
-      />
+      <Slider value={zoom} min={min} max={max} step={10} label={label} className="mr-1.5 w-40 min-w-0 shrink" onChange={onChange} />
       <EditableText
         value={String(zoom)} suffix="%" label={text.zoom} tip={text.zoom} numeric className="shrink-0 tabular-nums"
         onCommit={(typed) => {

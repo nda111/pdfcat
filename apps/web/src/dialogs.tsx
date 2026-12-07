@@ -1,5 +1,6 @@
 import { Button } from '@pdfcat/ui/components/button'
 import { Checkbox } from '@pdfcat/ui/components/checkbox'
+import { CopyBox } from '@pdfcat/ui/components/copy-box'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@pdfcat/ui/components/dialog'
 import { Input } from '@pdfcat/ui/components/input'
 import { Radio } from '@pdfcat/ui/components/radio'
@@ -9,6 +10,7 @@ import { FileImage, FileText, ImagePlus, Images, Plus, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
+import { toast } from 'sonner'
 import type { OpenDocument } from './documents'
 import { t } from './i18n'
 import type { ImageLayout } from './pdf/images'
@@ -50,7 +52,7 @@ export function CloseDialog({ docs, saving, onCancel, onDiscard, onSave }: Close
     <Frame open={!!docs} title={title} text={t('closeText')} onClose={onCancel}>
       {which.length > 1 && <ul className="text-muted-foreground max-h-40 list-inside list-disc overflow-y-auto text-sm">{which.map((d) => <li key={d.id} className="truncate">{d.name}</li>)}</ul>}
       <DialogFooter>
-        <Button variant="ghost" onClick={onCancel}>{t('cancel')}</Button>
+        <Button variant="outline" onClick={onCancel}>{t('cancel')}</Button>
         <Button variant="outline" onClick={() => onDiscard(which)}>{t('discard')}</Button>
         <Button disabled={saving} onClick={() => onSave(which)}>{t('save')}</Button>
       </DialogFooter>
@@ -103,7 +105,7 @@ function SplitForm({ doc, picked, onClose, onSplit }: { doc: OpenDocument; picke
           : `${t('splitInto', { n: String(parts.length) })}: ${parts.map(formatRanges).join(' / ')}`}
       </p>
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onClose}>{t('cancel')}</Button>
+        <Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button>
         <Button disabled={!parts || tooMany}>{t('split')}</Button>
       </DialogFooter>
     </form>
@@ -149,7 +151,7 @@ function MergeForm({ docs, shown, onClose, onMerge }: Omit<MergeProps, 'open'>) 
         <Input value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onClose}>{t('cancel')}</Button>
+        <Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button>
         <Button disabled={merging.length < 2 || !name.trim()}>{t('mergeDo', { n: String(merging.length) })}</Button>
       </DialogFooter>
     </form>
@@ -220,7 +222,7 @@ export function ImagesDialog({ images, over, onChange, onAdd, onClose, onMake }:
           <Checkbox checked={ocr} onCheckedChange={(on) => setOcr(on === true)} /> <span>{t('ocr')}</span>
         </label>
         <DialogFooter>
-          <Button type="button" variant="ghost" onClick={onClose}>{t('cancel')}</Button>
+          <Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button>
           <Button disabled={!which.length}>{t('imagesDo', { n: String(which.length) })}</Button>
         </DialogFooter>
       </form>
@@ -259,14 +261,14 @@ function Tiles<T extends string>({ label, tiles, value, onChoose }: { label: str
   )
 }
 
-export type MakeFrom = 'images' | 'word' | 'powerpoint' | 'markdown' | 'html'
+export type MakeFrom = 'word' | 'powerpoint' | 'excel' | 'images' | 'markdown' | 'html'
 
 /** What to make a PDF of */
 export function MakeDialog({ open, onClose, onChoose }: { open: boolean; onClose: () => void; onChoose: (from: MakeFrom) => void }) {
   return (
     <Frame open={open} title={t('makePdf')} text={t('makeText')} onClose={onClose}>
-      <Tiles label={t('makePdf')} tiles={[{ value: 'images', label: t('fromImages'), icon: Images }, { value: 'word', label: 'Word', icon: DocxIcon }, { value: 'powerpoint', label: 'PowerPoint', icon: PptxIcon }, { value: 'markdown', label: 'Markdown', icon: MarkdownIcon }, { value: 'html', label: 'HTML', icon: HtmlIcon }]} onChoose={onChoose} />
-      <DialogFooter><Button variant="ghost" onClick={onClose}>{t('cancel')}</Button></DialogFooter>
+      <Tiles label={t('makePdf')} tiles={[{ value: 'word', label: 'Word', icon: DocxIcon }, { value: 'powerpoint', label: 'PowerPoint', icon: PptxIcon }, { value: 'excel', label: 'Excel', icon: XlsxIcon }, { value: 'images', label: t('fromImages'), icon: Images }, { value: 'markdown', label: 'Markdown', icon: MarkdownIcon }, { value: 'html', label: 'HTML', icon: HtmlIcon }]} onChoose={onChoose} />
+      <DialogFooter><Button variant="outline" onClick={onClose}>{t('cancel')}</Button></DialogFooter>
     </Frame>
   )
 }
@@ -326,10 +328,10 @@ function ExportForm({ docs, picked, onClose, onExport }: Omit<ExportProps, 'docs
             <label className="flex cursor-pointer items-center gap-2 leading-4"><Checkbox checked={editable} onCheckedChange={(on) => setEditable(on === true)} /> <span>{t('editable')}</span></label>
             <p className="text-muted-foreground text-xs">{t('editableText')}</p>
           </>
-        ) : <p className="text-muted-foreground text-xs">{t(as === 'xlsx' ? 'exportCells' : 'exportLayout')}</p>}
+        ) : <p className="text-muted-foreground text-xs">{t(as === 'xlsx' ? 'exportCells' : as === 'docx' ? 'exportWord' : 'exportLayout')}</p>}
       </div>
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onClose}>{t('cancel')}</Button>
+        <Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button>
         <Button disabled={!from.length}>{t('exportDo')}</Button>
       </DialogFooter>
     </form>
@@ -343,9 +345,9 @@ export function LinkDialog({ url, onClose }: { url: string | null; onClose: () =
   if (!which || (!url && followed === which)) return null
   return (
     <Frame open={!!url} title={t('linkTitle')} onClose={onClose}>
-      <p className="bg-muted text-muted-foreground max-h-32 overflow-y-auto rounded-md border px-3 py-2 font-mono text-xs break-all">{which}</p>
+      <CopyBox text={which} label={t('copyLink')} done={t('copied')} onFailed={() => toast.error(t('copyFailed'))} />
       <DialogFooter>
-        <Button variant="ghost" onClick={onClose}>{t('cancel')}</Button>
+        <Button variant="outline" onClick={onClose}>{t('cancel')}</Button>
         <Button autoFocus onClick={() => {
           // (gone, not fading, before the other page is in front: this one stands still from then on)
           flushSync(() => {

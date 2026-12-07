@@ -9,4 +9,5 @@ __pycache__/
 Thumbs.db
 apps/web/public/pdfjs/
 apps/web/public/ocr/
+apps/web/public/fonts/
 .claude

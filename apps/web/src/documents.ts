@@ -1,12 +1,16 @@
 // The open documents and everything done to them: plain data and a reducer, so each step can be undone.
 import { formatRanges } from './ranges'
 
+/** What's left of a page, in parts of it as it is in its file (0 to 1) */
+export type Crop = { left: number; top: number; width: number; height: number }
+
 export type Page = {
   id: string
   sourceId: string // the file it's from
   index: number // in that file
   /** a page of another file laid over it: its text, read by OCR */
   over?: { sourceId: string; index: number }
+  crop?: Crop
   rotation: number // degrees clockwise from how it was; goes past 360 rather than back to 0, so it turns on smoothly
 }
 
@@ -37,11 +41,28 @@ export type OpenDocument = Content & {
 /** Documents made in one step (by a split, say), and those they were made from */
 type Made = { step: number; ids: string[]; from: string[] }
 
+/** Documents closed in one step, kept for a while, and all it takes to have them back as they were */
+type Closing = {
+  step: number
+  docs: OpenDocument[]
+  order: string[]
+  /** those that were under one of them: where they went */
+  moved: { id: string; from: string | null; to: string | null }[]
+  made: State['made']
+  unmade: State['unmade']
+  shown: ReadonlySet<string>
+  activeId: string | null
+}
+const CLOSED = 10 // (closings that can be undone: the files stay in the browser as long)
+
 export type State = {
   docs: OpenDocument[]
   made: Made[]
   /** those undone: the documents are kept here, with whatever was done to them, to be there again */
   unmade: (Made & { docs: OpenDocument[] })[]
+  closed: Closing[]
+  /** closings undone */
+  reopened: { step: number; ids: string[] }[]
   /** the documents in the workspace, and the one last used (saved by Ctrl+S) */
   shown: ReadonlySet<string>
   activeId: string | null
@@ -51,7 +72,7 @@ export type State = {
   step: number
 }
 
-export const initialState: State = { docs: [], made: [], unmade: [], shown: new Set(), activeId: null, anchor: null, cursor: null, step: 0 }
+export const initialState: State = { docs: [], made: [], unmade: [], closed: [], reopened: [], shown: new Set(), activeId: null, anchor: null, cursor: null, step: 0 }
 
 /** toggle: that one too, or no longer; only: that one alone; add: that one too; range: from the last one to it; extend: those too */
 export type SelectMode = 'only' | 'add' | 'toggle' | 'range' | 'extend'
@@ -68,9 +89,11 @@ export type Action =
   // pages of the documents shown:
   | { type: 'select'; pageId: string; mode: SelectMode }
   | { type: 'selectThese'; ids: ReadonlySet<string> }
-  | { type: 'selectAll' | 'undo' | 'redo' | 'undoAll' | 'redoAll' }
+  | { type: 'selectAll' | 'undoAll' | 'redoAll' }
+  | { type: 'undo' | 'redo'; /** what was done to the documents there are, not their closing */ within?: boolean }
   | { type: 'rotate'; ids: ReadonlySet<string>; by: 90 | -90 }
   | { type: 'lay'; over: ReadonlyMap<string, NonNullable<Page['over']>> } // text over pages, by their ids
+  | { type: 'crop'; crops: ReadonlyMap<string, Crop | null> } // by pages' ids; null: as they were
   | { type: 'remove'; ids: ReadonlySet<string> }
   | { type: 'move'; docId: string; to: number } // its selected pages, to before the page at `to` (the count: to the end)
   | { type: 'send'; ids: ReadonlySet<string>; docId: string; to: number; copies?: Page[] } // pages, into that document (copies: those, instead)
@@ -100,7 +123,7 @@ export const merge = (docs: OpenDocument[], name: string) =>
   document(name, docs[0]!.baseId, copyPages(docs.flatMap((d) => d.pages)), { mergedFrom: docs.map((d) => d.name) })
 
 /** Every document there is, or can be again */
-export const allDocs = (state: State) => [...state.docs, ...state.unmade.flatMap((u) => u.docs)]
+export const allDocs = (state: State) => [...state.docs, ...[...state.unmade, ...state.closed.flatMap((c) => [c, ...c.unmade])].flatMap((u) => u.docs)]
 
 /** The files documents need, for their pages now and as undone or done again */
 export function usedSources(docs: OpenDocument[]) {
@@ -170,7 +193,7 @@ export function reduce(state: State, action: Action): State {
     })
     if (!any) return state
     const changed = new Set(next.filter((d, i) => d !== docs[i]).map((d) => d.id))
-    return { ...state, docs: next, step, unmade: state.unmade.filter((u) => !u.from.some((id) => changed.has(id))) }
+    return { ...state, docs: next, step, reopened: [], unmade: state.unmade.filter((u) => !u.from.some((id) => changed.has(id))) }
   }
 
   switch (action.type) {
@@ -181,7 +204,7 @@ export function reduce(state: State, action: Action): State {
       const ids = action.docs.map((d) => d.id)
       const before = docs.map((d) => (from.has(d.id) ? { ...d, folded: d.folded && !parents.has(d.id), future: [] } : d))
       const next = {
-        ...state, docs: treeOrder([...before, ...action.docs]), step, made: [...state.made, { step, ids, from: action.from }],
+        ...state, docs: treeOrder([...before, ...action.docs]), step, reopened: [], made: [...state.made, { step, ids, from: action.from }],
         unmade: state.unmade.filter((u) => !u.from.some((id) => from.has(id))),
       }
       return action.show ? { ...next, shown: new Set(ids), activeId: ids[0]! } : next
@@ -192,9 +215,17 @@ export function reduce(state: State, action: Action): State {
       if (action.quietly && docs.length) return { ...state, docs: [...docs, action.doc] }
       return { ...state, docs: [...docs, action.doc], shown: new Set([action.doc.id]), activeId: action.doc.id }
     case 'close': {
-      const next = without(state, action.ids)
-      const there = new Set(next.docs.map((d) => d.id))
-      return { ...next, made: next.made.filter((m) => m.ids.some((id) => there.has(id))), unmade: next.unmade.filter((u) => u.from.some((id) => there.has(id))) }
+      const taken = docs.filter((d) => action.ids.has(d.id))
+      if (!taken.length) return state
+      const next = without(state, action.ids), step = state.step + 1
+      const there = new Set(next.docs.map((d) => d.id)), parents = new Map(docs.map((d) => [d.id, d.parentId]))
+      const stays = { made: (m: Made) => m.ids.some((id) => there.has(id)), unmade: (u: Made) => u.from.some((id) => there.has(id)) }
+      const closing: Closing = {
+        step, docs: taken, order: docs.map((d) => d.id), shown, activeId: state.activeId,
+        moved: next.docs.flatMap((d) => (d.parentId === parents.get(d.id) ? [] : [{ id: d.id, from: parents.get(d.id)!, to: d.parentId }])),
+        made: state.made.filter((m) => !stays.made(m)), unmade: state.unmade.filter((u) => !stays.unmade(u)),
+      }
+      return { ...next, step, made: next.made.filter(stays.made), unmade: next.unmade.filter(stays.unmade), closed: [...state.closed, closing].slice(-CLOSED), reopened: [] }
     }
     case 'show': {
       const { id, mode } = action
@@ -237,6 +268,8 @@ export function reduce(state: State, action: Action): State {
         ? { pages: d.pages.map((p) => (action.ids.has(p.id) ? { ...p, rotation: p.rotation + action.by } : p)) } : null))
     case 'lay':
       return edit((d) => (d.pages.some((p) => action.over.has(p.id)) ? { pages: d.pages.map((p) => (action.over.has(p.id) ? { ...p, over: action.over.get(p.id)! } : p)) } : null))
+    case 'crop':
+      return edit((d) => (d.pages.some((p) => action.crops.has(p.id)) ? { pages: d.pages.map((p) => (action.crops.has(p.id) ? { ...p, crop: action.crops.get(p.id) ?? undefined } : p)) } : null))
     case 'remove': {
       const stays = (p: Page) => !action.ids.has(p.id)
       const all = visible.flatMap((d) => d.pages), first = all.findIndex((p) => !stays(p))
@@ -275,8 +308,10 @@ export function reduce(state: State, action: Action): State {
     // Undone: the last step among the documents shown, in all those it changed (pages moved from one to another are back
     // in both). Done again: the first one undone.
     case 'undo': {
-      const step = undoStep(state)
+      const step = undoStep(state, !action.within)
       if (step === null) return state
+      const closing = state.closed.find((c) => c.step === step)
+      if (closing) return reopen(state, closing)
       const made = state.made.find((m) => m.step === step)
       if (!made) return { ...state, docs: docs.map((d) => (d.past.at(-1)?.step === step ? back(d) : d)) }
       // made then: they go, with those made of them since
@@ -287,21 +322,24 @@ export function reduce(state: State, action: Action): State {
       return { ...next, made: state.made.filter((m) => m !== made), unmade: [{ ...made, docs: taken }, ...state.unmade] }
     }
     case 'redo': {
-      const step = redoStep(state)
+      const step = redoStep(state, !action.within)
       if (step === null) return state
+      const reopened = state.reopened.find((r) => r.step === step)
+      if (reopened) return { ...reduce(state, { type: 'close', ids: new Set(reopened.ids) }), reopened: state.reopened.filter((r) => r !== reopened) }
       const again = state.unmade.find((u) => u.step === step)
-      if (!again) return { ...state, docs: docs.map((d) => (d.future[0]?.step === step ? forth(d) : d)) }
+      const now = state.step + 1 // (done again it's the last step: the first to be undone, before a document closed since it was first done)
+      if (!again) return { ...state, step: now, docs: docs.map((d) => (d.future[0]?.step === step ? forth(d, now) : d)) }
       const there = new Set([...docs, ...again.docs].map((d) => d.id))
       const returned = again.docs.map((d) => (d.parentId && !there.has(d.parentId) ? { ...d, parentId: null } : d))
       const { docs: _, ...made } = again
-      return { ...state, docs: treeOrder([...docs, ...returned]), made: [...state.made, made], unmade: state.unmade.filter((u) => u !== again) }
+      return { ...state, docs: treeOrder([...docs, ...returned]), step: now, made: [...state.made, { ...made, step: now }], unmade: state.unmade.filter((u) => u !== again) }
     }
     // (all the steps, one by one: each can then be done again, or undone, by itself)
     case 'undoAll':
     case 'redoAll': {
       const type = action.type === 'undoAll' ? 'undo' : 'redo'
       for (let now = state; ; ) {
-        const next = reduce(now, { type })
+        const next = reduce(now, { type, within: true })
         if (next === now) return now
         now = next
       }
@@ -310,17 +348,35 @@ export function reduce(state: State, action: Action): State {
 }
 
 /** The step Undo takes back, or Redo does again, for the documents shown; null if there's none */
-export function undoStep(state: State): number | null {
+export function undoStep(state: State, closings = true): number | null {
   const visible = shownDocs(state), ids = new Set(visible.map((d) => d.id)), there = new Set(state.docs.map((d) => d.id))
   const steps = visible.flatMap((d) => d.past.at(-1)?.step ?? [])
   for (const m of state.made) if (m.ids.some((id) => there.has(id)) && [...m.ids, ...m.from].some((id) => ids.has(id))) steps.push(m.step)
+  if (closings) steps.push(...state.closed.map((c) => c.step))
   return steps.length ? Math.max(...steps) : null
 }
-export function redoStep(state: State): number | null {
+export function redoStep(state: State, closings = true): number | null {
   const visible = shownDocs(state), ids = new Set(visible.map((d) => d.id))
   const steps = visible.flatMap((d) => d.future[0]?.step ?? [])
   for (const u of state.unmade) if (u.from.some((id) => ids.has(id))) steps.push(u.step)
+  if (closings) steps.push(...state.reopened.map((r) => r.step))
   return steps.length ? Math.min(...steps) : null
+}
+
+/** Documents closed are there again, where they were in the list, and shown if they were */
+function reopen(state: State, closing: Closing): State {
+  const there = new Set([...state.docs, ...closing.docs].map((d) => d.id)), went = new Map(closing.moved.map((m) => [m.id, m]))
+  // (those that were under them go back, unless they were put somewhere else since)
+  const docs = state.docs.map((d) => (went.get(d.id) && went.get(d.id)!.to === d.parentId ? { ...d, parentId: went.get(d.id)!.from } : d))
+  for (const doc of closing.docs) {
+    const before = closing.order.slice(0, closing.order.indexOf(doc.id)).findLast((id) => docs.some((d) => d.id === id))
+    docs.splice(docs.findIndex((d) => d.id === before) + 1, 0, doc.parentId && !there.has(doc.parentId) ? { ...doc, parentId: null } : doc)
+  }
+  const { shown, activeId } = closing
+  return showSome({
+    ...state, docs: treeOrder(docs), made: [...state.made, ...closing.made], unmade: [...state.unmade, ...closing.unmade], shown: new Set([...shown].filter((id) => there.has(id))), activeId,
+    closed: state.closed.filter((c) => c !== closing), reopened: [{ step: closing.step, ids: closing.docs.map((d) => d.id) }, ...state.reopened],
+  })
 }
 
 /** Some documents taken out: those under them move up, and if none is left in the workspace, another is shown (`rather` those) */
@@ -354,7 +410,7 @@ function back(doc: OpenDocument): OpenDocument {
   const to = doc.past.at(-1)!
   return { ...at(doc, to), past: doc.past.slice(0, -1), future: [{ name: doc.name, pages: doc.pages, step: to.step }, ...doc.future] }
 }
-function forth(doc: OpenDocument): OpenDocument {
+function forth(doc: OpenDocument, step: number): OpenDocument {
   const to = doc.future[0]!
-  return { ...at(doc, to), past: [...doc.past, { name: doc.name, pages: doc.pages, step: to.step }], future: doc.future.slice(1) }
+  return { ...at(doc, to), past: [...doc.past, { name: doc.name, pages: doc.pages, step }], future: doc.future.slice(1) }
 }

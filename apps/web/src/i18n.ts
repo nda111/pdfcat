@@ -1,9 +1,12 @@
+import { useSyncExternalStore } from 'react'
+
 // The editor's text. English is the source: every other language has the same keys (checked by the types).
 const en = {
   open: 'Open files',
   close: 'Close {name}',
   documents: 'Open documents',
   tools: 'Tools',
+  language: 'Language',
   organize: 'Organize pages',
   convert: 'Convert',
   merge: 'Merge files',
@@ -12,17 +15,34 @@ const en = {
   rotateLeft: 'Rotate left',
   rotateRight: 'Rotate right',
   remove: 'Delete pages',
+  crop: 'Crop pages',
+  cropText: 'Drag the frame on a page. What’s cut off is only hidden: it stays in the file.',
+  cropTo: 'Crop',
+  cropTogether: 'All the pages here alike',
+  cropEach: 'Each page by itself',
+  cropEdges: 'The same margins',
+  cropSize: 'The same size',
+  cropParts: 'In proportion',
+  cropBasis: 'Pages of different sizes',
+  cropTrim: 'Fit to the content',
+  cropWhole: 'Whole page',
+  cropFrame: 'Crop frame, {size}',
+  cropSkipped: 'Too small, left as they are: {n}',
+  cropApply: 'Apply',
+  cropFailed: 'Couldn’t find the content’s edges.',
+  mm: '{w} × {h} mm',
   imagesToPdf: 'Images to PDF',
-  makePdf: 'Make a PDF',
-  makeText: 'What from? Images become a document here. For the others the browser’s print dialog opens: choose “Save as PDF” there.',
+  makePdf: 'To PDF',
+  makeText: 'What from? It opens as a new document. Its fonts are replaced by similar free ones.',
   fromImages: 'Images',
-  exportAs: 'Export from PDF',
+  exportAs: 'Export to',
   exportDo: 'Export',
   exportNoText: 'There’s no text on these pages to export. If they’re scans, use “Recognize text (OCR)” first.',
   exportLayout: 'Headings, paragraphs and columns are worked out from where the text is. Images and tables aren’t kept.',
+  exportWord: 'Text runs on as in Word, with its fonts, sizes, colours and columns. Tables are tables; figures and formulas are pictures.',
   exportCells: 'Text that stands in rows and columns goes into cells, a sheet for each page. Lines, colours and merged cells aren’t kept.',
   editable: 'Text and shapes that can be edited',
-  editableText: 'Each paragraph is a text box, lines and shapes are shapes. Fonts may look different. Off: each page is a picture, just as it looks.',
+  editableText: 'Each paragraph is a text box with its lines as they were, lines and shapes are shapes. Fonts may look a little different. Off: each page is a picture, just as it looks.',
   formatText: 'Text',
   ocrPages: 'Recognize text (OCR)',
   ocrNone: 'These pages have text already.',
@@ -78,20 +98,26 @@ const en = {
   zoomReset: 'Back to 100%',
   rename: 'Rename',
   preview: 'Page view',
+  viewAll: 'All pages',
+  viewPages: 'Pages {range}',
   previewSize: 'Page size in the page view',
   fit: 'Fit',
   fitWidth: 'Fit to width',
   fitHeight: 'Fit to height',
   fitFree: 'Any size',
   dropHere: 'Drop to open',
-  dropText: 'Each PDF opens as a document of its own. Images can be made into one.',
+  dropText: 'PDFs open as they are. Images and Office files are made into one.',
   dropNot: 'Files of this kind can’t be opened',
-  linkInside: 'Go to this place in the document',
+  linkInside: 'Show where this leads',
+  linkTarget: 'Where the link leads',
+  goTo: 'Go to',
   linkGone: 'The page this leads to isn’t in the document any more.',
   linkTitle: 'Open this link in a new tab?',
   linkOpen: 'Open',
   print: 'Print…',
   printFailed: 'Couldn’t print.',
+  convertFailed: 'Couldn’t convert {name}. It may be damaged, or have a password.',
+  chartUnknown: 'A chart of this kind can’t be shown here.',
   dropFolder: 'Folders can’t be opened',
   dropFolderText: 'Drop PDF files or images instead.',
   dropImages: 'Drop images to add them',
@@ -106,6 +132,8 @@ const en = {
   copyFailed: 'Couldn’t copy the page.',
   saveAsFile: 'Save as file…',
   ctrlClick: 'Ctrl+Click: go to this page in the page view',
+  showToo: 'Show {name} too',
+  showTogether: 'Show together',
   detach: 'Move out of the tree',
   closeOne: 'Close',
   closeMany: 'Close {n}',
@@ -115,6 +143,7 @@ const en = {
   missing: 'File not found',
   missingText: 'The copy pdfcat kept in this browser is gone. Open the file again if you still have it.',
   removeFromList: 'Remove from the list',
+  reopen: 'Reopen {name}',
   mergedFrom: 'Merged from {names}',
   saveMany: 'Save {n}',
   savedMany: 'Documents saved: {n}',
@@ -148,7 +177,7 @@ const en = {
   saveFailed: 'Couldn’t save {name}.',
   openFailed: 'Couldn’t open {name}. It may be damaged.',
   locked: 'Can’t open {name}: PDFs with a password or editing limits aren’t supported yet.',
-  notPdf: 'Can’t open {name}: only PDF files, images, Word, PowerPoint, Markdown and HTML work.',
+  notPdf: 'Can’t open {name}: only PDF files, images, Word, PowerPoint, Excel, Markdown and HTML work.',
   keepOne: 'A PDF needs at least one page.',
   closeTitle: 'Save changes to {name}?',
   closeText: 'If you don’t save, your changes will be lost.',
@@ -161,6 +190,7 @@ const ko: typeof en = {
   close: '{name} 닫기',
   documents: '열린 문서',
   tools: '도구',
+  language: '언어',
   organize: '페이지 정리',
   convert: '변환',
   merge: '파일 병합',
@@ -169,17 +199,34 @@ const ko: typeof en = {
   rotateLeft: '왼쪽으로 회전',
   rotateRight: '오른쪽으로 회전',
   remove: '페이지 삭제',
+  crop: '페이지 자르기',
+  cropText: '페이지 위의 틀을 끌어 남길 부분을 정하세요. 잘린 부분은 가려질 뿐 파일에는 남습니다.',
+  cropTo: '자르기',
+  cropTogether: '여기 있는 페이지 모두 같이',
+  cropEach: '페이지마다 따로',
+  cropEdges: '같은 여백으로',
+  cropSize: '같은 크기로',
+  cropParts: '같은 비율로',
+  cropBasis: '크기가 다른 페이지',
+  cropTrim: '내용에 맞추기',
+  cropWhole: '페이지 전체',
+  cropFrame: '자르기 틀, {size}',
+  cropSkipped: '너무 작아서 그대로 둔 페이지: {n}',
+  cropApply: '적용',
+  cropFailed: '내용의 가장자리를 찾지 못했습니다.',
+  mm: '{w} × {h} mm',
   imagesToPdf: '이미지를 PDF로',
-  makePdf: 'PDF로 만들기',
-  makeText: '무엇으로 만들까요? 이미지는 바로 문서가 됩니다. 나머지는 브라우저의 인쇄 창이 열리면 “PDF로 저장”을 고르세요.',
+  makePdf: 'PDF로 변환',
+  makeText: '어떤 파일을 변환할까요? 변환하면 새 문서로 열립니다. 글꼴은 비슷한 무료 글꼴로 바뀝니다.',
   fromImages: '이미지',
-  exportAs: 'PDF에서 내보내기',
+  exportAs: '다른 형식으로 내보내기',
   exportDo: '내보내기',
   exportNoText: '내보낼 글자가 없는 페이지입니다. 스캔본이라면 먼저 “글자 인식 (OCR)”을 사용하세요.',
   exportLayout: '글자의 위치와 크기로 제목, 문단, 단을 알아냅니다. 이미지와 표는 옮기지 않습니다.',
+  exportWord: '글꼴, 크기, 색, 단을 살려 Word 글로 옮깁니다. 표는 표로, 그림과 수식은 그림으로 들어갑니다.',
   exportCells: '줄과 칸을 맞춰 놓인 글자를 셀에 넣고, 페이지마다 시트를 만듭니다. 선, 색, 병합된 셀은 옮기지 않습니다.',
   editable: '글자와 도형을 고칠 수 있게',
-  editableText: '문단마다 글상자가 되고 선과 도형은 도형이 됩니다. 글꼴이 달라 보일 수 있습니다. 끄면 페이지가 보이는 그대로 그림이 됩니다.',
+  editableText: '문단마다 줄 위치를 맞춘 글상자가 되고 선과 도형은 도형이 됩니다. 글꼴이 조금 달라 보일 수 있습니다. 끄면 페이지가 보이는 그대로 그림이 됩니다.',
   formatText: '텍스트',
   ocrPages: '글자 인식 (OCR)',
   ocrNone: '이미 글자가 들어 있는 페이지입니다.',
@@ -235,20 +282,26 @@ const ko: typeof en = {
   zoomReset: '100%로 되돌리기',
   rename: '이름 수정',
   preview: '페이지 보기',
+  viewAll: '전체 페이지',
+  viewPages: '{range}페이지',
   previewSize: '페이지 보기의 크기',
   fit: '맞춤',
   fitWidth: '가로 맞춤',
   fitHeight: '세로 맞춤',
   fitFree: '자율',
   dropHere: '여기에 놓아서 열기',
-  dropText: 'PDF는 문서로 열리고, 이미지는 PDF로 만들 수 있습니다.',
+  dropText: 'PDF는 그대로 열리고, 이미지와 Office 파일은 PDF로 변환됩니다.',
   dropNot: '열 수 없는 종류의 파일입니다',
-  linkInside: '문서의 해당 위치로 이동',
+  linkInside: '가리키는 곳 보기',
+  linkTarget: '링크가 가리키는 곳',
+  goTo: '이동',
   linkGone: '연결된 페이지가 문서에 더 이상 없습니다.',
   linkTitle: '새 탭에서 이 링크를 열까요?',
   linkOpen: '열기',
   print: '인쇄…',
   printFailed: '인쇄하지 못했습니다.',
+  convertFailed: '{name} 파일을 변환하지 못했습니다. 손상되었거나 암호가 걸린 파일일 수 있습니다.',
+  chartUnknown: '이 종류의 차트는 표시할 수 없습니다.',
   dropFolder: '폴더는 열 수 없습니다',
   dropFolderText: 'PDF 파일이나 이미지를 놓아 주세요.',
   dropImages: '이미지를 놓아서 추가',
@@ -263,6 +316,8 @@ const ko: typeof en = {
   copyFailed: '페이지를 복사하지 못했습니다.',
   saveAsFile: '파일로 저장…',
   ctrlClick: 'Ctrl+클릭: 페이지 보기에서 이 페이지로 이동',
+  showToo: '{name} 함께 보기',
+  showTogether: '함께 보기',
   detach: '트리에서 독립',
   closeOne: '닫기',
   closeMany: '{n}개 닫기',
@@ -272,6 +327,7 @@ const ko: typeof en = {
   missing: '파일을 찾을 수 없음',
   missingText: 'pdfcat이 이 브라우저에 보관하던 사본이 없어졌습니다. 파일이 남아 있다면 다시 열어 주세요.',
   removeFromList: '목록에서 제거',
+  reopen: '{name} 다시 열기',
   mergedFrom: '{names}에서 병합',
   saveMany: '{n}개 저장',
   savedMany: '문서 {n}개를 저장했습니다.',
@@ -305,7 +361,7 @@ const ko: typeof en = {
   saveFailed: '{name} 문서를 저장하지 못했습니다.',
   openFailed: '{name} 파일을 열지 못했습니다. 손상된 파일일 수 있습니다.',
   locked: '{name} 파일을 열 수 없습니다. 암호나 편집 제한이 걸린 PDF는 아직 지원하지 않습니다.',
-  notPdf: '{name} 파일을 열 수 없습니다. PDF, 이미지, Word, PowerPoint, Markdown, HTML 파일만 열 수 있습니다.',
+  notPdf: '{name} 파일을 열 수 없습니다. PDF, 이미지, Word, PowerPoint, Excel, Markdown, HTML 파일만 열 수 있습니다.',
   keepOne: 'PDF에는 페이지가 하나 이상 있어야 합니다.',
   closeTitle: '{name} 문서의 변경 사항을 저장할까요?',
   closeText: '저장하지 않으면 변경 사항이 사라집니다.',
@@ -314,8 +370,41 @@ const ko: typeof en = {
 }
 
 export type TextKey = keyof typeof en
-export const lang = navigator.language.toLowerCase().startsWith('ko') ? 'ko' : 'en'
-const texts = { en, ko }[lang]
+const texts = { en, ko }
+export type Lang = keyof typeof texts
+export const LANGS: { value: Lang; label: string }[] = [{ value: 'en', label: 'English' }, { value: 'ko', label: '한국어' }]
+
+// The language chosen, kept in this browser (and the same in every tab); none chosen: the browser's, if there's text in it
+const KEY = 'pdfcat:lang'
+const isLang = (name: string | null | undefined): name is Lang => !!name && name in texts
+function current(): Lang {
+  let kept: string | null = null
+  try {
+    kept = localStorage.getItem(KEY)
+  } catch { /* not allowed */ }
+  return [kept, ...navigator.languages.map((l) => l.toLowerCase().split('-')[0]).slice(0, 1)].find(isLang) ?? 'en'
+}
+let lang = current()
+const listeners = new Set<() => void>()
+function use(to: Lang) {
+  lang = to
+  document.documentElement.lang = to
+  listeners.forEach((tell) => tell())
+}
+use(lang)
+window.addEventListener('storage', (e) => { if (e.key === KEY) use(current()) })
+
+export function setLang(to: Lang) {
+  try {
+    localStorage.setItem(KEY, to)
+  } catch { /* not allowed: it isn't kept */ }
+  use(to)
+}
+/** For the app as a whole, which is drawn anew in another language */
+export const useLang = () => useSyncExternalStore((tell) => {
+  listeners.add(tell)
+  return () => void listeners.delete(tell)
+}, () => lang)
 
 export const t = (key: TextKey, vars: Record<string, string> = {}) =>
-  texts[key].replace(/\{(\w+)\}/g, (whole, name: string) => vars[name] ?? whole)
+  texts[lang][key].replace(/\{(\w+)\}/g, (whole, name: string) => vars[name] ?? whole)

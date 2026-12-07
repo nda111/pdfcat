@@ -20,10 +20,9 @@ export async function openReader(signal: AbortSignal) {
   }
   const worker = await createWorker(['kor', 'eng'], OEM.LSTM_ONLY, options)
   let downwards: Promise<Tesseract> | undefined // (for Korean written downwards: opened only if there's some)
-  const stop = () => {
-    void worker.terminate()
-    void downwards?.then((w) => w.terminate())
-  }
+  const end = () => Promise.all([worker.terminate(), downwards?.then((w) => w.terminate())])
+  // (called off: a moment later, as the engine fails at an image it's just being given. Nothing new is asked of it.)
+  const stop = () => void setTimeout(() => void end().catch(console.error), 500)
   signal.addEventListener('abort', stop)
   const aborted = new Promise<never>((_, reject) => {
     if (signal.aborted) reject(signal.reason)
@@ -33,8 +32,11 @@ export async function openReader(signal: AbortSignal) {
 
   /** One look at the image, with how the page is taken to be laid out */
   async function look(canvas: OffscreenCanvas, mode: string, least: number) {
+    signal.throwIfAborted()
     await worker.setParameters({ tessedit_pageseg_mode: mode as never, user_defined_dpi: '300' })
-    const { data } = await worker.recognize(await canvas.convertToBlob({ type: 'image/png' }), {}, { blocks: true, text: false })
+    const image = await canvas.convertToBlob({ type: 'image/png' })
+    signal.throwIfAborted()
+    const { data } = await worker.recognize(image, {}, { blocks: true, text: false })
     const lines = (data.blocks ?? []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines)
     return lines.map((l) => l.words.filter((w) => w.confidence >= least && w.text.trim()).map((w) => ({ ...w, baseline: l.baseline }))).filter((l) => l.length)
   }
@@ -125,8 +127,11 @@ export async function openReader(signal: AbortSignal) {
         c.fillRect(0, 0, w, h)
         c.drawImage(canvas, pad - box.x0, pad - box.y0)
         const reader = await (downwards ??= createWorker('kor_vert', OEM.LSTM_ONLY, options))
+        signal.throwIfAborted()
         await reader.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK_VERT_TEXT, user_defined_dpi: '300' })
-        const { data } = await reader.recognize(await strip.convertToBlob({ type: 'image/png' }), {}, { text: true })
+        const image = await strip.convertToBlob({ type: 'image/png' })
+        signal.throwIfAborted()
+        const { data } = await reader.recognize(image, {}, { text: true })
         const text = data.text.replace(/\s+/g, '')
         if (data.confidence < 55 || text.length < 3) continue
         // (it's unseen: laid as if it were on its side, it's one piece of text that goes down)
@@ -145,8 +150,9 @@ export async function openReader(signal: AbortSignal) {
   return {
     read: (image: Blob, progress: (done: number) => void) => Promise.race([read(image, progress), aborted]),
     async close() {
+      if (signal.aborted) return stop()
       signal.removeEventListener('abort', stop)
-      await Promise.all([worker.terminate(), downwards?.then((w) => w.terminate())])
+      await end()
     },
   }
 }

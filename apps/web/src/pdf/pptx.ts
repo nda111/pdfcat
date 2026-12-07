@@ -1,7 +1,8 @@
 // Pages as PowerPoint slides that can be worked on: paragraphs in text boxes, lines and shapes as shapes, and only what's
 // neither (photographs, shadings) as a picture behind them. Or each page as one picture, just as it looks.
 import type { Page } from '../documents'
-import { blocksOf, type Line } from './layout'
+import { alignOf, blocksOf, type Align, type Line, type Run } from './layout'
+import { fontFor, inks, widthIn } from './look'
 import { drawPage, getPage, getSource, pageText, type TextPiece } from './source'
 import { shapesOf, type Shape } from './shapes'
 
@@ -35,9 +36,9 @@ export async function toPptx(pages: Page[], editable: boolean, progress: (done: 
     if (rest || !editable) slide.addImage({ data: (await draw(editable ? steps : undefined))!.toDataURL('image/png'), ...place(0, 0, size.width, size.height) })
     const drawn = new Set(shapes), boxes: { box: TextBox; ink: string }[] = []
     if (pieces.some((p) => p.text.trim())) {
-      const [whole, bare] = [(await draw())!, (await draw('text'))!].map((c) => c.getContext('2d')!) as [CanvasRenderingContext2D, CanvasRenderingContext2D]
+      const inkOf = inks((await draw())!, (await draw('text'))!, scale)
       for (const box of textBoxes(pieces, size, shapes)) {
-        let ink = inkOf(whole, bare, box.tight, scale)
+        let ink = inkOf(box.tight)
         if (ink === null) {
           // Text that isn't seen: what is, is its letters drawn as shapes (as drawing programs do), which it takes the place of; or
           // an image, whose text was read: that stays as it is
@@ -53,12 +54,14 @@ export async function toPptx(pages: Page[], editable: boolean, progress: (done: 
     for (const shape of drawn) addShape(slide, shape, place, fit)
     for (const { box, ink } of boxes) {
       const { lines, align, turn } = box, line = lines[0]!
-      const leading = lines.length > 1 ? (lines.at(-1)!.y - line.y) / (lines.length - 1) : 0
-      slide.addText(box.runs.map((r) => ({ text: r.text, options: { bold: r.bold, italic: r.italic, superscript: r.shift === 1, subscript: r.shift === -1 } })), {
+      const size = line.size * fit * 72, face = fontFor(box.font, lines.map((l) => l.text).join('')), runs = fitted(lines, face, align === 'left')
+      slide.addText(runs.map(({ run, breaks, spacing }) => ({
+        text: run.text, options: { bold: run.bold, italic: run.italic, superscript: run.shift === 1, subscript: run.shift === -1, softBreakBefore: breaks, charSpacing: Math.round(spacing * fit * 72 * 100) / 100 },
+      })), {
         // (turned, a box is put where it would be unturned about its middle)
         ...(turn ? place(box.x + box.w / 2 - box.h / 2, box.y + box.h / 2 - box.w / 2, box.h, box.w) : place(box.x, box.y, box.w, box.h)), rotate: turn ? (turn + 360) % 360 : 0,
-        fontFace: fontFor(box.font, lines.map((l) => l.text).join('')), fontSize: Math.max(1, Math.round(line.size * fit * 72 * 10) / 10), color: ink,
-        align, valign: lines.length > 1 ? 'top' : 'middle', margin: 0, wrap: lines.length > 1, ...(leading ? { lineSpacing: Math.round(leading * fit * 72 * 10) / 10 } : {}),
+        fontFace: face, fontSize: Math.max(1, Math.round(size * 10) / 10), color: ink,
+        align, valign: 'top', margin: 0, wrap: false, lineSpacing: Math.max(1, Math.round(box.leading * fit * 72 * 10) / 10),
       })
     }
     progress((i + 1) / pages.length)
@@ -83,7 +86,7 @@ function addShape(slide: Slide, { steps, box, fill, fillAlpha, stroke, strokeAlp
   })
 }
 
-type TextBox = { x: number; y: number; w: number; h: number; lines: Line[]; runs: Line['runs']; align: 'left' | 'center' | 'right' | 'justify'; turn: number; font: string; /** just around the letters */ tight: { x: number; y: number; w: number; h: number } }
+type TextBox = { x: number; y: number; w: number; h: number; lines: Line[]; /** from one baseline to the next */ leading: number; align: Align; turn: number; font: string; /** just around the letters */ tight: { x: number; y: number; w: number; h: number } }
 
 /** The text of a page in boxes: a paragraph in each, set as its lines are; a word in a shape in the middle of that; text on its side turned */
 function textBoxes(pieces: TextPiece[], size: { width: number; height: number }, shapes: Shape[]): TextBox[] {
@@ -94,49 +97,57 @@ function textBoxes(pieces: TextPiece[], size: { width: number; height: number },
     if (!lies.some((p) => p.text.trim())) continue
     const upright = lies.map((p) => (turn === -90 ? { ...p, angle: 0, x: size.height - p.y, y: p.x } : turn === 90 ? { ...p, angle: 0, x: p.y, y: size.width - p.x } : p))
     const font = (l: Line) => upright.find((p) => Math.abs(p.y - l.y) < 1 && p.x >= l.x - 1 && p.text.trim())?.font ?? ''
-    for (const block of blocksOf([{ pieces: upright, height: turn ? size.width : size.height }], { all: true, marks: true })[0]!) {
-      const { lines } = block, first = lines[0]!, last = lines.at(-1)!
-      const x = Math.min(...lines.map((l) => l.x)), right = Math.max(...lines.map((l) => l.right)), y = first.y - first.size * 0.95, h = last.y - first.y + first.size * 1.25
+    for (const lines of blocksOf([{ pieces: upright, height: turn ? size.width : size.height }], { all: true, marks: true })[0]!.flatMap((b) => evenly(b.lines))) {
+      const first = lines[0]!, last = lines.at(-1)!
+      const x = Math.min(...lines.map((l) => l.x)), right = Math.max(...lines.map((l) => l.right)), leading = lines.length > 1 ? (last.y - first.y) / (lines.length - 1) : first.size * 1.2
+      // (a line set so high has its baseline a fifth of its letters' size above its end)
+      const y = first.y - leading + first.size * 0.22, h = last.y - first.y + leading
       let box = { x, y, w: right - x, h }
-      // how its lines lie: at the left, at the right, both (but for the last), or neither but in the middle
-      const even = (of: (l: Line) => number, list = lines) => Math.max(...list.map(of)) - Math.min(...list.map(of)) < first.size * 0.35
-      let align: TextBox['align'] = 'left'
-      if (lines.length > 1) {
-        if (even((l) => l.x, lines.slice(1))) align = lines.length > 2 && even((l) => l.right, lines.slice(0, -1)) ? 'justify' : 'left'
-        else if (even((l) => (l.x + l.right) / 2)) align = 'center'
-        else if (even((l) => l.right)) align = 'right'
-      }
+      // (both ways even: each of its lines is made as long as it was)
+      let align = alignOf(lines)
+      if (align === 'justify') align = 'left'
       // in the middle of a shape that goes around it: centred there, and so it stays when it's changed
-      const holder = turn ? undefined : shapes.filter(({ box: b }) => b.x0 <= x + 1 && b.x1 >= right - 1 && b.y0 <= y + first.size * 0.4 && b.y1 >= y + h - first.size * 0.4 && b.x1 - b.x0 < size.width * 0.6 && Math.abs((b.x0 + b.x1) / 2 - (x + right) / 2) < first.size * 0.4)
+      const holder = turn ? undefined : shapes.filter(({ box: b }) => b.x0 <= x + 1 && b.x1 >= right - 1 && b.y0 <= first.y - first.size * 0.4 && b.y1 >= last.y - first.size * 0.1 && b.x1 - b.x0 < size.width * 0.6 && Math.abs((b.x0 + b.x1) / 2 - (x + right) / 2) < first.size * 0.4)
         .sort((a, b) => (a.box.x1 - a.box.x0) - (b.box.x1 - b.box.x0))[0]
-      if (holder && align !== 'justify') {
+      if (holder && alignOf(lines) !== 'justify') {
         align = 'center'
         box = { x: holder.box.x0, y, w: holder.box.x1 - holder.box.x0, h }
       } else if (align === 'center') box = { x: x - first.size, y, w: right - x + 2 * first.size, h }
-      else if (align !== 'right') box.w = box.w * 1.015 + (lines.length > 1 ? 1 : first.size) // (another font's letters may be a little wider)
       const back = (b: typeof box) => (turn === -90 ? { x: b.y, y: size.height - b.x - b.w, w: b.h, h: b.w } : turn === 90 ? { x: size.width - b.y - b.h, y: b.x, w: b.h, h: b.w } : b)
-      boxes.push({ ...back(box), tight: back({ x, y, w: right - x, h }), lines, runs: block.runs, align, turn, font: font(first) })
+      boxes.push({ ...back(box), tight: back({ x, y: first.y - first.size * 0.95, w: right - x, h: last.y - first.y + first.size * 1.25 }), lines, leading, align, turn, font: font(first) })
     }
   }
   return boxes
 }
 
-/** A font there is on most computers that's like the page's own (which is only the letters it needs, if it's there at all) */
-export function fontFor(name: string, text = ''): string {
-  const serif = /times|roman|nimbusrom|serif(?!-?sans)|cmr|cmb|cmti|lmroman|garamond|georgia|palatino|minion|batang|myeongjo|myungjo|song|ming/i.test(name) && !/sans/i.test(name)
-  if (/[가-힣]/.test(text)) return serif ? '바탕' : '맑은 고딕'
-  if (/mono|courier|consol|cmtt|typewriter|code/i.test(name)) return 'Courier New'
-  return /calibri/i.test(name) ? 'Calibri' : serif ? 'Times New Roman' : 'Arial'
+/** A table's column, whose rows are further apart where there's a rule: in parts with even lines, as a box has only one distance for all. (A paragraph stays one.) */
+function evenly(lines: Line[]): Line[][] {
+  if (lines.length < 3 || lines.some((l) => l.right - l.x > 12 * l.size)) return [lines]
+  const parts: Line[][] = []
+  for (const l of lines) {
+    const part = parts.at(-1), [first, second] = part ?? []
+    if (part && (!second || Math.abs(l.y - first!.y - part.length * (second.y - first!.y)) < 0.12 * l.size)) part.push(l)
+    else parts.push([l])
+  }
+  return parts
 }
 
-/** What colour text is: where the page drawn with it differs most from the page without; null if it doesn't: it isn't seen */
-function inkOf(whole: CanvasRenderingContext2D, bare: CanvasRenderingContext2D, box: { x: number; y: number; w: number; h: number }, scale: number): string | null {
-  const area = [Math.max(0, Math.floor(box.x * scale)), Math.max(0, Math.floor(box.y * scale)), Math.max(1, Math.ceil(Math.min(box.w, 300) * scale)), Math.max(1, Math.ceil(Math.min(box.h, 60) * scale))] as const
-  const a = whole.getImageData(...area).data, b = bare.getImageData(...area).data
-  let most = 0, at = -1
-  for (let i = 0; i < a.length; i += 4) {
-    const differs = Math.abs(a[i]! - b[i]!) + Math.abs(a[i + 1]! - b[i + 1]!) + Math.abs(a[i + 2]! - b[i + 2]!)
-    if (differs > most) [most, at] = [differs, i]
-  }
-  return most < 60 ? null : [a[at]!, a[at + 1]!, a[at + 2]!].map((v) => v.toString(16).padStart(2, '0')).join('')
+/**
+ * A paragraph's text line by line, each ending where it did and made as long as it was by the space between its letters:
+ * in another font it would be a little longer or shorter, lines would break elsewhere, and there might be one more
+ */
+function fitted(lines: Line[], font: string, indents: boolean): { run: Run; breaks: boolean; spacing: number }[] {
+  const left = Math.min(...lines.map((l) => l.x))
+  return lines.flatMap((line) => {
+    const runs = line.runs.map((r) => ({ ...r })), last = runs.at(-1)!
+    last.text = last.text.trimEnd()
+    runs[0]!.text = runs[0]!.text.trimStart()
+    // (set in: by spaces that don't break)
+    const spaces = indents ? Math.round((line.x - left) / widthIn(font, line.size, '\u00a0')) : 0
+    if (spaces > 0) runs.unshift({ text: '\u00a0'.repeat(spaces), bold: false, italic: false })
+    const letters = runs.reduce((n, r) => n + [...r.text].length, 0)
+    const wide = runs.reduce((n, r) => n + widthIn(font, line.size * (r.shift ? 0.66 : 1), r.text, r), 0)
+    const spacing = letters > 1 ? Math.max(-0.09 * line.size, Math.min(0.25 * line.size, (line.right - (indents ? left : line.x) - wide) / (letters - 1))) : 0
+    return runs.filter((r) => r.text).map((run, i) => ({ run, breaks: !i && line !== lines[0], spacing }))
+  })
 }

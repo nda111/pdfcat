@@ -1,5 +1,6 @@
 // What lies over a page's drawing in the preview. Each layer fills the sheet, and turns and grows with it: places on it are
 // given in parts of the page. (Marks, crop frames and the like will be layers too: see PageView's children.)
+import { cn } from 'cn'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { t } from './i18n'
 import { layText, pageLinks, type PageLink, type Source } from './pdf/source'
@@ -31,14 +32,20 @@ export function TextLayer({ source, index, width }: LayerProps & { width: number
   )
 }
 
-/** The page's links. (A drag that starts on one is a drag: it isn't followed.) */
-export function LinkLayer({ source, index, onFollow }: LayerProps & { onFollow: (link: PageLink, at: DOMRect) => void }) {
+/** The page's links. (A drag that starts on one is a drag: it isn't followed.) `onPeek`: the pointer is on one, or no longer */
+export function LinkLayer({ source, index, onFollow, onPeek }: LayerProps & { onFollow: (link: PageLink, at: DOMRect) => void; onPeek: (link: PageLink | null, at?: DOMRect) => void }) {
   const [links, setLinks] = useState<PageLink[]>([])
+  const [over, setOver] = useState<PageLink | null>(null)
   const down = useRef({ x: 0, y: 0 })
   useEffect(() => {
     let gone = false
-    const timer = setTimeout(() => {
-      pageLinks(source, index).then((found) => { if (!gone) setLinks(found) }, (e) => { if (!gone) console.error(e) })
+    const timer = setTimeout(async () => {
+      try {
+        const found = await pageLinks(source, index)
+        if (!gone) setLinks(found)
+      } catch (e) {
+        if (!gone) console.error(e)
+      }
     }, 120)
     return () => {
       gone = true
@@ -46,13 +53,24 @@ export function LinkLayer({ source, index, onFollow }: LayerProps & { onFollow: 
     }
   }, [source, index])
   const part = (n: number) => `${n * 100}%`
-  return links.map((link, i) => (
-    <button
-      key={i} type="button" data-link data-url={link.url} title={link.url ?? t('linkInside')} aria-label={link.url ?? t('linkInside')}
-      onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY } }}
-      onClick={(e) => { if (e.detail === 0 || Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) < 4) onFollow(link, e.currentTarget.getBoundingClientRect()) }}
-      className="hover:bg-primary/12 hover:ring-primary/40 focus-visible:ring-ring absolute cursor-pointer rounded-[2px] ring-1 ring-transparent transition-[background-color,box-shadow] duration-200 outline-none focus-visible:ring-2"
-      style={{ left: part(link.left), top: part(link.top), width: part(link.width), height: part(link.height) }}
-    />
-  ))
+  return links.flatMap((link, i) => link.parts.map((p, j) => {
+    const name = link.url ?? t('linkInside')
+    return (
+      <button
+        key={`${i} ${j}`} type="button" data-link data-url={link.url} title={link.url} aria-label={name} tabIndex={j ? -1 : 0}
+        onPointerEnter={(e) => {
+          setOver(link)
+          if (!link.url && !e.buttons && e.pointerType !== 'touch') onPeek(link, e.currentTarget.getBoundingClientRect())
+        }}
+        onPointerLeave={() => {
+          setOver(null)
+          onPeek(null)
+        }}
+        onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY } }}
+        onClick={(e) => { if (e.detail === 0 || Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) < 4) onFollow(link, e.currentTarget.getBoundingClientRect()) }}
+        className={cn('focus-visible:ring-ring absolute cursor-pointer rounded-[2px] ring-1 transition-[background-color,box-shadow] duration-200 outline-none focus-visible:ring-2', over === link ? 'bg-primary/12 ring-primary/40' : 'ring-transparent')}
+        style={{ left: part(p.left), top: part(p.top), width: part(p.width), height: part(p.height) }}
+      />
+    )
+  }))
 }

@@ -33,7 +33,7 @@ export async function loadSession(take: boolean): Promise<Loaded> {
     db = await done(request)
     const found = take ? await read<State>('session', 'state') : undefined
     if (!take) return { kept: true, state: null, clock: 0 }
-    const state = found && { ...initialState, ...found }
+    const state = found && { ...initialState, ...found, closed: [], reopened: [] } // (closing can be undone on the same visit only: the files go then)
     const used = state ? usedSources(allDocs(state)) : new Set<string>()
     const there = new Set<string>()
     for (const id of (await done(db.transaction('sources').objectStore('sources').getAllKeys())) as string[]) {

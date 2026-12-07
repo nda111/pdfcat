@@ -9,18 +9,20 @@ export type Opened = { file: File; handle?: FileHandle }
 const IMAGES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp', 'image/avif']
 export const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
 export const isImage = (file: File) => IMAGES.includes(file.type)
-/** Pages of writing, which the browser lays out and prints */
-export const isWriting = (file: File) => /\.(md|markdown|html?|docx|pptx)$/i.test(file.name) || file.type === 'text/markdown' || file.type === 'text/html'
+/** Pages of writing, which are laid out and made into a PDF (see sheets.ts) */
+export const isWriting = (file: File) => /\.(md|markdown|html?|docx|pptx|xlsx)$/i.test(file.name) || file.type === 'text/markdown' || file.type === 'text/html'
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', POWERPOINT = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-export const isOpenable = (type: string) => ['application/pdf', 'text/markdown', 'text/html', WORD, POWERPOINT, ...IMAGES].includes(type)
+const EXCEL = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+export const isOpenable = (type: string) => ['application/pdf', 'text/markdown', 'text/html', WORD, POWERPOINT, EXCEL, ...IMAGES].includes(type)
 
 const ACCEPT = {
   any: {
-    description: 'PDF, images, Word, PowerPoint, Markdown, HTML',
-    accept: { 'application/pdf': ['.pdf'], 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.avif'], 'text/markdown': ['.md', '.markdown'], 'text/html': ['.html', '.htm'], [WORD]: ['.docx'], [POWERPOINT]: ['.pptx'] },
+    description: 'PDF, images, Word, PowerPoint, Excel, Markdown, HTML',
+    accept: { 'application/pdf': ['.pdf'], 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.avif'], 'text/markdown': ['.md', '.markdown'], 'text/html': ['.html', '.htm'], [WORD]: ['.docx'], [POWERPOINT]: ['.pptx'], [EXCEL]: ['.xlsx'] },
   },
   word: { description: 'Word', accept: { [WORD]: ['.docx'] } },
   powerpoint: { description: 'PowerPoint', accept: { [POWERPOINT]: ['.pptx'] } },
+  excel: { description: 'Excel', accept: { [EXCEL]: ['.xlsx'] } },
   markdown: { description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown'] } },
   html: { description: 'HTML', accept: { 'text/html': ['.html', '.htm'] } },
   images: { description: 'Images', accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.avif'] } },

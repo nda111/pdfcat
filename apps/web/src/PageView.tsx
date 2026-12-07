@@ -3,16 +3,20 @@ import { easeOutSoft } from '@pdfcat/ui/motion'
 import { cn } from 'cn'
 import { motion } from 'motion/react'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { sizeOf, WHOLE } from './crop'
 import type { Page } from './documents'
 import { drawPage, type Source } from './pdf/source'
+import { tintLinks } from './pdf/tint'
 
 type Props = {
   page: Page
   source: Source
-  /** how wide to draw it (before it's turned), in CSS pixels */
+  /** how wide it is (as much of it as is left, before it's turned), in CSS pixels */
   width: number
   /** shows that it's on its way, until it's drawn */
   spinner?: boolean
+  /** it's there to be read: its links are in the theme's colour */
+  reading?: boolean
   /** what lies over it, turning and growing with it (see page-layers.tsx) */
   children?: ReactNode
   className?: string
@@ -20,21 +24,25 @@ type Props = {
 }
 
 /** A page as a sheet of paper, turned as it is: the same in the workspace, the preview panel and the hover preview */
-export function PageView({ page, source, width, spinner, children, className, style }: Props) {
+export function PageView({ page, source, width, spinner, reading, children, className, style }: Props) {
+  const { left, top, width: w, height: h } = page.crop ?? WHOLE
   return (
     <motion.div
       data-sheet initial={false} animate={{ rotate: page.rotation }} style={style}
-      className={cn('shrink-0 bg-card overflow-hidden shadow-md ring-1 ring-black/10', className)}
+      className={cn('relative shrink-0 bg-card overflow-hidden shadow-md ring-1 ring-black/10', className)}
     >
-      <PageCanvas source={source} index={page.index} width={width} spinner={spinner} />
-      {children}
+      {/* (the whole page, of which the sheet shows what's left) */}
+      <div className="absolute" style={{ left: `${(-left / w) * 100}%`, top: `${(-top / h) * 100}%`, width: `${100 / w}%`, height: `${100 / h}%` }}>
+        <PageCanvas source={source} index={page.index} width={width / w} spinner={spinner} reading={reading} />
+        {children}
+      </div>
     </motion.div>
   )
 }
 
 /** The size a page takes up, turned as it is, and its sheet's before turning, when it's to be at most this big (or this many px to a point) */
 export function fit(page: Page, source: Source, maxWidth: number, maxHeight = Infinity, most = Infinity) {
-  const { width, height } = source.sizes[page.index]!
+  const { width, height } = sizeOf(page, source)
   const onSide = page.rotation % 180 !== 0
   const scale = Math.min(most, maxWidth / (onSide ? height : width), maxHeight / (onSide ? width : height))
   const sheet = { width: width * scale, height: height * scale }
@@ -47,9 +55,10 @@ export const scaled = ({ sheet, box }: Fitted, by: number): Fitted =>
 
 /** A page in the box `fit` gives for it (its sheet, longer than the box before it's turned, is centred by hand) */
 export function FittedPage({ fitted: { sheet, box }, className, ...page }: Omit<Props, 'width' | 'style'> & { fitted: Fitted }) {
-  // (turned, its size may change with it, fitted as it is: along with the turn, then)
-  const [turned, setTurned] = useState({ rotation: page.page.rotation, now: false })
-  if (turned.rotation !== page.page.rotation) setTurned({ rotation: page.page.rotation, now: true })
+  // (turned or cropped, its size may change with that, fitted as it is: gliding, then)
+  const { rotation, crop } = page.page
+  const [turned, setTurned] = useState({ rotation, crop, now: false })
+  if (turned.rotation !== rotation || turned.crop !== crop) setTurned({ rotation, crop, now: true })
   useEffect(() => {
     if (!turned.now) return
     const timer = setTimeout(() => setTurned((t) => ({ ...t, now: false })), 400)
@@ -70,7 +79,8 @@ export function FittedPage({ fitted: { sheet, box }, className, ...page }: Omit<
 // until it's drawn there at its own size
 const drawn = new Map<string, WeakRef<HTMLCanvasElement>>()
 
-function PageCanvas({ source, index, width, spinner }: { source: Source; index: number; width: number; spinner?: boolean }) {
+/** A page's drawing, filling what it's in */
+export function PageCanvas({ source, index, width, spinner, reading }: { source: Source; index: number; width: number; spinner?: boolean; reading?: boolean }) {
   const holder = useRef<HTMLDivElement>(null)
   const [empty, setEmpty] = useState(true)
   useEffect(() => {
@@ -97,6 +107,7 @@ function PageCanvas({ source, index, width, spinner }: { source: Source; index: 
         console.error(e)
         return null
       })
+      if (canvas && reading && !stop.signal.aborted) await tintLinks(canvas, source, index).catch(console.error)
       if (!canvas || stop.signal.aborted || !holder.current) return
       // It fades in: the first as the page comes up, the next over the coarser one before it
       const old = [...holder.current.children]

@@ -1,7 +1,7 @@
 """The built editor in Chromium: files open as tabs, their pages are drawn, selected, moved, turned,
 deleted, undone and saved, and the file saved is checked with pypdf. Build first (npm run build), then:
 uv run python tests/test_editor.py [folder for screenshots]"""
-import functools, http.server, io, pathlib, shutil, struct, sys, tempfile, threading, zipfile, zlib
+import re, functools, http.server, io, pathlib, shutil, struct, sys, tempfile, threading, zipfile, zlib
 from playwright.sync_api import expect, sync_playwright
 from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import Link
@@ -130,9 +130,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
 
     # selecting: one, with Ctrl, with Shift, by keyboard
     option(1).click(); option(3).click(modifiers=['Control'])
-    expect(page.get_by_text('2개 선택됨')).to_be_visible()
+    expect(page.get_by_text('2개 선택됨', exact=True)).to_be_visible()
     option(5).click(modifiers=['Shift'])
-    expect(page.get_by_text('4개 선택됨')).to_be_visible()
+    expect(page.get_by_text('4개 선택됨', exact=True)).to_be_visible()
     page.keyboard.press('Escape')
     expect(page.locator('[aria-selected=true]')).to_have_count(0)
     option(2).click(); page.keyboard.press('Shift+ArrowRight')
@@ -229,12 +229,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     preview = page.locator('[data-preview]')
     page.keyboard.press('Escape'); expect(preview).to_have_count(4)
     option(2).click(); option(4).click(modifiers=['Control']); expect(preview).to_have_count(2)
-    expect(page.get_by_role('heading', name='페이지 보기: 2, 4', exact=True)).to_be_visible()
+    expect(page.get_by_role('heading', name='2, 4페이지', exact=True)).to_be_visible()
     option(4).click(modifiers=['Control']); expect(preview).to_have_count(2)  # (with Ctrl, never let go)
     # a page that stays in the preview is the same one, drawn all along; one that comes or goes fades
     kept = preview.first.element_handle()
     option(3).click(modifiers=['Control'])
-    expect(page.get_by_role('heading', name='페이지 보기: 2-4', exact=True)).to_be_visible()
+    expect(page.get_by_role('heading', name='2-4페이지', exact=True)).to_be_visible()
     assert kept.evaluate("e => e.isConnected && !!e.querySelector('canvas')")
     page.wait_for_timeout(700)
     fades = page.evaluate("""() => new Promise(done => { const seen = new Set(), t0 = performance.now()
@@ -286,13 +286,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     fits.get_by_role('radio', name='가로 맞춤').hover(); tip = page.locator('[data-tooltip]:popover-open'); expect(tip).to_have_text('가로 맞춤'); shot(page, 'tooltip')
     page.mouse.move(700, 5); expect(tip).to_have_count(0); fits.get_by_role('radio', name='가로 맞춤').click(); assert widths()[0] == wide
 
-    # its own zoom: wider than the panel, dragged sideways
+    # its own zoom: wider than the panel, scrolled sideways (the mouse's drag doesn't)
     look = page.get_by_role('group', name='페이지 보기의 크기'); w0 = preview.nth(1).bounding_box()['width']
     look.get_by_role('textbox', name='배율').click(); page.keyboard.type('200'); page.keyboard.press('Enter')
     page.wait_for_timeout(300); assert abs(preview.nth(1).bounding_box()['width'] - 2 * 300 * 96 / 72) < 3 and fit_is('자율') and 160 <= round(option(1).bounding_box()['width']) <= 240
     inside = panel.locator('[data-scroller]'); b = inside.bounding_box()
-    page.mouse.move(b['x'] + 250, b['y'] + 300); page.mouse.down(); page.mouse.move(b['x'] + 50, b['y'] + 250, steps=5); page.mouse.up()
-    assert inside.evaluate('e => e.scrollLeft') > 150
+    page.mouse.move(b['x'] + 250, b['y'] + 300); was = inside.evaluate('e => e.scrollLeft'); page.mouse.down(); page.mouse.move(b['x'] + 50, b['y'] + 250, steps=5); page.mouse.up(); assert inside.evaluate('e => e.scrollLeft') == was
+    was = inside.evaluate('e => e.scrollLeft'); page.mouse.wheel(60, 0); page.wait_for_timeout(300); assert inside.evaluate('e => e.scrollLeft') > was + 30
     fits.get_by_role('radio', name='가로 맞춤').click()
 
     # a page under the pointer shows bigger at once; gone at once on leaving
@@ -418,7 +418,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     # the menu: for the page under the pointer, with its keys
     page.keyboard.press('Escape'); option(2).click(button='right')
     menu = page.get_by_role('menu'); expect(menu).to_be_visible(); assert chosen_numbers() == []; shot(page, 'menu')
-    for name, key in (('이미지로 복사', 'Ctrl+C'), ('파일로 저장…', 'Ctrl+Shift+S'), ('PDF에서 내보내기', 'P'), ('글자 인식 (OCR)', 'O'), ('왼쪽으로 회전', '['), ('오른쪽으로 회전', ']'), ('페이지 추출', 'E'), ('분할', 'S'), ('모두 선택', 'Ctrl+A'), ('페이지 삭제', 'Delete')):
+    for name, key in (('이미지로 복사', 'Ctrl+C'), ('파일로 저장…', 'Ctrl+Shift+S'), ('다른 형식으로 내보내기', 'P'), ('글자 인식 (OCR)', 'O'), ('왼쪽으로 회전', '['), ('오른쪽으로 회전', ']'), ('페이지 추출', 'E'), ('분할', 'S'), ('모두 선택', 'Ctrl+A'), ('페이지 삭제', 'Delete')):
         expect(menu.get_by_role('menuitem', name=f'{name} {key}')).to_be_visible()
     menu.get_by_role('menuitem', name='페이지 삭제').click(); order(*'ABC')
     page.keyboard.press('Control+z'); order(*'AEBC')
@@ -556,9 +556,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         tabs.locator('[data-tab]').last.hover(); tabs.locator('[data-tab]').last.get_by_role('button', name='닫기').click()
         if button('저장 안 함').count(): button('저장 안 함').click()
         expect(tabs.locator('[data-tab]')).to_have_count(n - 1) if n > 1 else expect(tabs).to_have_count(0)
+    page.wait_for_timeout(600); page.reload(); expect(page.get_by_role('heading', name='PDF를 열어 시작하세요')).to_be_visible()
     left = page.evaluate("""() => new Promise(done => { setTimeout(() => { const r = indexedDB.open('pdfcat'); r.onsuccess = () => {
         r.result.transaction('sources').objectStore('sources').count().onsuccess = e => { r.result.close(); done(e.target.result) } } }, 1600) })""")
-    assert left == 0, left  # (a document closed leaves no copy behind)
+    assert left == 0, left  # (a document closed leaves no copy behind, after the visit it can be had back on)
     picker.set_input_files([file('b.pdf', make_pdf(2)), file('보고서.pdf', make_pdf(4))]); expect(page.get_by_role('option')).to_have_count(4)
     letters = dict(zip(ids(), 'AEBC'))
 
@@ -572,8 +573,29 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     button('취소').click(); expect(page.get_by_role('option')).to_have_count(4)
     button('보고서.pdf 닫기').click(); button('저장 안 함').click()
     expect(page.get_by_role('option')).to_have_count(2)  # (the other file)
+    # closing is undone and done again too, with the changes that weren't saved
+    page.keyboard.press('Control+z'); page.wait_for_timeout(500); assert names() == ['b.pdf', '보고서.pdf'] or names() == ['보고서.pdf', 'b.pdf'], names()
+    order(*'AEBC'); assert shown_names() == ['보고서.pdf']; page.keyboard.press('Control+Shift+z'); expect(page.locator('[data-tab]')).to_have_count(1)
     button('b.pdf 닫기').click()
     expect(page.get_by_role('heading', name='PDF를 열어 시작하세요')).to_be_visible()
+    button('b.pdf 다시 열기').click(); expect(page.locator('[data-tab]')).to_have_count(1); button('b.pdf 닫기').click(); expect(page.locator('[data-tab]')).to_have_count(0)
+
+    # cropped: the frame drawn on one page goes for all, each as it's turned; applied in one step, and so in the file
+    picker.set_input_files([file('자르기.pdf', make_pdf(4))]); page.wait_for_timeout(900)
+    page.keyboard.press('c'); bar = page.locator('[data-crop-bar]'); expect(bar).to_be_visible(); page.wait_for_timeout(500); f = page.locator('[data-frame]').first.bounding_box()
+    page.mouse.move(f['x'] + f['width'] * 0.1, f['y'] + f['height'] * 0.1); page.mouse.down(); page.mouse.move(f['x'] + f['width'] * 0.9, f['y'] + f['height'] * 0.8, steps=6); page.mouse.up(); page.wait_for_timeout(100); shot(page, 'crop')
+    page.keyboard.press('Enter'); expect(bar).to_have_count(0); page.wait_for_timeout(600)
+    r = option(1).locator('[data-sheet]').bounding_box(); assert abs(r['width'] / r['height'] - 240 / 280) < 0.02, r
+    boxes = [[round(float(v)) for v in q.cropbox] for q in PdfReader(io.BytesIO(save()), strict=True).pages]
+    # (from the edges as they're seen: left and right 30, top 40 and bottom 80; the third is on its side)
+    assert all(abs(a - b) <= 3 for got, want in zip(boxes, [[30, 80, 270, 360]] * 2 + [[40, 30, 220, 370]] + [[30, 80, 270, 360]]) for a, b in zip(got, want)), boxes
+    only(1); page.keyboard.press('c'); button('페이지 전체').click(); page.keyboard.press('Enter'); page.wait_for_timeout(500); r = option(1).locator('[data-sheet]').bounding_box(); assert abs(r['width'] / r['height'] - 0.75) < 0.02, r
+    page.keyboard.press('c'); page.keyboard.press('Escape'); expect(bar).to_have_count(0); assert chosen_numbers() == [1]
+    page.keyboard.press('Control+z'); page.keyboard.press('Control+z'); page.wait_for_timeout(400); assert button('실행 취소').is_enabled()  # (there's a document closed before)
+
+    # another language, at once; kept
+    button('언어').click(); page.get_by_role('menuitemradio', name='English').click(); expect(button('Save')).to_be_visible(); page.wait_for_timeout(300); page.reload(); expect(button('Save')).to_be_visible()
+    button('Language').click(); page.get_by_role('menuitemradio', name='한국어').click(); expect(button('저장')).to_be_visible(); page.wait_for_timeout(300); button('자르기.pdf 닫기').click(); button('저장 안 함').click(); expect(page.locator('[data-tab]')).to_have_count(0)
 
     # a document's name stays at the top; the next one's pushes it out
     picker.set_input_files([file('x.pdf', make_pdf(12)), file('y.pdf', make_pdf(26))]); page.wait_for_timeout(800)
@@ -589,7 +611,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     expect(page.locator('main footer')).to_contain_text('600페이지'); page.wait_for_timeout(1500)
     n = page.locator('[data-page]').count(); assert 10 < n < 80, n
     page.keyboard.press('End'); last = page.locator('[data-page][aria-posinset="600"]'); expect(last.locator('canvas')).to_have_count(1); expect(last).to_be_focused(); expect(last).to_be_in_viewport()
-    page.keyboard.press('Control+a'); expect(page.get_by_text('600개 선택됨')).to_be_visible()
+    page.keyboard.press('Control+a'); expect(page.get_by_text('600개 선택됨', exact=True)).to_be_visible()
 
     # images: in order, on pages their own size or on A4; saved as they're opened, one with its camera's note of which way up
     def png(w, h, rgb): raw = b''.join(b'\0' + bytes(rgb) * w for _ in range(h)); c = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d)); return b'\x89PNG\r\n\x1a\n' + c(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + c(b'IDAT', zlib.compress(raw)) + c(b'IEND', b'')
@@ -616,23 +638,28 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     with page.expect_download() as d: dialog.get_by_role('button', name='내보내기').click()
     assert d.value.suggested_filename == '파랑 외 2개-2.jpg' and pathlib.Path(d.value.path()).read_bytes()[:2] == b'\xff\xd8'
 
-    # text in the preview: dragged over it's selected, and copied; dragged from beside it the pages move
+    # text in the preview: dragged over it's selected, and copied; dragged from beside it nothing is, and the pages stay
     picker.set_input_files([file('글.pdf', make_pdf(4))]); page.wait_for_timeout(900)
     words = page.locator('[data-text] span', has_text='Page-B').first; b = words.bounding_box(); glyphs = page.locator('[data-preview]').nth(1).locator('[data-sheet]').bounding_box(); assert b['x'] > glyphs['x'] and b['x'] + b['width'] < glyphs['x'] + glyphs['width'], (b, glyphs)
     page.mouse.move(b['x'] + 1, b['y'] + b['height'] / 2); page.mouse.down(); page.mouse.move(b['x'] + b['width'] + 60, b['y'] + b['height'] / 2 + 20, steps=6); page.wait_for_timeout(50); page.mouse.up()
     assert page.evaluate('getSelection().toString()') == 'Page-B' and inside.evaluate('e => e.scrollTop') == 0; shot(page, 'text')
     page.keyboard.press('Control+c'); page.wait_for_timeout(200); assert page.evaluate('navigator.clipboard.readText()') == 'Page-B'
     page.mouse.move(glyphs['x'] + 10, 745); page.mouse.down(); page.mouse.move(glyphs['x'] + 10, 600, steps=6); page.mouse.up()
-    assert inside.evaluate('e => e.scrollTop') > 80 and page.evaluate('getSelection().toString()') == ''
+    assert inside.evaluate('e => e.scrollTop') == 0 and page.evaluate('getSelection().toString()') == ''
 
-    # links: to a place in the document the preview slides; to another site it asks first
+    # links: to a place in the document, that's shown by it; clicked, with a way to go there, and the preview slides. To another site it asks first.
+    peek, place = page.locator('[data-peek]'), page.locator('[data-place]')
+    def follow(): links.first.click(); expect(place.locator('canvas').first).to_be_attached(); page.wait_for_timeout(300); place.get_by_role('button', name='이동').click()
     esc(); inside.evaluate('e => e.scrollTo(0, 0)'); page.wait_for_timeout(400); links = page.locator('[data-preview] [data-link]'); fourth = page.locator('[data-page][aria-posinset="4"]').get_attribute('data-page')
-    links.first.click(); tops = []
+    links.first.hover(); expect(peek.locator('canvas').first).to_be_attached(); expect(peek.get_by_role('button')).to_have_count(0); page.mouse.move(5, 5); expect(peek).to_have_count(0)
+    links.first.click(); shot(page, 'place'); place.get_by_role('button', name='닫기').click(); expect(place).to_have_count(0); assert inside.evaluate('e => e.scrollTop') == 0
+    follow(); tops = []
     for _ in range(10): tops.append(inside.evaluate('e => e.scrollTop')); page.wait_for_timeout(50)
     page.wait_for_timeout(700); gap = page.locator(f'[data-preview="{fourth}"]').bounding_box()['y'] - inside.bounding_box()['y']; assert len(set(tops)) > 3 and 0 <= gap < inside.bounding_box()['height'], (tops, gap)
-    option(1).click(); page.wait_for_timeout(400); links.first.click(); page.wait_for_timeout(700); assert chosen_numbers() == [1, 4], chosen_numbers()  # (not in the preview, as it's not selected: then it is)
-    esc(); only(4); page.keyboard.press('Delete'); page.wait_for_timeout(400); inside.evaluate('e => e.scrollTo(0, 0)'); page.wait_for_timeout(500); links.first.click(); expect(page.get_by_text('문서에 더 이상 없습니다')).to_be_visible(); page.keyboard.press('Control+z'); page.wait_for_timeout(400)
+    option(1).click(); page.wait_for_timeout(400); follow(); page.wait_for_timeout(700); assert chosen_numbers() == [1, 4], chosen_numbers()  # (not in the preview, as it's not selected: then it is)
+    esc(); only(4); page.keyboard.press('Delete'); page.wait_for_timeout(400); inside.evaluate('e => e.scrollTo(0, 0)'); page.wait_for_timeout(500); follow(); expect(page.get_by_text('문서에 더 이상 없습니다')).to_be_visible(); page.keyboard.press('Control+z'); page.wait_for_timeout(400)
     page.locator('[data-preview]').nth(1).locator('[data-link]').click(); expect(dialog).to_contain_text('https://example.com/a?b=c'); shot(page, 'link')
+    dialog.get_by_role('button', name='링크 주소 복사').click(); expect(dialog.get_by_role('button', name='복사했습니다.')).to_be_visible(); assert page.evaluate('navigator.clipboard.readText()') == 'https://example.com/a?b=c'
     page.evaluate('() => { window.open = (...a) => { window.opened = a; window.openWhen = document.querySelectorAll("[role=dialog]").length } }'); dialog.get_by_role('button', name='열기').click(); assert page.evaluate('[opened[0], openWhen]') == ['https://example.com/a?b=c', 0]
 
     # printed: the PDF, not the page; several as one
@@ -691,11 +718,21 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     cells = "[...document.querySelectorAll('[data-page] > div:first-child')].map(e => getComputedStyle(e).backgroundColor).join()"; seen = drags(option(1), [(40 * k, 25 * k) for k in range(1, 9)], cells); assert len(seen) == 1, seen
     lines_ = "[...document.querySelectorAll('[data-row]')].map(e => getComputedStyle(e).backgroundColor).join()"; seen = drags(tab('y.pdf'), [(0, 14 * k) for k in range(1, 12)], lines_); assert len(seen) == 1, seen
 
-    # turned from the menu, a page can be turned on without it, till the pointer is on another
-    again = page.locator('[data-turn-again]'); option(2).click(button='right'); menu.get_by_role('menuitem', name='오른쪽으로 회전').click(); expect(again).to_be_visible(); page.wait_for_timeout(500); shot(page, 'turn-again'); pill = again.bounding_box(); on = [e.bounding_box() for e in page.locator('[data-page] [data-sheet]').all()]; assert not any(q['x'] < pill['x'] + pill['width'] - 1 and pill['x'] + 1 < q['x'] + q['width'] and q['y'] < pill['y'] + pill['height'] and pill['y'] < q['y'] + q['height'] for q in on), (pill, on); option(2).hover(); page.wait_for_timeout(200); assert floating.count() == 0  # (beside the pages, on none; and the page isn't shown bigger meanwhile)
+    # turned from the menu, a page can be turned on without it: the button for the same way is right under the pointer, wherever that is
+    again = page.locator('[data-turn-again]'); option(2).click(button='right'); item = menu.get_by_role('menuitem', name='오른쪽으로 회전'); page.wait_for_timeout(300); b = item.bounding_box(); at = (b['x'] + 60, b['y'] + b['height'] / 2); page.mouse.move(*at); page.mouse.down(); page.mouse.up()
+    expect(again).to_be_visible(); page.wait_for_timeout(500); shot(page, 'turn-again'); q = again.get_by_role('button', name='오른쪽으로 회전').bounding_box(); assert abs(q['x'] + q['width'] / 2 - at[0]) < 1.5 and abs(q['y'] + q['height'] / 2 - at[1]) < 1.5, (q, at)
     def turns(): page.wait_for_timeout(500); m = option(2).locator('[data-sheet]').evaluate("e => { const m = new DOMMatrix(getComputedStyle(e).transform); return Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI) }"); return m % 360
-    assert turns() == 90; again.get_by_role('button', name='오른쪽으로 회전').click(); assert turns() == 180; again.get_by_role('button', name='왼쪽으로 회전').click(); assert turns() == 90 and chosen.count() == 0
-    option(1).hover(); expect(again).to_have_count(0)
+    assert turns() == 90; page.mouse.down(); page.mouse.up(); assert turns() == 180; assert floating.count() == 0; again.get_by_role('button', name='왼쪽으로 회전').click(); assert turns() == 90 and chosen.count() == 0
+    page.mouse.move(at[0] + 260, at[1] + 120, steps=4); expect(again).to_have_count(0)
+
+    # dragged to where they are already: no line, no count, and nothing to undo
+    b = option(2).bounding_box(); badge = page.get_by_text(re.compile(r'^(\+ )?1페이지$')).locator('visible=true').and_(page.locator('.fixed')); page.mouse.move(b['x'] + b['width'] / 2, b['y'] + 90); page.mouse.down(); page.mouse.move(b['x'] + b['width'] / 2 + 20, b['y'] + 95, steps=4); page.wait_for_timeout(100); assert page.locator('[data-drop-line]:visible').count() == 0 and badge.count() == 0
+    q = option(1).bounding_box(); page.mouse.move(q['x'] + 10, q['y'] + 95, steps=4); expect(page.locator('[data-drop-line]')).to_be_visible(); assert badge.count() == 1; page.keyboard.press('Escape'); page.mouse.up()
+
+    # with the focus on them, neither the pages nor the page view have a frame
+    page.keyboard.press('Tab'); page.keyboard.press('Shift+Tab')
+    for where in ('main [data-page][tabindex="0"]', 'aside[aria-label="페이지 보기"] [data-scroller]'):
+        e = page.locator(where).first; e.focus(); page.wait_for_timeout(250); assert not e.evaluate("e => [e, e.firstElementChild].some(x => { const c = getComputedStyle(x); return c.outlineStyle !== 'none' || / [1-9]\\d*px(,|$)/.test(c.boxShadow.replace(/rgba?\\([^)]*\\)|oklab\\([^)]*\\)|oklch\\([^)]*\\)/g, '')) })"), where
 
     # the preview with pages of different sizes, fitted to the height: all in its middle, and so when one is turned
     fits.get_by_role('radio', name='세로 맞춤').click(); page.wait_for_timeout(600)

@@ -111,7 +111,7 @@ export function Minimap({ area, items, width, height, viewHeight }: Props) {
           )
         })}
         {rows.map((row, i) => <div key={i} data-selected-row className="bg-primary/30 animate-in fade-in absolute inset-x-0 duration-200" style={{ top: row.top * scale, height: Math.max(2, row.height * scale) }} />)}
-        <div ref={marker} data-marker className="border-primary bg-primary/8 hover:bg-primary/14 absolute inset-x-0 top-0 border-y-2 transition-colors duration-200" />
+        <div ref={marker} data-marker className="border-primary bg-primary/8 hover:bg-primary/14 absolute inset-x-0 top-0 border-y transition-colors duration-200" />
       </div>
     </div>
   )

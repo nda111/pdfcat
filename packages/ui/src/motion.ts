@@ -21,6 +21,13 @@ export const fade: Variants = {
   gone: { opacity: 0, transition: transitions.fast },
 }
 
+/** Moves in from the side something is at (`custom`: 1 from below, -1 from above), what it takes the place of moving out at the other */
+export const slide: Variants = {
+  hidden: (way: number) => ({ y: 72 * way }),
+  shown: { y: 0, transition: { duration: 0.42, ease: easeOutSoft } },
+  gone: (way: number) => ({ y: -48 * way, transition: { duration: 0.2, ease: 'easeIn' } }),
+}
+
 /** An item of a list (a page, a tab): grows in, shrinks away */
 export const pop: Variants = {
   hidden: { opacity: 0, scale: 0.9 },

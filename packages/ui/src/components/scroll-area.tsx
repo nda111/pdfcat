@@ -78,7 +78,7 @@ export function ScrollArea({ ref, className, label, sideways, settle, bar = true
       <motion.div
         ref={element} layoutScroll data-scroller
         {...(keys ? { role: 'region', 'aria-label': label, tabIndex: 0 } : { tabIndex: -1 })}
-        className={cn('focus-visible:inset-ring-ring/60 min-h-0 w-full flex-auto overflow-y-auto overscroll-contain outline-none [scrollbar-width:none] focus-visible:inset-ring-2', sideways ? 'overflow-x-auto' : 'overflow-x-hidden')}
+        className={cn('min-h-0 w-full flex-auto overflow-y-auto overscroll-contain outline-none [scrollbar-width:none]', sideways ? 'overflow-x-auto' : 'overflow-x-hidden')}
       >
         {/* (one box, whose size tells the scrollbar when the content changes) */}
         <div className="relative flex min-h-full flex-col" data-scroll-content>
