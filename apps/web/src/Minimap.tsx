@@ -1,5 +1,6 @@
 import type { ScrollAreaHandle } from '@pdfcat/ui/components/scroll-area'
 import { press } from '@pdfcat/ui/lib/press'
+import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { FittedPage, scaled, type Fitted } from './PageView'
 import { getSource } from './pdf/source'
@@ -11,13 +12,13 @@ const SIDE = 8
 const STEP = 100
 
 type Item = { key: string; page?: Page; counted?: Counted; fitted?: Fitted; x: number; y: number; width: number; height: number }
-type Props = { area: RefObject<ScrollAreaHandle | null>; items: Item[]; /** of what's scrolled */ width: number; height: number; viewHeight: number }
+type Props = { /** what's found, how far down all of it */ found: { key: string; at: number }[]; area: RefObject<ScrollAreaHandle | null>; items: Item[]; /** of what's scrolled */ width: number; height: number; viewHeight: number }
 
 /**
  * The preview's scrollbar when there's room: the pages themselves, small, with lines where what's in sight starts and
  * ends. Text selected lights up the rows it's on. Clicked it goes there; held and dragged, it scrolls.
  */
-export function Minimap({ area, items, width, height, viewHeight }: Props) {
+export function Minimap({ area, found, items, width, height, viewHeight }: Props) {
   const inner = useRef<HTMLDivElement>(null)
   const marker = useRef<HTMLDivElement>(null)
   const endPress = useRef<() => void>(undefined)
@@ -112,6 +113,7 @@ export function Minimap({ area, items, width, height, viewHeight }: Props) {
           )
         })}
         {rows.map((row, i) => <div key={i} data-selected-row className="bg-primary/30 animate-in fade-in absolute inset-x-0 duration-200" style={{ top: row.top * scale, height: Math.max(2, row.height * scale) }} />)}
+        <AnimatePresence>{found.length > 0 && <motion.div key="found" exit={{ opacity: 0, transition: { duration: 0.28 } }}>{found.map((f) => <div key={f.key} data-found-at className="absolute inset-x-0 h-[3px] bg-[#ff9a3c]" style={{ top: f.at * scale - 1.5 }} />)}</motion.div>}</AnimatePresence>
         <div ref={marker} data-marker className="border-primary bg-primary/8 hover:bg-primary/14 absolute inset-x-0 top-0 border-y transition-colors duration-200" />
       </div>
     </div>

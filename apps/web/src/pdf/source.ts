@@ -2,6 +2,9 @@
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import rendererUrl from 'pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import { unseenToo } from './frames'
+import type { LockInfo } from './protect'
+import type { Signature } from './signs'
 import type { TextPage } from './unseen-text'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
@@ -17,9 +20,16 @@ export type Source = {
   blob: Blob
   /** each page's size in points, as it's shown (its own rotation applied) */
   sizes: { width: number; height: number }[]
+  /** what its lock was, before it was taken off to be opened */
+  lock?: LockInfo
+  /** the signatures it had as it was opened */
+  signatures?: Signature[]
 }
 
-export class LockedError extends Error {}
+/** It's encrypted. `needs` its password, or (it opens without) leave to change it, which it doesn't give. */
+export class LockedError extends Error {
+  constructor(readonly needs: 'password' | 'leave') { super('locked') }
+}
 
 const sources = new Map<string, Source>()
 export const getSource = (id: string) => sources.get(id)
@@ -55,7 +65,7 @@ export async function openSource(file: Blob, handle?: FileHandle, progress: (don
     progress(0.2)
     let measured = 0
     const { info } = await pdf.getMetadata()
-    if ((info as { EncryptFilterName?: string | null }).EncryptFilterName) throw new LockedError()
+    if ((info as { EncryptFilterName?: string | null }).EncryptFilterName) throw new LockedError('leave')
     const sizes = await Promise.all(
       Array.from({ length: pdf.numPages }, async (_, i) => {
         const { width, height } = (await pdf.getPage(i + 1)).getViewport({ scale: 1 })
@@ -70,7 +80,7 @@ export async function openSource(file: Blob, handle?: FileHandle, progress: (don
     return source
   } catch (e) {
     void task.destroy()
-    throw e instanceof Error && e.name === 'PasswordException' ? new LockedError() : e
+    throw e instanceof Error && e.name === 'PasswordException' ? new LockedError('password') : e
   }
 }
 
@@ -84,40 +94,50 @@ export function closeSource(id: string) {
   sources.delete(id)
 }
 
-// Drawing: two pages at a time, the rest waiting their turn (those scrolled away meanwhile are skipped)
-let running = 0
-const waiting: (() => void)[] = []
+// Drawing: two pages at a time, the rest waiting their turn (those scrolled away meanwhile are skipped). Small ones beside what's read come after it.
+let running = 0, big = 0
+const waiting: (() => void)[] = [], small: (() => void)[] = [], quiet: (() => void)[] = []
 
-async function turn() {
-  if (running >= 2) await new Promise<void>((go) => waiting.push(go))
+async function turn(later: boolean) {
+  if (!later) big++
+  if (running >= 2) await new Promise<void>((go) => (later ? small : waiting).push(go))
   else running++
 }
-function next() {
-  const go = waiting.shift()
+function next(later: boolean) {
+  if (!later && !--big) quiet.splice(0).forEach((l) => l())
+  const go = waiting.shift() ?? small.shift()
   if (go) go()
   else running--
+}
+/** Once the pages that are read are drawn: for what reads much of a file, which would hold that up (both are done by the same worker) */
+export async function drawnFirst() {
+  await new Promise((go) => setTimeout(go, 50)) // (those just opened ask for it a moment later)
+  if (big) await new Promise<void>((go) => quiet.push(go))
 }
 
 const { OPS } = pdfjs
 const SHOWS_TEXT = new Set<number>([OPS.showText, OPS.showSpacedText, OPS.nextLineShowText, OPS.nextLineSetSpacingShowText])
 
-/** Draws a page `width` device pixels wide before it's turned (by `rotation`, if it's to be); null if it was called off. `without`: its text, and the steps given of those it's drawn in. */
-export async function drawPage(source: Source, index: number, width: number, signal: AbortSignal, rotation = 0, without?: 'text' | ReadonlySet<number>) {
-  await turn()
+/** Draws a page `width` device pixels wide before it's turned (by `rotation`, if it's to be); null if it was called off. `without`: its text, and the steps given of those it's drawn in. `hidden`: annotations left out. `later`: others go first. */
+export async function drawPage(source: Source, index: number, width: number, signal: AbortSignal, rotation = 0, without?: 'text' | ReadonlySet<number>, hidden: readonly string[] = [], later = false) {
+  await turn(later)
   drawing.set(source.id, (drawing.get(source.id) ?? 0) + 1)
   try {
     if (signal.aborted || !sources.has(source.id)) return null // (closed: its pages are fading out)
-    const page = await (await pdfOf(source)).getPage(index + 1)
+    const pdf = await pdfOf(source), page = await pdf.getPage(index + 1)
     if (signal.aborted) return null
     const viewport = page.getViewport({ scale: width / source.sizes[index]!.width, rotation: page.rotate + rotation })
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(viewport.width))
     canvas.height = Math.max(1, Math.round(viewport.height))
-    const task = page.render({ canvas, viewport, ...(without ? { operationsFilter: (i: number, list: { fnArray: number[] }) => !SHOWS_TEXT.has(list.fnArray[i]!) && (without === 'text' || !without.has(i)) } : {}) } as Parameters<typeof page.render>[0])
-    const stop = () => task.cancel()
+    // (told by what's noted for the whole file, read as the drawing starts)
+    for (const id of hidden) pdf.annotationStorage.setValue(id, { noView: true } as never)
+    const task = page.render({ canvas, viewport, ...(hidden.length ? { annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE } : {}), ...(without ? { operationsFilter: (i: number, list: { fnArray: number[] }) => !SHOWS_TEXT.has(list.fnArray[i]!) && (without === 'text' || !without.has(i)) } : {}) } as Parameters<typeof page.render>[0])
+    for (const id of hidden) pdf.annotationStorage.remove(id)
+    const rendered = unseenToo(() => task.promise), stop = () => task.cancel()
     signal.addEventListener('abort', stop)
     try {
-      await task.promise
+      await rendered
     } finally {
       signal.removeEventListener('abort', stop)
     }
@@ -127,10 +147,12 @@ export async function drawPage(source: Source, index: number, width: number, sig
     throw e
   } finally {
     drawing.set(source.id, drawing.get(source.id)! - 1)
-    next()
+    next(later)
   }
 }
 
+export const getMetadata = async (source: Source) => (await pdfOf(source)).getMetadata()
+export const getOutline = async (source: Source) => (await pdfOf(source)).getOutline()
 export const getPage = async (source: Source, index: number) => (await pdfOf(source)).getPage(index + 1)
 
 /** Lays a page's text over its sheet, unseen, to be selected; it follows `--total-scale-factor` (px to a point) */
@@ -199,20 +221,23 @@ export async function pagePlace(source: Source, index: number, rotation = 0): Pr
 /** A piece of text on a page as it's shown: where its baseline starts and how big it is (pt, from the top left) */
 export type TextPiece = { text: string; x: number; y: number; width: number; size: number; /** clockwise, in degrees */ angle: number; font: string; bold: boolean; italic: boolean; endsLine: boolean }
 
+// Fonts of signs, whose letters stand for them
+const SIGNS: [RegExp, Record<string, string>][] = [[/bbding/i, { '!': '✓', '"': '✔', '#': '✕', '$': '✖', '%': '✗', '&': '✘' }], [/marvosym/i, { B: '✉' }], [/dingbats|pzdr/i, { '3': '✓', '4': '✔', '5': '✕', '6': '✖', '7': '✗', '8': '✘' }]]
+
 /** (`rotation`: as it's turned besides) */
-export async function pageText(source: Source, index: number, rotation = 0): Promise<TextPiece[]> {
+export async function pageText(source: Source, index: number, rotation = 0, withFonts = true): Promise<TextPiece[]> {
   const page = await (await pdfOf(source)).getPage(index + 1)
   const viewport = page.getViewport({ scale: 1, rotation: page.rotate + rotation }), content = await page.getTextContent()
-  await page.getOperatorList() // (what the fonts are called comes with this)
+  if (withFonts) await page.getOperatorList() // (what the fonts are called comes with this)
   const fonts = new Map<string, string>()
   return content.items.flatMap((item) => {
     if (!('str' in item) || (!item.str && !item.hasEOL)) return []
     const [a, b, , , e, f] = pdfjs.Util.transform(viewport.transform, item.transform) as number[]
     if (item.str && (e! < -item.width - 1 || e! > viewport.width + 1 || f! < -1 || f! > viewport.height + Math.abs(item.height) + 1)) return [] // (outside of what's shown of the page)
     if (!fonts.has(item.fontName)) fonts.set(item.fontName, page.commonObjs.has(item.fontName) ? ((page.commonObjs.get(item.fontName) as { name?: string }).name ?? '') : '')
-    const font = fonts.get(item.fontName)!
+    const font = fonts.get(item.fontName)!, signs = SIGNS.find(([name]) => name.test(font))?.[1]
     return [{
-      text: item.str, x: e!, y: f!, width: item.width, size: item.height || Math.hypot(a!, b!), angle: (Math.atan2(b!, a!) * 180) / Math.PI,
+      text: signs ? [...item.str].map((c) => signs[c] ?? c).join('') : item.str, x: e!, y: f!, width: item.width, size: item.height || Math.hypot(a!, b!), angle: (Math.atan2(b!, a!) * 180) / Math.PI,
       font, bold: /bold|black|heavy|-bd|medi(?!um)|cmbx|cmssbx/i.test(font), italic: /ital|oblique|-it\b|cmti|cmmi|cmsl/i.test(font), endsLine: item.hasEOL,
     }]
   })

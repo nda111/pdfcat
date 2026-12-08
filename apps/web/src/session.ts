@@ -1,7 +1,9 @@
 // What's open, kept in this browser (IndexedDB) and there again on the next visit: the documents with their history, and
 // a copy of each file. (A copy, not the file's place on disk: the browser would ask leave to read each one again.)
+import { asNow } from './earlier'
 import { allDocs, initialState, usedSources, type State } from './documents'
 import { addSource, type Source } from './pdf/source'
+import { SPACE } from './windows'
 
 let db: IDBDatabase | null = null
 
@@ -25,7 +27,7 @@ export type Loaded = { kept: boolean; state: State | null; clock: number }
 /** Opens it, and (`take`) takes up what's there; not when another tab has told what's open */
 export async function loadSession(take: boolean): Promise<Loaded> {
   try {
-    const request = indexedDB.open('pdfcat', 1)
+    const request = indexedDB.open(SPACE, 1)
     request.onupgradeneeded = () => {
       request.result.createObjectStore('sources', { keyPath: 'id' })
       request.result.createObjectStore('session')
@@ -33,7 +35,7 @@ export async function loadSession(take: boolean): Promise<Loaded> {
     db = await done(request)
     const found = take ? await read<State>('session', 'state') : undefined
     if (!take) return { kept: true, state: null, clock: 0 }
-    const state = found && { ...initialState, ...found, closed: [], reopened: [] } // (closing can be undone on the same visit only: the files go then)
+    const state = found && { ...initialState, ...asNow(found), closed: [], reopened: [] } // (closing can be undone on the same visit only: the files go then)
     const used = state ? usedSources(allDocs(state)) : new Set<string>()
     const there = new Set<string>()
     for (const id of (await done(db.transaction('sources').objectStore('sources').getAllKeys())) as string[]) {

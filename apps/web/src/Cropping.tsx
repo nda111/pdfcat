@@ -2,7 +2,6 @@ import { Button } from '@pdfcat/ui/components/button'
 import { Segmented } from '@pdfcat/ui/components/segmented'
 import { SelectionFrame } from '@pdfcat/ui/components/selection-frame'
 import { isTyping } from '@pdfcat/ui/lib/keys'
-import { transitions } from '@pdfcat/ui/motion'
 import { Files, Frame, Maximize, Proportions, Ruler, Shrink, StickyNote } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
@@ -12,6 +11,7 @@ import type { Crop, Page } from './documents'
 import { t } from './i18n'
 import { isAbort } from './jobs'
 import { Loupe, type Looked } from './Loupe'
+import { useToolSteps, useUndoKeys } from './tool-steps'
 import { getSource } from './pdf/source'
 
 type Props = {
@@ -50,6 +50,16 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
     setLast(null)
   }
   useEffect(() => { if (!on) looking?.abort() }, [on, looking])
+
+  const steps = useToolSteps(on, { draft, scope, basis, skipped, last }, (to) => {
+    setGliding((n) => n + 1)
+    setDraft(to.draft)
+    setScope(to.scope)
+    setBasis(to.basis)
+    setSkipped(to.skipped)
+    setLast(to.last)
+  })
+  useUndoKeys(on, (which) => (steps[which](), true))
 
   const sized = pages.flatMap((page) => {
     const source = getSource(page.sourceId)
@@ -95,6 +105,7 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
         if (frame) found.push({ page, size, frame })
       }
       if (!found.length) return
+      steps.note('')
       setGliding((n) => n + 1)
       if (scope === 'all') {
         const { size } = found[0]!, frame = together(found, size)
@@ -140,25 +151,38 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
     return () => window.removeEventListener('keydown', listen, { capture: true })
   }, [on])
 
+  // (as it was while the frame is dragged: a line that comes or goes would move the page under the pointer)
+  const before = useRef(0), told = looked ? before.current : skipped
+  useEffect(() => { if (!looked) before.current = skipped }, [looked, skipped])
+
   return {
+    /** gone to another tool: what's been changed is done, if anything was */
+    leave: () => {
+      if (!on || !changed.size) return false
+      onApply(changed)
+      return true
+    },
     /** over a page, in a box as big as it's shown */
     frame: (page: Page) => {
       const source = getSource(page.sourceId)
       if (!on || !source) return null
-      const size = shownSize(page, source), frame = frameOf(page), mm = (pt: number) => String(Math.round((pt / 72) * 25.4))
+      // (the page itself: it's shown whole here, whatever is cropped off it)
+      const own = pages.find((p) => p.id === page.id) ?? page, size = shownSize(page, source), frame = frameOf(own), mm = (pt: number) => String(Math.round((pt / 72) * 25.4))
       const note = t('mm', { w: mm(frame.width * size.width), h: mm(frame.height * size.height) })
-      return <SelectionFrame value={frame} min={leastOf(size)} label={t('cropFrame', { size: note })} note={note} glides={gliding > 0} onDrag={(spot) => setLooked(spot && { ...spot, page })} onChange={(to) => change(page, to)} />
+      // (slower than other things come in: it's thin lines, over a page that's drawn anew just then)
+      return <motion.div key="frame" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.5, delay: 0.1, ease: 'easeInOut' } }} exit={{ opacity: 0, transition: { duration: 0.22 } }} className="absolute inset-0"><SelectionFrame value={frame} min={leastOf(size)} label={t('cropFrame', { size: note })} note={note} glides={gliding > 0} onDrag={(spot) => setLooked(spot && { ...spot, page })} onChange={(to) => { steps.note(`frame ${own.id}`); change(own, to) }} /></motion.div>
     },
     loupe: <AnimatePresence>{on && looked && <Loupe key="loupe" {...looked} source={getSource(looked.page.sourceId)!} frame={frameOf(looked.page)} />}</AnimatePresence>,
     bar: on && (
-      <motion.div
-        key="crop" data-crop-bar role="group" aria-label={t('crop')} initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={transitions.base}
+      <div
+        key="crop" data-crop-bar role="group" aria-label={t('crop')}
         className="bg-card shrink-0 overflow-hidden border-y"
       >
         <div className="flex flex-wrap items-center gap-2 px-3 py-2">
           <Segmented
             label={t('cropTo')} value={scope} options={[{ value: 'all', label: t('cropTogether'), icon: Files }, { value: 'each', label: t('cropEach'), icon: StickyNote }]}
             onChange={(to) => {
+              steps.note('')
               setScope(to)
               again(to, basis)
             }}
@@ -167,6 +191,7 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
             <Segmented
               label={t('cropBasis')} value={basis} options={[{ value: 'edges', label: t('cropEdges'), icon: Frame }, { value: 'size', label: t('cropSize'), icon: Ruler }, { value: 'parts', label: t('cropParts'), icon: Proportions }]}
               onChange={(by) => {
+                steps.note('')
                 setBasis(by)
                 again(scope, by)
               }}
@@ -177,6 +202,7 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
             <Button
               variant="ghost" size="icon-sm" aria-label={t('cropWhole')} title={t('cropWhole')} disabled={pages.every((p) => isWhole(frameOf(p)))}
               onClick={() => {
+                steps.note('')
                 setGliding((n) => n + 1)
                 const page = pages.find((p) => p.id === last)
                 if (scope === 'each' && page) return change(page, WHOLE)
@@ -191,9 +217,9 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
             <Button variant="outline" size="sm" onClick={onEnd}>{t('cancel')}</Button>
             <Button size="sm" disabled={!changed.size || !!looking} onClick={apply}>{t('cropApply')}</Button>
           </div>
-          <p aria-live="polite" className="text-muted-foreground w-full text-xs break-keep">{skipped ? t('cropSkipped', { n: String(skipped) }) : t('cropText')}</p>
+          {told > 0 && <p aria-live="polite" className="text-muted-foreground w-full text-xs break-keep">{t('cropSkipped', { n: String(told) })}</p>}
         </div>
-      </motion.div>
+      </div>
     ),
   }
 }

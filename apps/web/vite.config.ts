@@ -1,4 +1,5 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
@@ -6,11 +7,12 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
-// The published page may connect nowhere but its own site: the files opened in it can't leave the browser.
+// The published page may connect nowhere but its own site, and to where references are looked up (see src/references/lookup.ts; only
+// when that's asked for): the files opened in it can't leave the browser.
 // (Only in the build: the dev server's live reload needs scripts and connections this forbids.)
 const CSP = [
   "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:", "font-src 'self' blob: data:", "connect-src 'self' blob:", "worker-src 'self' blob:",
+  "img-src 'self' blob: data:", "font-src 'self' blob: data:", "connect-src 'self' blob: https://api.crossref.org https://api.datacite.org https://api.semanticscholar.org", "worker-src 'self' blob:",
   "frame-src 'self' blob:", "object-src 'none'", "base-uri 'self'", "form-action 'none'",
 ].join('; ')
 
@@ -20,6 +22,16 @@ const csp: Plugin = {
   transformIndexHtml: () => [
     { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: CSP }, injectTo: 'head-prepend' },
   ],
+}
+
+// What has it work without a network (see src/offline.js): told all the scripts and styles there are, and called anew with each build
+const offline: Plugin = {
+  name: 'pdfcat-offline',
+  apply: 'build',
+  generateBundle(_, bundle) {
+    const core = ['./', 'privacy.html', 'app.webmanifest', 'logo.svg', ...Object.keys(bundle).filter((f) => /\.(m?js|css)$/.test(f))]
+    this.emitFile({ type: 'asset', fileName: 'offline.js', source: readFileSync(here('src/offline.js'), 'utf8').replace('__VERSION__', createHash('sha256').update(core.join()).update(String(Date.now())).digest('hex').slice(0, 12)).replace('__CORE__', JSON.stringify(core)) })
+  },
 }
 
 // What the page fetches as it needs it, copied from the packages into public/ (ignored by git)
@@ -41,7 +53,7 @@ const ocr: [string, string][] = [
 for (const [name, file] of ocr) cpSync(`${packageDir(name)}/${file}`, here(`public/ocr/${file.split('/').at(-1)}`))
 // The fonts for PDFs made of other files (see src/pdf/fonts.ts), packed, each with its licence
 mkdirSync(here('public/fonts'), { recursive: true })
-for (const name of ['carlito', 'caladea', 'arimo', 'tinos', 'cousine', 'noto-sans-kr', 'nanum-myeongjo', 'noto-sans-symbols-2']) {
+for (const name of ['carlito', 'caladea', 'arimo', 'tinos', 'cousine', 'noto-sans-kr', 'nanum-myeongjo', 'noto-sans-symbols-2', 'nanum-pen-script', 'nanum-brush-script', 'great-vibes', 'dancing-script']) {
   const dir = packageDir(`@expo-google-fonts/${name}`)
   for (const [face, as] of [['400Regular', 'Regular'], ['700Bold', 'Bold'], ['400Regular_Italic', 'Italic'], ['700Bold_Italic', 'BoldItalic']] as const) {
     const file = existsSync(`${dir}/${face}`) && readdirSync(`${dir}/${face}`).find((f) => f.endsWith('.ttf'))
@@ -52,11 +64,36 @@ for (const name of ['carlito', 'caladea', 'arimo', 'tinos', 'cousine', 'noto-san
   }
 }
 
+// What others wrote that's in the page: each package it's made of, with its licence (who wrote it has to be told, by most of them)
+type Package = { name: string; version: string; license?: string; dependencies?: Record<string, string> }
+const notices = new Map<string, string>()
+function note(dir: string, name: string) {
+  let at = dir
+  while (!existsSync(`${at}/node_modules/${name}/package.json`)) {
+    if (dirname(at) === at) return
+    at = dirname(at)
+  }
+  const there = realpathSync(`${at}/node_modules/${name}`), about = JSON.parse(readFileSync(`${there}/package.json`, 'utf8')) as Package, key = `${about.name} ${about.version}`
+  if (notices.has(key)) return
+  const texts = readdirSync(there, { withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name).filter((f) => /^(licen[cs]e|copying|notice)/i.test(f) && !/\.(js|ts|json)$/i.test(f)).map((f) => readFileSync(`${there}/${f}`, 'utf8').trim())
+  notices.set(key, name.startsWith('@pdfcat/') ? '' : `${key}${about.license ? ` (${about.license})` : ''}\n\n${texts.join('\n\n')}`)
+  for (const next of Object.keys(about.dependencies ?? {})) note(there, next)
+}
+for (const name of Object.keys((JSON.parse(readFileSync(here('package.json'), 'utf8')) as Package).dependencies ?? {})) note(here('.'), name)
+for (const dir of ['wasm', 'standard_fonts', 'iccs', 'cmaps']) for (const f of readdirSync(`${pdfjs}/${dir}`).filter((f) => /^LICENSE/.test(f))) notices.set(`pdfjs-dist ${dir}/${f}`, `pdfjs-dist: ${dir}/${f}\n\n${readFileSync(`${pdfjs}/${dir}/${f}`, 'utf8').trim()}`)
+notices.set('tessdata_best', 'Tesseract trained data: English, Korean, Korean (vertical) (Apache-2.0)\n\nhttps://github.com/tesseract-ocr/tessdata_best, by Google Inc. and the Tesseract developers.\nLicensed under the Apache License, version 2.0: https://www.apache.org/licenses/LICENSE-2.0')
+notices.set('simple-icons', 'Simple Icons: the marks of Word, PowerPoint, Excel, Markdown and HTML (CC0-1.0)\n\nhttps://github.com/simple-icons/simple-icons. The marks are their owners\' trademarks.')
+// (in the repository, where what's changed is seen; and beside the page, with which it has to come)
+const told = `THIRD-PARTY NOTICES\n\npdfcat is made with the software, fonts and data below, each under its own licence.\npdfcat's own licence is another: the GNU Affero General Public License, version 3 (the file LICENSE).\nThis file is written by the build (apps/web/vite.config.ts).\n\n${[...notices].sort(([a], [b]) => a.localeCompare(b)).flatMap(([, text]) => text || []).join(`\n\n${'-'.repeat(80)}\n\n`)}\n`
+for (const to of [here('../../THIRD_PARTY_NOTICES.txt'), here('public/licenses.txt')]) if (!existsSync(to) || readFileSync(to, 'utf8') !== told) writeFileSync(to, told)
+
 export default defineConfig({
-  define: { __VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')).version) },
+  define: { __VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')).version), __BUILT__: JSON.stringify(new Date().toISOString()) },
+  worker: { format: 'es' },
+  build: { rollupOptions: { input: [here('index.html'), here('privacy.html')] } },
   base: './', // works at a domain's root and under /pdfcat/ alike
-  plugins: [react(), tailwindcss(), csp],
+  plugins: [react(), tailwindcss(), csp, offline],
   // (found only once a file is saved, it would be prepared then, and the page loaded again: the changes lost)
-  optimizeDeps: { include: ['@cantoo/pdf-lib', 'tesseract.js', 'pptxgenjs', 'marked', 'docx-preview', '@aiden0z/pptx-renderer', 'echarts/core', 'echarts/renderers', 'jszip', 'numfmt'] },
+  optimizeDeps: { include: ['@cantoo/pdf-lib', 'tesseract.js', 'pptxgenjs', 'marked', 'docx-preview', '@aiden0z/pptx-renderer', 'echarts/core', 'echarts/renderers', 'jszip', 'numfmt', 'path-bool', 'node-forge', '@noble/post-quantum/ml-kem.js', '@noble/hashes/scrypt.js', '@noble/hashes/hkdf.js', '@noble/hashes/sha2.js'] },
   server: { port: 5173, strictPort: true }, // (the extension's development build opens this address)
 })

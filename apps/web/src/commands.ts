@@ -1,13 +1,13 @@
 // What can be done to pages and documents, once for all the places it's offered: the tools, the menu, the keyboard.
 import type { MenuItem } from '@pdfcat/ui/components/action-menu'
 import { isKey, type Key } from '@pdfcat/ui/lib/keys'
-import { CheckCheck, Combine, Crop, FileDown, FileOutput, FileUp, Hash, Image, Printer, RotateCcw, RotateCw, Scissors, Share, Stamp, Trash2 } from 'lucide-react'
+import { BookCheck, BookOpenText, CheckCheck, Combine, Crop, FileDown, FileOutput, FileUp, GitCompareArrows, Hash, Highlighter, Image, PencilRuler, Printer, RotateCcw, RotateCw, ScanEye, Scissors, Share, ShieldCheck, Signature, Stamp, Trash2 } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { t, type TextKey } from './i18n'
 import { OcrIcon } from './icons'
 
 type Icon = ComponentType<{ className?: string }>
-export type CommandId = 'rotateLeft' | 'rotateRight' | 'crop' | 'watermark' | 'numbering' | 'extract' | 'split' | 'merge' | 'makePdf' | 'exportAs' | 'ocr' | 'print' | 'copyImage' | 'saveAsFile' | 'selectAll' | 'remove'
+export type CommandId = 'toView' | 'toEdit' | 'rotateLeft' | 'rotateRight' | 'crop' | 'markup' | 'watermark' | 'numbering' | 'extract' | 'split' | 'merge' | 'makePdf' | 'exportAs' | 'ocr' | 'sign' | 'protect' | 'references' | 'hidden' | 'compare' | 'print' | 'copyImage' | 'saveAsFile' | 'selectAll' | 'remove'
 type Command = {
   label: TextKey
   icon: Icon
@@ -17,9 +17,12 @@ type Command = {
 }
 
 export const COMMANDS: Record<CommandId, Command> = {
+  toView: { label: 'toView', icon: BookOpenText },
+  toEdit: { label: 'toEdit', icon: PencilRuler },
   rotateLeft: { label: 'rotateLeft', icon: RotateCcw, shortcut: '[', key: { key: '[' } },
   rotateRight: { label: 'rotateRight', icon: RotateCw, shortcut: ']', key: { key: ']' } },
   crop: { label: 'crop', icon: Crop, shortcut: 'C', key: { key: 'c' } },
+  markup: { label: 'markup', icon: Highlighter, shortcut: 'H', key: { key: 'h' } },
   watermark: { label: 'watermark', icon: Stamp, shortcut: 'W', key: { key: 'w' } },
   numbering: { label: 'numbering', icon: Hash, shortcut: 'N', key: { key: 'n' } },
   extract: { label: 'extract', icon: FileOutput, shortcut: 'E', key: { key: 'e' } },
@@ -28,6 +31,11 @@ export const COMMANDS: Record<CommandId, Command> = {
   makePdf: { label: 'makePdf', icon: FileUp, shortcut: 'I', key: { key: 'i' } },
   exportAs: { label: 'exportAs', icon: Share, shortcut: 'P', key: { key: 'p' } },
   ocr: { label: 'ocrPages', icon: OcrIcon, shortcut: 'O', key: { key: 'o' } },
+  references: { label: 'references', icon: BookCheck, shortcut: 'R', key: { key: 'r' } },
+  hidden: { label: 'hidden', icon: ScanEye, shortcut: 'A', key: { key: 'a' } },
+  compare: { label: 'compare', icon: GitCompareArrows, shortcut: 'B', key: { key: 'b' } },
+  sign: { label: 'sign', icon: Signature, shortcut: 'G', key: { key: 'g' } },
+  protect: { label: 'protect', icon: ShieldCheck, shortcut: 'K', key: { key: 'k' } },
   print: { label: 'print', icon: Printer, shortcut: 'Ctrl+P', key: { key: 'p', ctrl: true } },
   copyImage: { label: 'copyImage', icon: Image, shortcut: 'Ctrl+C', key: { key: 'c', ctrl: true } },
   saveAsFile: { label: 'saveAsFile', icon: FileDown, shortcut: 'Ctrl+Shift+S', key: { key: 's', ctrl: true, shift: true } },
@@ -40,6 +48,8 @@ export type Actions = Partial<Record<CommandId, () => void>>
 
 export const commandFor = (e: KeyboardEvent) =>
   (Object.keys(COMMANDS) as CommandId[]).find((id) => COMMANDS[id].key && isKey(e, COMMANDS[id].key))
+/** What's offered to who reads a document */
+export const FOR_READING: ReadonlySet<CommandId> = new Set(['toEdit', 'markup', 'sign', 'ocr', 'references', 'hidden', 'compare', 'print', 'copyImage', 'saveAsFile'])
 
 /** Commands as items of a menu; those in `hide` aren't there at all when they can't be used */
 export const commandItems = (ids: CommandId[], actions: Actions, hide: CommandId[] = []): MenuItem[] => ids

@@ -1,0 +1,103 @@
+// The editor, and the viewer: the same app, told apart by the address for as long as the page is there. The editor has many documents, the same ones in
+// every tab of it. A viewer has one file, and a window of its own with all that belongs to it: what's kept for it is under its own name, so nothing that's
+// read is in the editor. From one to the other only a file goes, when that's asked for, as it is at that moment.
+import type { LockInfo } from './pdf/protect'
+import type { Signature } from './pdf/signs'
+import type { FileHandle } from './pdf/source'
+
+const [, which, given] = /^#(view|edit)(?:\/([\w-]+))?$/.exec(location.hash) ?? []
+/** This is a viewer (`?read`: how the installed app opens files) */
+export const VIEWING = which === 'view' || new URLSearchParams(location.search).has('read')
+const own = VIEWING ? (given ?? crypto.randomUUID()) : ''
+/** What's kept, and told to other tabs, is under this name */
+const VIEWERS = 'pdfcat-view-'
+export const SPACE = VIEWING ? VIEWERS + own : 'pdfcat'
+// (its name stays in the address: loaded again, or opened again once closed, it's the same)
+const empty = VIEWING && !given && !location.search
+if (VIEWING && (!given || location.search)) history.replaceState({ empty }, '', `${location.pathname}#view/${own}`)
+window.addEventListener('hashchange', () => { if (VIEWING ? location.hash !== `#view/${own}` : location.hash.startsWith('#view')) location.reload() })
+if (!VIEWING) window.name = 'pdfcat-editor' // (for a viewer opened from it to find it again)
+
+/** It's shown in place of the browser's own viewer, within the PDF's page (the extension does that): the browser lets such a one ask for no files and places */
+export const FRAMED = window.top !== window
+/** A file is on its way here: it was opened for one (with nothing in it, it's the user who opens one) */
+export const EXPECTING = VIEWING && (FRAMED || !(empty || (history.state as { empty?: boolean } | null)?.empty))
+
+// ---- a file handed to another window: that asks for it once it's there
+export type Handed = { blob: Blob; name: string; handle?: FileHandle; /** it's as it is on disk */ saved: boolean; lock?: LockInfo; signatures?: Signature[] }
+type Message = { type: 'want'; id: string } | { type: 'coming'; id: string } | { type: 'given'; id: string; file: Handed } | { type: 'failed'; id: string }
+const hands = new BroadcastChannel('pdfcat-hands'), held = new Map<string, Promise<Handed>>()
+// (one within another site's page is apart from the others, and only the window it opened can reach it: that asks it directly, too)
+const listenFor = (listen: (data: Message, say: (m: Message) => void) => void) => {
+  const channel = (e: MessageEvent<Message>) => listen(e.data, (m) => hands.postMessage(m)), direct = (e: MessageEvent<Message>) => { if (e.origin === location.origin && e.source && ['want', 'coming', 'given', 'failed'].includes(e.data?.type)) listen(e.data, (m) => (e.source as Window).postMessage(m, location.origin)) }
+  hands.addEventListener('message', channel)
+  window.addEventListener('message', direct)
+  return () => { hands.removeEventListener('message', channel); window.removeEventListener('message', direct) }
+}
+listenFor((data, say) => {
+  const file = data.type === 'want' && held.get(data.id)
+  if (!file) return
+  say({ type: 'coming', id: data.id })
+  file.then((file) => say({ type: 'given', id: data.id, file }), () => say({ type: 'failed', id: data.id }))
+  setTimeout(() => held.delete(data.id), 60_000)
+})
+/** Opens a window with a file in it (right after a click: the browser lets no others be opened). False: it didn't let it. */
+export function openWindow(mode: 'view' | 'edit', make: () => Promise<Handed>): boolean {
+  const id = crypto.randomUUID(), opened = window.open(`${location.pathname}#${mode}/${id}`, mode === 'edit' ? 'pdfcat-editor' : '_blank')
+  if (!opened) return false
+  const file = make()
+  file.catch(console.error)
+  held.set(id, file)
+  opened.focus()
+  return true
+}
+/** The file this window was opened with; null: there's none, or no more */
+function take(id: string): Promise<Handed | null> {
+  return new Promise((resolve) => {
+    let timer = 0
+    const done = (file: Handed | null) => { clearTimeout(timer); stop(); resolve(file) }
+    const stop = listenFor((data) => {
+      if (data.type === 'want' || data.id !== id) return
+      clearTimeout(timer)
+      if (data.type === 'given') done(data.file)
+      if (data.type === 'failed') done(null)
+    })
+    timer = window.setTimeout(() => done(null), 1500)
+    hands.postMessage({ type: 'want', id } satisfies Message)
+    ;(window.opener as Window | null)?.postMessage({ type: 'want', id } satisfies Message, location.origin)
+  })
+}
+/** Tells of each file handed to this window: the one it was opened with (`none`: there's none), and in the editor those that come later */
+export function onHanded(tell: (file: Handed) => void, none: () => void) {
+  const look = async () => {
+    const [, mode, id] = /^#(view|edit)\/([\w-]+)$/.exec(location.hash) ?? []
+    if (!id || (mode === 'view') !== VIEWING) return
+    if (!VIEWING) history.replaceState(null, '', `${location.pathname}#edit`)
+    const file = await take(id)
+    if (file) tell(file)
+    else none()
+  }
+  void look()
+  if (VIEWING) return () => {}
+  window.addEventListener('hashchange', look)
+  return () => window.removeEventListener('hashchange', look)
+}
+
+// ---- viewers that are gone: what was kept for them goes a day later (they may be opened again until then), with changes not saved a week
+const KEY = 'pdfcat:viewers', DAY = 86_400_000
+const all = (): Record<string, [number, 0 | 1]> => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') } catch { return {} } }
+export function noteViewer(unsaved: boolean) {
+  if (VIEWING) try { localStorage.setItem(KEY, JSON.stringify({ ...all(), [own]: [Date.now(), unsaved ? 1 : 0] })) } catch { /* not allowed */ }
+}
+export async function clearViewers() {
+  const open = new Set((await navigator.locks.query()).held?.map((l) => l.name)), kept = all()
+  for (const { name } of (await indexedDB.databases?.()) ?? []) {
+    if (!name?.startsWith(VIEWERS) || name === SPACE || open.has(`${name}-open`)) continue
+    const id = name.slice(VIEWERS.length), [time, unsaved] = kept[id] ?? [0, 0]
+    if (Date.now() - time < (unsaved ? 7 : 1) * DAY) continue
+    indexedDB.deleteDatabase(name)
+    delete kept[id]
+  }
+  const now = all()
+  try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(Object.entries(now).filter(([id]) => id in kept)))) } catch { /* not allowed */ }
+}

@@ -4,7 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="data:," />
+    <link rel="manifest" href="./app.webmanifest" />
+    <meta name="theme-color" content="#f4f2ef" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#18171a" media="(prefers-color-scheme: dark)" />
     <title>pdfcat</title>
+    <!-- (the paper's colour from the start, for what's on it to come in on) -->
+    <style>:root { color-scheme: light dark; background: light-dark(#f4f2ef, #18171a); }</style>
   </head>
   <body>
     <div id="root"></div>

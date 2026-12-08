@@ -45,6 +45,33 @@ function DialogOverlay({
   )
 }
 
+/** Another size, because of what's in it: it goes there, rather than being there at once */
+function useGlidingSize() {
+  return React.useCallback((element: HTMLDivElement | null) => {
+    if (!element) return
+    const sizeOf = () => ({ width: element.offsetWidth, height: element.offsetHeight })
+    let last = sizeOf(), going: Animation | undefined
+    const look = () => {
+      if (going) return
+      const now = sizeOf(), from = last
+      last = now
+      if (element.querySelector('[data-growing]')) return // (something in it is on its way already, and it with that)
+      if (Math.abs(now.width - from.width) < 2 && Math.abs(now.height - from.height) < 2) return
+      if (!from.height || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      const px = (s: typeof now) => ({ width: `${s.width}px`, height: `${s.height}px`, maxWidth: 'none', minWidth: '0', overflow: 'clip' })
+      going = element.animate([px(from), px(now)], { duration: 240, easing: 'cubic-bezier(.22, 1, .36, 1)' })
+      const end = () => {
+        going = undefined
+        look() // (changed again on the way)
+      }
+      going.finished.then(end, end)
+    }
+    const resized = new ResizeObserver(look)
+    resized.observe(element)
+    return () => resized.disconnect()
+  }, [])
+}
+
 function DialogContent({
   className,
   children,
@@ -53,13 +80,17 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  const size = useGlidingSize()
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
+        ref={size}
         data-slot="dialog-content"
+        // (a message over it isn't outside of it)
+        onInteractOutside={(e) => { if ((e.detail.originalEvent.target as Element | null)?.closest?.('[data-sonner-toaster]')) e.preventDefault() }}
         className={cn(
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
+          "fixed top-[50%] left-[50%] z-50 grid w-full grid-cols-[minmax(0,1fr)] content-start max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
           className
         )}
         {...props}

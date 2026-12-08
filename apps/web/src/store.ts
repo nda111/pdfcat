@@ -7,6 +7,7 @@
 import { allDocs, initialState, reduce, showSome, usedSources, type Action, type State } from './documents'
 import { addSource, getSource, type Source } from './pdf/source'
 import { keepState, loadSession, type Loaded } from './session'
+import { SPACE } from './windows'
 
 /** What each tab has for itself */
 type View = Pick<State, 'shown' | 'activeId' | 'anchor' | 'cursor'> & { selected: Map<string, ReadonlySet<string>> }
@@ -18,7 +19,7 @@ type Message =
 
 const OWN = new Set<Action['type']>(['show', 'select', 'selectThese', 'selectAll', 'restore'])
 const tab = crypto.randomUUID()
-const channel = new BroadcastChannel('pdfcat')
+const channel = new BroadcastChannel(SPACE)
 const send = (message: Message) => channel.postMessage(message)
 
 let state = initialState
@@ -112,7 +113,7 @@ function changed() {
 /** Another tab's state, if there's one to ask */
 async function askOthers() {
   const { held } = await navigator.locks.query()
-  if (!held?.some((l) => l.name === 'pdfcat-open')) return null
+  if (!held?.some((l) => l.name === `${SPACE}-open`)) return null
   return new Promise<Extract<Message, { type: 'state' }> | null>((resolve) => {
     const answer = ({ data }: MessageEvent<Message>) => { if (data.type === 'state' && data.to === tab) resolve(data) }
     channel.addEventListener('message', answer)
@@ -136,7 +137,7 @@ async function begin(onFailed: (e: unknown) => void): Promise<boolean> {
   ready = true
   const from = clock
   for (const message of early.splice(0)) if (message.change.clock > from) receive(message)
-  void navigator.locks.request('pdfcat-open', { mode: 'shared' }, () => new Promise(() => {})) // (held while this tab is open)
+  void navigator.locks.request(`${SPACE}-open`, { mode: 'shared' }, () => new Promise(() => {})) // (held while this tab is open)
   return loaded.kept
 }
 

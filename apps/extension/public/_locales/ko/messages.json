@@ -1,11 +1,53 @@
 {
   "extDescription": {
-    "message": "보고 있는 PDF를 pdfcat 편집기로 열어 정리하고 변환하세요. 파일은 내 컴퓨터를 벗어나지 않습니다."
+    "message": "PDF를 pdfcat으로 읽고, 표시하고, 정리하고, 변환하세요. 파일은 내 컴퓨터를 벗어나지 않습니다."
   },
-  "openPage": {
-    "message": "이 PDF를 pdfcat으로 열기"
+  "openView": {
+    "message": "이 PDF를 뷰어로 열기"
   },
-  "openLink": {
-    "message": "링크된 PDF를 pdfcat으로 열기"
+  "openEdit": {
+    "message": "이 PDF를 편집기로 열기"
+  },
+  "openLinkView": {
+    "message": "링크된 PDF를 뷰어로 열기"
+  },
+  "openLinkEdit": {
+    "message": "링크된 PDF를 편집기로 열기"
+  },
+  "always": {
+    "message": "PDF를 항상 pdfcat으로 열기"
+  },
+  "setupTitle": {
+    "message": "PDF를 pdfcat으로 열기"
+  },
+  "setupText": {
+    "message": "브라우저에서 여는 PDF가 pdfcat 뷰어로 열리게 합니다. 주소창에 넣은 링크와 파일 경로도 포함됩니다."
+  },
+  "setupSites": {
+    "message": "웹의 PDF"
+  },
+  "setupSitesText": {
+    "message": "PDF인지 알아보고 읽으려면 모든 사이트에 대한 권한이 필요합니다. PDF가 아닌 페이지는 읽지 않습니다."
+  },
+  "setupFiles": {
+    "message": "이 컴퓨터의 PDF"
+  },
+  "setupFilesText": {
+    "message": "열리는 화면에서 \"파일 URL에 대한 액세스 허용\"을 켜 주세요."
+  },
+  "setupAllow": {
+    "message": "허용"
+  },
+  "setupOpen": {
+    "message": "설정 열기"
+  },
+  "setupOn": {
+    "message": "켜짐"
+  },
+  "setupFoot": {
+    "message": "언제든 여기서 끌 수 있습니다. 파일은 내 컴퓨터를 벗어나지 않습니다."
+  },
+  "settings": {
+    "message": "pdfcat 설정"
   }
 }

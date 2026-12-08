@@ -1,6 +1,7 @@
 // Pages of writing (Word, PowerPoint, Excel, Markdown, HTML) as a PDF: laid out by the browser in a frame out of sight and divided
 // into sheets of paper. Their text is written into the PDF letter by letter, in fonts that can be put there (see dress.ts). The
 // rest is drawn finely, as a picture behind it; so is text no font of ours can write, with the same text over it, unseen.
+import { encode as fileOf } from './encode'
 import type { Sheet, SheetLink } from './images'
 import { dress, type Dressed } from './dress'
 import { typesetter, type Rect, type Run } from './letters'
@@ -59,7 +60,7 @@ export async function fileToPdf(file: File, progress: (done: number) => void, si
       leaves = [{ element: page.body, ...A4, margins: [EDGE, EDGE, EDGE, EDGE] }]
     }
     await page.fonts.ready
-    await Promise.all([...page.images].map((image) => image.decode().catch(() => {}))) // (one that's missing is left out)
+    await Promise.all([...page.images].map((image) => there(image).catch(() => {}))) // (one that's missing is left out)
     const sheets: Sheet[] = []
     for (const [i, leaf] of leaves.entries()) {
       signal.throwIfAborted()
@@ -196,7 +197,7 @@ function joined(runs: Run[], { by, x, y }: { by: number; x: number; y: number },
 
 /** PNG is best for letters, but too big for photographs */
 async function encode(canvas: HTMLCanvasElement): Promise<Blob> {
-  const as = (type: string, quality?: number) => new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('no image'))), type, quality))
+  const as = (type: string, quality?: number) => fileOf(canvas, type, quality)
   const png = await as('image/png')
   if (png.size < 1.2e6) return png
   const jpeg = await as('image/jpeg', 0.92)
@@ -312,9 +313,16 @@ async function pictureOf(page: Document, element: HTMLElement, width: number, he
   for (const url of new Set(text.match(/blob:[^"')\s&]+/g))) text = text.replaceAll(url, await dataUrl(url))
   const image = new Image()
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject x="0" y="0" width="${width}" height="${height}">${text}</foreignObject></svg>`)}`
-  await image.decode()
+  await there(image)
   return image
 }
+
+/** Once a picture can be drawn. (Not decode(): in a window that isn't seen, that takes its time.) */
+const there = (image: HTMLImageElement) => new Promise<void>((resolve, reject) => {
+  if (image.complete) return image.naturalWidth ? resolve() : reject(new Error('no picture'))
+  image.addEventListener('load', () => resolve())
+  image.addEventListener('error', () => reject(new Error('no picture')))
+})
 
 async function dataUrl(url: string): Promise<string> {
   const blob = await fetch(url).then((r) => r.blob()).catch(() => null)

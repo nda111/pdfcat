@@ -75,5 +75,15 @@ export function LanguageIcon({ className }: { className?: string }) {
   )
 }
 
+/** Pages one under another */
+export const PagesIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={className} aria-hidden><rect x="4.5" y="2" width="15" height="8.5" rx="1.5" /><rect x="4.5" y="13.5" width="15" height="8.5" rx="1.5" /></svg>
+)
+
 /** The logo, in the colour of the text around it */
 export const Logo = ({ className }: { className?: string }) => <span aria-hidden className={cn('inline-block bg-current', className)} style={{ mask: `url("${logo}") center / contain no-repeat` }} />
+
+/** Quantum-resistant: a Q in a circle */
+export const QIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden className={className}><circle cx="12" cy="12" r="10" /><circle cx="12" cy="11.6" r="4.4" /><path d="m13.4 13.6 3 3.2" /></svg>
+)

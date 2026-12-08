@@ -4,10 +4,11 @@ import { Toaster as Sonner } from 'sonner'
 export function Toaster() {
   return (
     <Sonner
-      position="bottom-center"
+      position="bottom-center" offset={{ bottom: 52 }} mobileOffset={{ bottom: 52 }} // (clear of the line at the bottom of the window)
       style={{
         '--normal-bg': 'var(--popover)', '--normal-text': 'var(--popover-foreground)',
         '--normal-border': 'var(--border)', '--border-radius': 'var(--radius)',
+        pointerEvents: 'auto', // (with a dialog open too, which takes the pointer from all else)
       } as React.CSSProperties}
     />
   )

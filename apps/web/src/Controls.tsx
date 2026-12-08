@@ -3,9 +3,11 @@ import { transitions } from '@pdfcat/ui/motion'
 import { Redo2, Save, Undo2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Dispatch, ReactNode } from 'react'
+import { COMMANDS } from './commands'
 import { redoStep, shownDocs, undoStep, type Action, type State } from './documents'
 import { t } from './i18n'
 import { RedoAll, UndoAll } from './icons'
+import { VIEWING } from './windows'
 
 const ICON = 36 // (a button, and the gap after it)
 
@@ -14,7 +16,7 @@ const ICON = 36 // (a button, and the gap after it)
  * buttons that go all the way; 3: without Redo; 4: without Undo; 5: without the names too
  */
 export type Level = 0 | 1 | 2 | 3 | 4 | 5
-const BUTTONS = [4, 4, 2, 1, 0, 0] as const
+const BUTTONS = [5, 5, 3, 2, 1, 1] as const // (the one for another window is always there)
 
 let pen: CanvasRenderingContext2D | undefined
 export function widthOf(text: string, font: string) {
@@ -31,12 +33,13 @@ export function levelFor(width: number, docs: number, name: number, count: numbe
   return 5
 }
 
-type Props = { state: State; level: Level; saving: boolean; dispatch: Dispatch<Action>; onSave: () => void }
+type Props = { state: State; level: Level; saving: boolean; dispatch: Dispatch<Action>; onSave: () => void; /** the viewer, for the document used last; or from there, the editor */ elsewhere?: () => void }
 
 /** Undo, Redo and Save, for the documents shown */
-export function Controls({ state, level, saving, dispatch, onSave }: Props) {
+export function Controls({ state, level, saving, dispatch, onSave, elsewhere }: Props) {
   const shown = shownDocs(state)
   if (!shown.length) return null
+  const { icon: Elsewhere, label: elseLabel } = COMMANDS[VIEWING ? 'toEdit' : 'toView']
   const button = (type: 'undo' | 'redo' | 'undoAll' | 'redoAll', icon: ReactNode, off: boolean, keys?: string) => (
     <motion.span
       key={type} initial={{ width: 0, opacity: 0 }} animate={{ width: ICON, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={transitions.base} className="overflow-hidden"
@@ -46,13 +49,14 @@ export function Controls({ state, level, saving, dispatch, onSave }: Props) {
   )
   return (
     <div className="flex shrink-0 items-center">
+      <span style={{ width: ICON }}><Button variant="ghost" size="icon-sm" aria-label={t(elseLabel)} title={t(elseLabel)} disabled={!elsewhere} onClick={elsewhere}><Elsewhere /></Button></span>
       <AnimatePresence initial={false}>
         {level < 2 && button('undoAll', <UndoAll />, undoStep(state, false) === null)}
         {level < 4 && button('undo', <Undo2 />, undoStep(state) === null, 'Ctrl+Z')}
         {level < 3 && button('redo', <Redo2 />, redoStep(state) === null, 'Ctrl+Shift+Z')}
         {level < 2 && button('redoAll', <RedoAll />, redoStep(state, false) === null)}
       </AnimatePresence>
-      <Button size="sm" className={level < 4 ? 'ml-2' : ''} title={`${shown.map((d) => d.name).join(', ')} (Ctrl+S)`} disabled={saving} onClick={onSave}>
+      <Button data-morphs size="sm" className="ml-2" title={`${shown.map((d) => d.name).join(', ')} (Ctrl+S)`} disabled={saving} onClick={onSave}>
         <Save /> {saveText(shown.length)}
       </Button>
     </div>

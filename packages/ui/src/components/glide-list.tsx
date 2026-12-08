@@ -1,4 +1,4 @@
-import { animate, AnimatePresence, motion, useMotionValue, type HTMLMotionProps } from 'motion/react'
+import { animate, AnimatePresence, motion, useMotionValue, type HTMLMotionProps, type Transition } from 'motion/react'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { transitions } from '../motion'
 import { useScroller } from './scroll-area'
@@ -21,6 +21,8 @@ type Props<T extends Placed> = {
   height: number
   /** when this changes, items are at once where they belong, and as big, instead of gliding there */
   jump?: string
+  /** how they glide this time, if what's in them changes along with that */
+  glide?: Transition
   /** one to have even out of sight (the keyboard is on it) */
   always?: string | null
   /** the list's own attributes, and each item's */
@@ -33,7 +35,7 @@ type Props<T extends Placed> = {
  * A list in a ScrollArea whose items are put at places worked out beforehand, gliding there when those change; one that's
  * new fades in, one taken out fades away. Only those in sight, or nearly, are in the page: thousands are as quick as ten.
  */
-export function GlideList<T extends Placed>({ ref, items, width, height, jump = '', always, list, item, children }: Props<T>) {
+export function GlideList<T extends Placed>({ ref, items, width, height, jump = '', glide, always, list, item, children }: Props<T>) {
   const box = useRef<HTMLUListElement>(null)
   const scroller = useScroller()
   const [range, setRange] = useState({ from: -MARGIN, to: 1600 })
@@ -74,7 +76,7 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
         {items.map((it, i) => {
           if (it.key !== always && (it.y + it.height < range.from || it.y > range.to)) return null
           return (
-            <Item key={it.key} placed={it} fresh={!!known && !known.keys.has(it.key)} atOnce={!!known && known.jump !== jump} shifts={shifts.current} {...item?.(it, i)}>
+            <Item key={it.key} placed={it} fresh={!!known && !known.keys.has(it.key)} atOnce={!!known && known.jump !== jump} glide={glide} shifts={shifts.current} {...item?.(it, i)}>
               {children(it, i)}
             </Item>
           )
@@ -84,25 +86,27 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
   )
 }
 
-type ItemProps = HTMLMotionProps<'li'> & { placed: Placed; fresh: boolean; atOnce: boolean; shifts: Set<Shift> }
+type ItemProps = HTMLMotionProps<'li'> & { placed: Placed; fresh: boolean; atOnce: boolean; glide?: Transition; shifts: Set<Shift> }
 
-function Item({ placed: { key, x, y, width, height }, fresh, atOnce, shifts, style, children, ...rest }: ItemProps) {
+function Item({ placed: { key, x, y, width, height }, fresh, atOnce, glide = transitions.move, shifts, style, children, ...rest }: ItemProps) {
   const values = { x: useMotionValue(x), y: useMotionValue(y), width: useMotionValue(width), height: useMotionValue(height) }
   const target = useRef({ x, y, width, height })
   const latest = useRef(values)
 
   // To where it belongs, from wherever it is: on from there when that changes on the way
+  const how = useRef(glide)
   const go = (instantly: boolean) => {
     for (const name of ['x', 'y', 'width', 'height'] as const) {
       const value = latest.current[name], to = target.current[name]
       value.stop()
       if (value.get() === to) continue
       if (instantly || matchMedia('(prefers-reduced-motion: reduce)').matches) value.set(to)
-      else animate(value, to, transitions.move)
+      else animate(value, to, how.current as typeof transitions.move)
     }
   }
   useLayoutEffect(() => {
     target.current = { x, y, width, height }
+    how.current = glide
     go(atOnce)
   }, [x, y, width, height])
   useLayoutEffect(() => {

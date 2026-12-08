@@ -1,12 +1,17 @@
 import { Spinner } from '@pdfcat/ui/components/spinner'
-import { easeOutSoft } from '@pdfcat/ui/motion'
+import { usePixels } from '@pdfcat/ui/lib/pixels'
+import { easeOutSoft, transitions } from '@pdfcat/ui/motion'
 import { cn } from 'cn'
 import { animate, motion, type MotionStyle } from 'motion/react'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { FieldLayer } from './FieldLayer'
+import type { FieldValue } from './form'
+import { MarkupLayer } from './MarkupLayer'
 import { MarksLayer } from './MarksLayer'
 import type { Counted } from './marks'
 import { sizeOf, WHOLE } from './crop'
 import type { Crop, Page } from './documents'
+import { asField, fieldsOn, useFields } from './pdf/fields'
 import { drawPage, type Source } from './pdf/source'
 import { tintLinks } from './pdf/tint'
 
@@ -21,45 +26,62 @@ type Props = {
   reading?: boolean
   /** its number, if it has one */
   counted?: Counted
+  /** what's marked up on it, and how that can be worked with; `apart`: its file's own marks aren't in its drawing, but over it like those made here */
+  markup?: Omit<ComponentProps<typeof MarkupLayer>, 'page' | 'source' | 'unit' | 'drawn'> & { apart?: string[] }
+  /** its form can be filled in */
+  onFill?: (name: string, value: FieldValue) => void
   /** what lies over it, turning and growing with it (see page-layers.tsx) */
   children?: ReactNode
   className?: string
   style?: MotionStyle
   /** the sheet's size with that much of the page on it: on its way from one crop to the next (`done` of it, 0 to 1) */
-  sizeFor?: (crop: Crop, done: number) => { width: string; height: string }
+  sizeFor?: (crop: Crop, done: number, starts: boolean) => { width: string; height: string }
 }
 
+/** How a page goes from one crop to the next, and what's around it along with it (off gently, and a moment later: the pages are drawn anew just then) */
+export const CROPS = { ...transitions.panel, duration: 0.4, delay: 0.05 }
+
 /** A page as a sheet of paper, turned as it is: the same in the workspace, the preview panel and the hover preview */
-export function PageView({ page, source, width, spinner, reading, counted, children, className, style, sizeFor }: Props) {
+export function PageView({ page, source, width, spinner, reading, counted, markup: { apart, ...markup } = {}, onFill, children, className, style, sizeFor }: Props) {
+  const [off, setOff] = useState<readonly string[] | null>(null), fields = useFields(source, page.index, !!onFill || !!page.fields), hidden = [...new Set([...(page.without ?? []), ...(apart ?? []), ...(page.fields ? fields.flatMap((f) => (f.name in page.fields! ? f.id : [])) : [])])]
+  // (those of the file that are as they are in it, and those put there or changed since)
+  const made = (markup.markups ?? page.markups ?? []).flatMap((m) => (m.kind === 'field' && !(markup.own?.has(m) && (!off?.includes(m.annot!) || (!markup.marking && m.name in (page.fields ?? {})))) ? [{ ...asField(m, source.sizes[page.index]!), annot: m.annot }] : [])), all = [...fields.filter((f) => !page.without?.includes(f.id) && !apart?.includes(f.id) && !made.some((m) => m.annot === f.id)), ...made]
   const crop = page.crop ?? WHOLE, { width: w } = crop
   // Cropped, it's as if it were gone closer to: what's left grows until it fills the sheet (and back, when that's undone)
-  const sheet = useRef<HTMLDivElement>(null), whole = useRef<HTMLDivElement>(null), now = useRef(crop), latest = useRef(sizeFor)
+  const sheet = useRef<HTMLDivElement>(null), whole = useRef<HTMLDivElement>(null), now = useRef(crop), latest = useRef(sizeFor), again = useRef<() => void>(undefined)
   useLayoutEffect(() => { latest.current = sizeFor })
   useLayoutEffect(() => {
     const from = now.current
-    const step = (done: number) => {
+    const step = (done: number, starts = false) => {
+      again.current = done < 1 ? () => step(done) : undefined
       const part = (key: keyof Crop) => from[key] + (crop[key] - from[key]) * done
       now.current = { left: part('left'), top: part('top'), width: part('width'), height: part('height') }
       Object.assign(whole.current!.style, placeOf(now.current))
-      Object.assign(sheet.current!.style, latest.current?.(now.current, done))
+      Object.assign(sheet.current!.style, latest.current?.(now.current, done, starts))
     }
     if (from.left === crop.left && from.top === crop.top && from.width === crop.width && from.height === crop.height) return
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return void (now.current = crop)
-    step(0)
-    const going = animate(0, 1, { duration: 0.5, ease: easeOutSoft, onUpdate: step })
+    step(0, true)
+    const going = animate(0, 1, { ...CROPS, onUpdate: (done) => step(done) })
     return () => going.stop()
   }, [crop.left, crop.top, crop.width, crop.height])
+  // (fitted anew on the way, its size was set to the last one's: it goes on from where it is)
+  useLayoutEffect(() => again.current?.())
   return (
     <motion.div
       ref={sheet} data-sheet initial={false} animate={{ rotate: page.rotation }} style={style}
       className={cn('relative shrink-0 bg-card overflow-hidden shadow-md ring-1 ring-black/10', className)}
     >
       {/* (the whole page, of which the sheet shows what's left) */}
-      <div ref={whole} className="absolute" style={placeOf(crop)}>
-        <PageCanvas source={source} index={page.index} width={width / w} spinner={spinner} reading={reading} />
+      <div ref={whole} data-whole className="absolute" style={placeOf(crop)}>
+        <PageCanvas source={source} index={page.index} width={width / w} spinner={spinner} reading={reading} hidden={hidden} onDrawn={setOff} along={onFill || page.fields ? () => fieldsOn(source, page.index) : undefined} />
         {children}
+        {/* (what's on it comes with its drawing, not before) */}
+        {off && <FieldLayer page={page} source={source} fields={all} onFill={onFill} />}
+        {/* (one that's still in the drawing isn't drawn over it too) */}
+        {off && <MarkupLayer page={page} source={source} unit={(source.sizes[page.index]!.width * w) / width} drawn={(id) => !off.includes(id)} {...markup} />}
       </div>
-      {(page.watermark || page.numbering) && <MarksLayer page={page} source={source} counted={counted} />}
+      {off && <MarksLayer page={page} source={source} counted={counted} />}
     </motion.div>
   )
 }
@@ -81,7 +103,7 @@ export const scaled = ({ sheet, box }: Fitted, by: number): Fitted =>
   ({ sheet: { width: sheet.width * by, height: sheet.height * by }, box: { width: box.width * by, height: box.height * by } })
 
 /** A page in the box `fit` gives for it (its sheet, longer than the box before it's turned, is centred) */
-export function FittedPage({ fitted: { sheet, box }, className, ...page }: Omit<Props, 'width' | 'style' | 'sizeFor'> & { fitted: Fitted }) {
+export function FittedPage({ fitted: { sheet, box }, className, glides, ...page }: Omit<Props, 'width' | 'style' | 'sizeFor'> & { fitted: Fitted; /** fitted to another size, it goes there as panels do */ glides?: boolean }) {
   // (turned, its size may change with that, fitted as it is: gliding, then)
   const { rotation } = page.page
   const [turned, setTurned] = useState({ rotation, now: false })
@@ -92,16 +114,19 @@ export function FittedPage({ fitted: { sheet, box }, className, ...page }: Omit<
     return () => clearTimeout(timer)
   }, [turned])
   // (cropped, it goes from as wide as it was, always in proportion)
-  const last = useRef(sheet.width), from = useRef(sheet.width), size = page.source.sizes[page.page.index]!
-  const sizeFor = (crop: Crop, done: number) => {
-    if (!done) from.current = last.current
+  const last = useRef(sheet.width), from = useRef(sheet.width), room = useRef<HTMLDivElement>(null), size = page.source.sizes[page.page.index]!
+  const sizeFor = (crop: Crop, done: number, starts: boolean) => {
+    if (starts) from.current = last.current
     const width = from.current + (sheet.width - from.current) * done
-    return { width: `${width}px`, height: `${(width * size.height * crop.height) / (size.width * crop.width)}px` }
+    const now = { width: `${width}px`, height: `${(width * size.height * crop.height) / (size.width * crop.width)}px` }
+    // (what it's in goes along: it's in the middle of that)
+    if (room.current) Object.assign(room.current.style, rotation % 180 ? { width: now.height, height: now.width } : now)
+    return now
   }
   useEffect(() => { last.current = sheet.width })
-  const smooth = turned.now && 'ease-out-soft duration-[320ms]'
+  const smooth = turned.now ? 'ease-out-soft duration-[320ms]' : glides && 'ease-[cubic-bezier(.35,.1,.15,1)] duration-[340ms]'
   return (
-    <div className={cn('relative shrink-0', smooth, smooth && 'transition-[width,height]')} style={box}>
+    <div ref={room} className={cn('relative shrink-0', smooth, smooth && 'transition-[width,height]')} style={box}>
       <PageView
         {...page} width={sheet.width} className={cn('absolute', smooth, smooth && 'transition-[width,height]', className)} sizeFor={sizeFor}
         style={{ ...sheet, left: '50%', top: '50%', x: '-50%', y: '-50%' }}
@@ -114,19 +139,31 @@ export function FittedPage({ fitted: { sheet, box }, className, ...page }: Omit<
 // until it's drawn there at its own size
 const drawn = new Map<string, WeakRef<HTMLCanvasElement>>()
 
+/**
+ * How many pixels wide one is drawn: more than the screen has for it, which it's then made smaller to. On a screen with few that has letters sharper, and
+ * as sharp wherever between two pixels they come to be. Small ones (beside the page view) needn't, and none is bigger than the browser can well hold.
+ */
+const SMALL = 260
+const finely = (width: number, page: { width: number; height: number }) => {
+  const most = Math.min(8192, Math.sqrt((40e6 * page.width) / page.height)), screen = width * devicePixelRatio
+  return Math.ceil(Math.min(most, width < SMALL ? screen : Math.max(screen, Math.min(screen * 2, width * 3))))
+}
+
 /** A page's drawing, filling what it's in */
-export function PageCanvas({ source, index, width, spinner, reading }: { source: Source; index: number; width: number; spinner?: boolean; reading?: boolean }) {
+export function PageCanvas({ source, index, width, spinner, reading, hidden = [], onDrawn, along }: { source: Source; index: number; width: number; spinner?: boolean; reading?: boolean; /** annotations left out of it */ hidden?: readonly string[]; /** it's there, without those */ onDrawn?: (hidden: readonly string[]) => void; /** what's to be there when it is */ along?: () => Promise<unknown> }) {
   const holder = useRef<HTMLDivElement>(null)
-  const [empty, setEmpty] = useState(true)
+  const pixelRatio = usePixels(), [empty, setEmpty] = useState(true), off = hidden.join(), last = useRef({ width, source, index })
   useEffect(() => {
     const stop = new AbortController()
-    const key = `${source.id} ${index}`
+    const key = `${source.id} ${index} ${off}`, resized = last.current.width !== width
+    last.current = { width, source, index }
     const before = drawn.get(key)?.deref()
     const fresh = !holder.current!.firstChild
     const put = (canvas: HTMLCanvasElement) => {
       canvas.className = 'absolute inset-0 size-full'
       holder.current!.append(canvas)
       setEmpty(false)
+      onDrawn?.(hidden)
     }
     if (fresh && before?.width) {
       const copy = document.createElement('canvas')
@@ -137,12 +174,13 @@ export function PageCanvas({ source, index, width, spinner, reading }: { source:
     }
     // (its size changing, as the slider is dragged: the drawing there is stretched until it stops)
     const timer = setTimeout(async () => {
-      const pixels = Math.min(4096, Math.ceil(width * devicePixelRatio))
-      const canvas = await drawPage(source, index, pixels, stop.signal).catch((e) => {
+      const pixels = finely(width, source.sizes[index]!)
+      const canvas = await drawPage(source, index, pixels, stop.signal, 0, undefined, hidden, width < SMALL).catch((e) => {
         console.error(e)
         return null
       })
       if (canvas && reading && !stop.signal.aborted) await tintLinks(canvas, source, index).catch(console.error)
+      if (fresh) await along?.().catch(() => {}) // (failed, that's told where it's used)
       if (!canvas || stop.signal.aborted || !holder.current) return
       // It fades in: the first as the page comes up, the next over the coarser one before it
       const old = [...holder.current.children]
@@ -153,12 +191,12 @@ export function PageCanvas({ source, index, width, spinner, reading }: { source:
       const coming = canvas.animate([from, { opacity: 1, transform: 'none' }], { duration: still ? 0 : old.length ? 180 : 320, easing: `cubic-bezier(${easeOutSoft})` })
       const clear = () => old.forEach((o) => o.remove())
       coming.finished.then(clear, clear)
-    }, fresh ? 0 : 150)
+    }, !fresh && resized ? 150 : width < SMALL ? 20 : 0) // (small ones ask after the others)
     return () => {
       clearTimeout(timer)
       stop.abort()
     }
-  }, [source, index, width])
+  }, [source, index, width, off, pixelRatio])
   return (
     <>
       <div ref={holder} className="relative size-full" />

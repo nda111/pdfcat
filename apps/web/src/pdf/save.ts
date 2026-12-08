@@ -1,15 +1,19 @@
 import { toShown } from '../crop'
-import { writtenOn } from '../marks'
+import { isWrittenOn, writtenOn, type Extra } from '../marks'
 import { merge, newDocument, partOf, type OpenDocument, type Page } from '../documents'
 import { zip } from '../zip'
+import { encode } from './encode'
 import type { Block } from './layout'
 import type { Arrangement } from './arrange'
+import { t } from '../i18n'
+import { FRAMED } from '../windows'
+import type { Lock, Signing } from './protect'
 import { closeSource, drawPage, getSource, openSource, pageText, type FileHandle, type TextPiece } from './source'
 import { write } from './write'
 
 type FolderHandle = FileSystemDirectoryHandle
 type Pickers = { showSaveFilePicker?: (o: object) => Promise<FileHandle>; showDirectoryPicker?: (o: object) => Promise<FolderHandle> }
-const pickers = () => window as Pickers
+const pickers = (): Pickers => (FRAMED ? {} : (window as Pickers))
 
 /** Asks where to; undefined if the browser can't ask (then it's downloaded), null if the user changed their mind */
 async function ask<T>(asking: Promise<T> | undefined): Promise<T | undefined | null> {
@@ -23,7 +27,7 @@ async function ask<T>(asking: Promise<T> | undefined): Promise<T | undefined | n
 
 const PDF = { description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }
 /** Asks for a file, starting where the document is from (or was last saved), its name filled in */
-const askForFile = (doc: OpenDocument | undefined, suggestedName: string, types: object[]) => {
+export const askForFile = (doc: Pick<OpenDocument, 'id' | 'baseId'> | undefined, suggestedName: string, types: object[]) => {
   const startIn = doc && (handles.get(doc.id)?.handle ?? getSource(doc.baseId)?.handle)
   return ask(pickers().showSaveFilePicker?.call(window, { suggestedName, types, ...(startIn ? { startIn } : { id: 'pdfcat' }) }))
 }
@@ -35,7 +39,7 @@ const handles = new Map<string, { handle: FileHandle; name: string }>()
 export const fileName = (name: string) => `${name.replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')}.pdf`
 
 /** Saves documents: one to a file, several into a folder. `done` is told of each; false if the user changed their mind. */
-export async function saveDocuments(docs: OpenDocument[], done: (doc: OpenDocument) => void): Promise<boolean> {
+export async function saveDocuments(docs: OpenDocument[], done: (doc: OpenDocument, size: number) => void): Promise<boolean> {
   const known = (doc: OpenDocument) => {
     const before = handles.get(doc.id)
     return before?.name === fileName(doc.name) ? before.handle : undefined
@@ -53,7 +57,7 @@ export async function saveDocuments(docs: OpenDocument[], done: (doc: OpenDocume
       await putInto(handle, blob)
       handles.set(doc.id, { handle, name: fileName(doc.name) })
     } else download(blob, fileName(doc.name))
-    done(doc)
+    done(doc, blob.size)
   }
   return true
 }
@@ -71,7 +75,7 @@ async function freshFile(folder: FolderHandle, name: string) {
   }
 }
 
-function download(blob: Blob, name: string) {
+export function download(blob: Blob, name: string) {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = name
@@ -84,8 +88,8 @@ const PNG = { description: 'PNG', accept: { 'image/png': ['.png'] } }, JPEG = { 
 
 /** A page as a picture, turned and cropped as it is, with what's written on it; `all`: its document's pages, which tell its number */
 export async function pictureOf(page: Page, all: Page[], type: ImageType, dpi?: number, signal?: AbortSignal): Promise<Blob> {
-  if (!page.watermark && !page.numbering) return pageImage(page, type, dpi, signal)
-  const source = await openSource(await build({ ...asOne, pages: [page] }, all))
+  if (!isWrittenOn(page)) return pageImage(page, type, dpi, signal)
+  const source = await openSource(await build({ ...asOne, pages: [page] }, { all: [all] }))
   try {
     return await pageImage(newDocument('', source.id, 1).pages[0]!, type, dpi, signal)
   } finally {
@@ -109,10 +113,10 @@ export async function pageImage(page: Page, type: ImageType, dpi = 200, signal =
     canvas.getContext('2d')!.drawImage(all, -Math.round(left * all.width), -Math.round(top * all.height))
   }
   const image = canvas
-  return new Promise((resolve, reject) => image.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('no image'))), type, 0.92))
+  return encode(image, type, 0.92)
 }
 
-async function putInto(handle: FileHandle, blob: Blob) {
+export async function putInto(handle: FileHandle, blob: Blob) {
   const out = await handle.createWritable()
   await out.write(blob)
   await out.close()
@@ -137,7 +141,7 @@ export async function savePages(docs: OpenDocument[], picked: ReadonlySet<string
 /** The documents, with the pages picked of each */
 export type Picked = { doc: OpenDocument; pages: { page: Page; number: number }[] }[]
 type TextExport = Extract<Export, { as: 'pptx' | keyof typeof FORMATS }>
-export type Export = { from: Picked } & ({ as: ImageType; dpi: number } | { as: 'pptx'; editable: boolean } | { as: 'docx' | 'xlsx' | 'markdown' | 'html' | 'text' })
+export type Export = { from: Picked } & ({ as: ImageType; dpi: number } | { as: 'pptx'; editable: boolean; /** tables are tables, not pictures of them */ tables: boolean } | { as: 'docx'; tables: boolean } | { as: 'xlsx' | 'markdown' | 'html' | 'text' })
 
 const stem = (doc: OpenDocument) => fileName(doc.name).replace(/\.pdf$/, '')
 const FORMATS = {
@@ -179,7 +183,7 @@ export async function exportAs(what: Export, { handle, name }: { handle?: FileHa
   if (what.as === 'image/png' || what.as === 'image/jpeg') return exportImages(what.as, what.dpi, what.from, { handle, name }, progress, signal)
   const given = what.from.flatMap((f) => f.pages.map((p) => p.page))
   // (those cropped or written on are taken from a file where they are so: everything on them is then where it's seen)
-  const cropped = given.some((p) => p.crop || p.watermark || p.numbering) ? await openSource(await build({ ...asOne, pages: given }, ...what.from.map((f) => f.doc.pages))) : null
+  const cropped = given.some((p) => p.crop || isWrittenOn(p)) ? await openSource(await build({ ...asOne, pages: given }, { all: what.from.map((f) => f.doc.pages) })) : null
   try {
     await exportPages(what as TextExport, cropped ? newDocument(name, cropped.id, given.length).pages : given, { handle, name }, progress, signal)
   } finally {
@@ -189,8 +193,8 @@ export async function exportAs(what: Export, { handle, name }: { handle?: FileHa
 
 async function exportPages(what: TextExport, pages: Page[], { handle, name }: { handle?: FileHandle; name: string }, progress: (done: number) => void, signal: AbortSignal) {
   let blob: Blob
-  if (what.as === 'docx') blob = await (await import('./docx')).toDocx(pages, progress, signal, () => new NoTextError())
-  else if (what.as === 'pptx') blob = await (await import('./pptx')).toPptx(pages, what.editable, progress, signal)
+  if (what.as === 'docx') blob = await (await import('./docx')).toDocx(pages, what.tables, progress, signal, () => new NoTextError())
+  else if (what.as === 'pptx') blob = await (await import('./pptx')).toPptx(pages, what.editable, what.tables, progress, signal)
   else {
     const layout = await import('./layout')
     const read: { pieces: TextPiece[]; height: number }[] = []
@@ -253,7 +257,7 @@ let printing: HTMLIFrameElement | undefined
 /** Prints documents, one after another as if merged: the PDF itself, through the browser's own viewer, not this page */
 export async function print(docs: OpenDocument[]) {
   // (each with its own page numbers)
-  const blob = await (docs.length > 1 ? build({ ...asOne, pages: docs.flatMap((d) => d.pages), mergedFrom: [], name: docs.map((d) => d.name).join(', ') }, ...docs.map((d) => d.pages)) : build(docs[0]!))
+  const blob = await (docs.length > 1 ? build({ ...asOne, pages: docs.flatMap((d) => d.pages), mergedFrom: [], name: docs.map((d) => d.name).join(', ') }, { all: docs.map((d) => d.pages) }) : build(docs[0]!))
   if (printing) URL.revokeObjectURL(printing.src)
   printing?.remove() // (the one before: kept till now, as its dialog may have been open)
   const frame = (printing = document.createElement('iframe'))
@@ -268,20 +272,46 @@ export async function print(docs: OpenDocument[]) {
   frame.contentWindow!.print()
 }
 
+/** Saves a copy of a document, as it is now, with a lock, a signature or both; false if the user changed their mind */
+export async function saveProtected(doc: OpenDocument, lock: Lock | null, signing: Signing | null): Promise<string | false> {
+  const name = `${fileName(doc.name).replace(/\.pdf$/, '')} (${[lock && t('lockedName'), signing && t('signedName')].filter(Boolean).join(', ')}).pdf`
+  // (made first when there's a certificate, whose password may be wrong: the place is asked for then)
+  const make = async () => write({ blobs: [await build(doc)], protect: { lock, signing }, cover: lock?.algorithm === 'ML-KEM' ? await coverPage() : null }), early = signing ? await make() : null
+  const handle = await askForFile(doc, name, [PDF])
+  if (handle === null) return false
+  const blob = early ?? (await make())
+  if (handle) await putInto(handle, blob)
+  else download(blob, name)
+  return handle?.name ?? name
+}
+/** What's seen of a document other programs can't open: what to open it with, in both languages */
+async function coverPage(): Promise<Blob> {
+  const canvas = new OffscreenCanvas(1190, 1684), pen = canvas.getContext('2d')!, font = getComputedStyle(document.body).fontFamily
+  pen.fillStyle = '#fff'
+  pen.fillRect(0, 0, 1190, 1684)
+  pen.textAlign = 'center'
+  ;[['pdfcat', 64, '#d31510', 700], ['이 문서는 ML-KEM으로 잠겨 있습니다.', 38, '#24211e', 600], ['pdfcat.ghyeok.com에서 열고 암호를 입력하세요.', 30, '#6b645d', 400], ['This document is locked with ML-KEM.', 38, '#24211e', 600], ['Open it at pdfcat.ghyeok.com and enter its password.', 30, '#6b645d', 400]].forEach(([text, size, color, weight], i) => {
+    pen.font = `${weight} ${size}px ${font}`
+    pen.fillStyle = String(color)
+    pen.fillText(String(text), 595, [560, 700, 758, 880, 938][i]!)
+  })
+  return canvas.convertToBlob({ type: 'image/png' })
+}
+
 /** For some pages by themselves */
 const asOne = { baseId: '', original: null, mergedFrom: null, name: '' }
 
-/** (`all`: the pages of the documents its pages are from, where they're numbered, if not its own) */
-async function build(doc: Pick<OpenDocument, 'pages' | 'original' | 'baseId' | 'mergedFrom' | 'name'>, ...all: Page[][]): Promise<Blob> {
-  if (doc.pages === doc.original) return getSource(doc.baseId)!.blob // (nothing changed: the file as it was)
+/** (`all`: the pages of the documents its pages are from, where they're numbered, if not its own; `extras`: what's written on each besides) */
+export async function build(doc: Pick<OpenDocument, 'pages' | 'original' | 'baseId' | 'mergedFrom' | 'name' | 'info'>, { all = [], extras }: { all?: Page[][]; extras?: Extra[] } = {}): Promise<Blob> {
+  if (doc.pages === doc.original && !doc.info) return getSource(doc.baseId)!.blob // (nothing changed: the file as it was)
   const ids = [...new Set([...doc.pages.map((p) => p.sourceId), ...doc.pages.flatMap((p) => p.over?.sourceId ?? [])])]
   const arrangement: Arrangement = {
-    pages: doc.pages.map(({ sourceId, index, rotation, crop, over }) => ({
-      source: ids.indexOf(sourceId), index, rotation, crop, over: over && { source: ids.indexOf(over.sourceId), index: over.index },
+    pages: doc.pages.map(({ sourceId, index, rotation, crop, markups, without, fields, over }, i) => ({
+      margin: extras?.[i]?.margin, source: ids.indexOf(sourceId), index, rotation, crop, markups, without, fields, over: over && { source: ids.indexOf(over.sourceId), index: over.index },
     })),
     base: Math.max(0, ids.indexOf(doc.baseId)), derived: !doc.original,
-    written: await writtenOn(doc, all.length ? all : [doc.pages]),
-    title: doc.mergedFrom ? doc.name.replace(/\.pdf$/i, '') : undefined,
+    written: await writtenOn(doc, all.length ? all : [doc.pages], extras),
+    title: doc.mergedFrom ? doc.name.replace(/\.pdf$/i, '') : undefined, info: doc.info,
   }
   return write({ blobs: ids.map((id) => getSource(id)!.blob), arrangement })
 }

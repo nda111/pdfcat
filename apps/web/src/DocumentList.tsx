@@ -9,7 +9,7 @@ import { dropLine } from '@pdfcat/ui/lib/drop-line'
 import { press } from '@pdfcat/ui/lib/press'
 import { fade, transitions } from '@pdfcat/ui/motion'
 import { cn } from 'cn'
-import { ChevronRight, Combine, CornerLeftUp, FileText, FileX, ListX, PencilLine, Plus, Printer, Save, Scissors, X } from 'lucide-react'
+import { BookOpenText, ChevronRight, Combine, CornerLeftUp, GitCompareArrows, FileText, FileX, Info, ListX, PencilLine, Plus, Printer, Save, Scissors, Share, ShieldCheck, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { isDirty, treeRows, type Action, type OpenDocument, type State } from './documents'
@@ -17,13 +17,13 @@ import { t } from './i18n'
 
 const INDENT = 18, LEAST = 4 // (px a level is set in: less, the more there are)
 
-type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void }
+type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onCompare: (before: OpenDocument, after: OpenDocument) => void; onView: (doc: OpenDocument) => void; onExport: (docs: OpenDocument[]) => void; onProperties: (doc: OpenDocument) => void; onLock: (doc: OpenDocument) => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void }
 
 /**
  * The open documents as a tree: those split or extracted from one are under it. Clicked to show one, with Shift or Ctrl
  * several; dragged into order among those under the same one, or out from under it. (Pages dragged here from the workspace: see there.)
  */
-export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onSplit, onPrint, onOpen }: Props) {
+export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onCompare, onView, onExport, onProperties, onLock, onSplit, onPrint, onOpen }: Props) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const area = useRef<ScrollAreaHandle>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -106,11 +106,16 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
       [
         { label: several ? t('saveMany', { n: String(there.length) }) : t('save'), icon: Save, ...(shown.has(doc.id) && { shortcut: 'Ctrl+S', key: { key: 's', ctrl: true } }), run: there.length ? () => onSave(there) : undefined },
         { label: t('print'), icon: Printer, shortcut: 'Ctrl+P', key: { key: 'p', ctrl: true }, run: there.length ? () => onPrint(there) : undefined },
+        { label: t('exportAs'), icon: Share, shortcut: 'P', key: { key: 'p' }, run: there.length ? () => onExport(there) : undefined },
+        ...(several ? [] : [{ label: t('toView'), icon: BookOpenText, run: doc.missing ? undefined : () => onView(doc) }]),
         ...(several ? [] : [{ label: t('rename'), icon: PencilLine, shortcut: 'F2', key: { key: 'f2' }, focuses: true, run: doc.missing ? undefined : () => setRenaming(doc.id) }]),
+        ...(several ? [] : [{ label: t('protect'), icon: ShieldCheck, shortcut: 'K', key: { key: 'k' }, run: doc.missing ? undefined : () => onLock(doc) }]),
+        { label: t('properties'), icon: Info, shortcut: 'I', key: { key: 'i' }, run: doc.missing ? undefined : () => onProperties(doc) },
       ],
       [
         ...(several ? [] : [{ label: t('splitDoc'), icon: Scissors, shortcut: 'S', key: { key: 's' }, run: !doc.missing && doc.pages.length > 1 ? () => onSplit(doc) : undefined }]),
         ...(there.length > 1 ? [{ label: t('mergeThese', { n: String(there.length) }), icon: Combine, shortcut: 'M', key: { key: 'm' }, run: onMerge }] : []),
+        ...(there.length === 2 ? [{ label: t('compare'), icon: GitCompareArrows, shortcut: 'B', key: { key: 'b' }, run: () => onCompare(there[0]!, there[1]!) }] : []),
         ...(under.length ? [{ label: t('detach'), icon: CornerLeftUp, shortcut: 'U', key: { key: 'u' }, run: () => detach(under) }] : []),
       ],
       [

@@ -26,7 +26,7 @@ export function inks(whole: HTMLCanvasElement, bare: HTMLCanvasElement, scale: n
 let ruler: CanvasRenderingContext2D | undefined
 /** How wide text is in one of those fonts (in what `size` is in), as far as this computer has it */
 export function widthIn(font: string, size: number, text: string, { bold = false, italic = false } = {}) {
-  ruler ??= document.createElement('canvas').getContext('2d')!
+  ruler ??= Object.assign(document.createElement('canvas').getContext('2d')!, { fontKerning: 'none', textRendering: 'optimizeSpeed' }) // (letter by letter, as Office sets them: no pairs closer together, none drawn as one)
   ruler.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}100px "${font}", ${font === '바탕' || font.startsWith('Times') ? 'serif' : font.startsWith('Courier') ? 'monospace' : 'sans-serif'}`
   return (ruler.measureText(text).width * size) / 100
 }

@@ -1,5 +1,6 @@
 // Reading the text in images (Tesseract, in a worker of its own; its files come from this site: see vite.config.ts)
 import type { Worker as Tesseract } from 'tesseract.js'
+import { encode } from './encode'
 import { inOrder, type Line } from './layout'
 
 /**
@@ -34,7 +35,7 @@ export async function openReader(signal: AbortSignal) {
   async function look(canvas: OffscreenCanvas, mode: string, least: number) {
     signal.throwIfAborted()
     await worker.setParameters({ tessedit_pageseg_mode: mode as never, user_defined_dpi: '300' })
-    const image = await canvas.convertToBlob({ type: 'image/png' })
+    const image = await encode(canvas, 'image/png')
     signal.throwIfAborted()
     const { data } = await worker.recognize(image, {}, { blocks: true, text: false })
     const lines = (data.blocks ?? []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines)
@@ -129,7 +130,7 @@ export async function openReader(signal: AbortSignal) {
         const reader = await (downwards ??= createWorker('kor_vert', OEM.LSTM_ONLY, options))
         signal.throwIfAborted()
         await reader.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK_VERT_TEXT, user_defined_dpi: '300' })
-        const image = await strip.convertToBlob({ type: 'image/png' })
+        const image = await encode(strip, 'image/png')
         signal.throwIfAborted()
         const { data } = await reader.recognize(image, {}, { text: true })
         const text = data.text.replace(/\s+/g, '')

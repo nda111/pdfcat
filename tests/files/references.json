@@ -1,0 +1,3003 @@
+{
+"https://api.crossref.org/works?query.bibliographic=%EB%94%A5%EB%9F%AC%EB%8B%9D%EC%9D%84%20%EC%9D%B4%EC%9A%A9%ED%95%9C%20%EC%85%B0%EC%9D%B5%EC%8A%A4%ED%94%BC%EC%96%B4%20%EC%9E%91%ED%92%88%EC%9D%98%20%EA%B0%90%EC%A0%95%20%EB%B6%84%EC%84%9D%20%EC%84%9C%ED%98%9C%EC%A7%84&rows=8&select=DOI,title,subtitle,author,issued,published-print,published-online,container-title,type,updated-by": {
+"message": {
+"items": [
+{
+"DOI": "10.15738/kjell.19.4.201912.817",
+"title": [
+"딥러닝을 이용한 셰익스피어 작품의 감정 분석"
+],
+"author": [
+{
+"family": "서혜진"
+},
+{
+"family": "신정아"
+},
+{
+"family": "이종현"
+}
+],
+"issued": {
+"date-parts": [
+[
+2019,
+12
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2019,
+12
+]
+]
+},
+"container-title": [
+"Korean Journal of English Language and Linguistics"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.5391/jkiis.2019.29.1.76",
+"title": [
+"Design of Emotional State Estimation System in Continuous Time Using Deep Learning"
+],
+"author": [
+{
+"family": "Shim",
+"given": "Heereen"
+},
+{
+"family": "Sim",
+"given": "Kwee-Bo"
+}
+],
+"issued": {
+"date-parts": [
+[
+2019,
+2,
+28
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2019,
+2,
+28
+]
+]
+},
+"container-title": [
+"Journal of Korean Institute of Intelligent Systems"
+],
+"type": "journal-article"
+},
+{
+"published-print": {
+"date-parts": [
+[
+2019,
+8,
+30
+]
+]
+},
+"DOI": "10.22143/hss21.10.4.107",
+"type": "journal-article",
+"title": [
+"An Evaluation on the On-line Teaching Model of Shakespeare’s Works"
+],
+"author": [
+{
+"family": "Chang",
+"given": "Jintae"
+}
+],
+"published-online": {
+"date-parts": [
+[
+2019,
+8,
+30
+]
+]
+},
+"container-title": [
+"The Journal of Humanities and Social sciences 21"
+],
+"issued": {
+"date-parts": [
+[
+2019,
+8,
+30
+]
+]
+}
+},
+{
+"DOI": "10.5762/kais.2024.25.8.457",
+"title": [
+"Analysis of Emotional Framing in Election Coverage News Using a Large-Scale Language Model-Based News Sentiment Model"
+],
+"author": [
+{
+"family": "Jin",
+"given": "Yue"
+},
+{
+"family": "Zhang",
+"given": "Hanwen"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024,
+8,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2024,
+8,
+31
+]
+]
+},
+"container-title": [
+"Journal of the Korea Academia-Industrial cooperation Society"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.7840/kics.2020.45.7.1174",
+"title": [
+"Visual Fashion Analysis Using Deep Learning: A Survey"
+],
+"author": [
+{
+"family": "Lee",
+"given": "Sumin"
+},
+{
+"family": "Oh",
+"given": "Sungchan"
+},
+{
+"family": "Jung",
+"given": "Chanho"
+},
+{
+"family": "Kim",
+"given": "Changick"
+}
+],
+"issued": {
+"date-parts": [
+[
+2020,
+7,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2020,
+7,
+31
+]
+]
+},
+"container-title": [
+"The Journal of Korean Institute of Communications and Information Sciences"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.5573/ieie.2019.56.10.49",
+"title": [
+"Swing Sequence Images based 3D Golf Swing Analysis using Deep Learning"
+],
+"author": [
+{
+"family": "Ko",
+"given": "Kyeong-Ri"
+},
+{
+"family": "Pan",
+"given": "Sung Bum"
+}
+],
+"issued": {
+"date-parts": [
+[
+2019,
+10,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2019,
+10,
+31
+]
+]
+},
+"container-title": [
+"Journal of the Institute of Electronics and Information Engineers"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.14801/jkiit.2019.17.9.123",
+"title": [
+"A Study on the Emotion Analysis of Instagram Using Images and Hashtags"
+],
+"author": [
+{
+"family": "Jeong",
+"given": "Dahye"
+},
+{
+"family": "Gim",
+"given": "Jangwon"
+}
+],
+"issued": {
+"date-parts": [
+[
+2019,
+9,
+30
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2019,
+9,
+30
+]
+]
+},
+"container-title": [
+"The Journal of Korean Institute of Information Technology"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.6109/jkiice.2024.28.8.1004",
+"title": [
+"Performance Verification of deep learning based piglet trapping detection on SBC platforms"
+],
+"author": [
+{
+"family": "Yun",
+"given": "Taeyong"
+},
+{
+"family": "Kang",
+"given": "Yeseong"
+},
+{
+"family": "Lee",
+"given": "Woongsup"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024,
+8,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2024,
+8,
+31
+]
+]
+},
+"container-title": [
+"Journal of the Korea Institute of Information and Communication Engineering"
+],
+"type": "journal-article"
+}
+]
+}
+},
+"https://api.datacite.org/dois/10.48550%2FarXiv.1512.03385": {
+"data": {
+"attributes": {
+"doi": "10.48550/arxiv.1512.03385",
+"creators": [
+{
+"name": "He, Kaiming",
+"familyName": "He",
+"givenName": "Kaiming"
+},
+{
+"name": "Zhang, Xiangyu",
+"familyName": "Zhang",
+"givenName": "Xiangyu"
+},
+{
+"name": "Ren, Shaoqing",
+"familyName": "Ren",
+"givenName": "Shaoqing"
+},
+{
+"name": "Sun, Jian",
+"familyName": "Sun",
+"givenName": "Jian"
+}
+],
+"titles": [
+{
+"title": "Deep Residual Learning for Image Recognition"
+}
+],
+"publisher": "arXiv",
+"container": {},
+"publicationYear": 2015,
+"types": {
+"ris": "GEN",
+"bibtex": "misc",
+"citeproc": "article",
+"schemaOrg": "CreativeWork",
+"resourceType": "Article",
+"resourceTypeGeneral": "Preprint"
+}
+}
+}
+},
+"https://api.crossref.org/works/10.5626%2FJOK.2019.46.10.1054": {
+"message": {
+"published-print": {
+"date-parts": [
+[
+2019,
+10,
+31
+]
+]
+},
+"DOI": "10.5626/jok.2019.46.10.1054",
+"type": "journal-article",
+"title": [
+"Prediction of Compound-Protein Interactions Using Deep Learning"
+],
+"author": [
+{
+"family": "Seo",
+"given": "Sangmin"
+},
+{
+"family": "Ahn",
+"given": "Jaegyoon"
+}
+],
+"container-title": [
+"Journal of KIISE"
+],
+"subtitle": [],
+"issued": {
+"date-parts": [
+[
+2019,
+10,
+31
+]
+]
+}
+}
+},
+"https://api.crossref.org/works?query.bibliographic=%EA%B7%B8%EB%9E%98%ED%94%84%20%EC%8B%A0%EA%B2%BD%EB%A7%9D%EC%9D%84%20%EC%9D%B4%EC%9A%A9%ED%95%9C%20%EC%A0%84%EB%A0%A5%20%EC%84%A4%EB%B9%84%20%EC%9D%B4%EC%83%81%20%EC%A7%95%ED%9B%84%20%EC%A1%B0%EA%B8%B0%20%ED%83%90%EC%A7%80%20%EA%B8%B0%EB%B2%95%20%EA%B9%80%EB%8F%84%ED%98%84&rows=8&select=DOI,title,subtitle,author,issued,published-print,published-online,container-title,type,updated-by": {
+"message": {
+"items": [
+{
+"DOI": "10.7840/kics.2024.49.7.993",
+"title": [
+"Electric Power Time Series Data-Based Unsupervised Anomaly Detection Method for Equipment"
+],
+"author": [
+{
+"family": "Lee",
+"given": "Joonhee"
+},
+{
+"family": "Kwon",
+"given": "Dongwoo"
+},
+{
+"family": "Ji",
+"given": "Youngmin"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024,
+7,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2024,
+7,
+31
+]
+]
+},
+"container-title": [
+"The Journal of Korean Institute of Communications and Information Sciences"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.3745/kipstc.2004.11c.5.595",
+"title": [
+"Anomaly Intrusion Detection using Fuzzy Membership Function and Neural Networks"
+],
+"issued": {
+"date-parts": [
+[
+2004,
+10,
+1
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2004,
+10,
+1
+]
+]
+},
+"container-title": [
+"The KIPS Transactions:PartC"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.5626/jok.2020.47.5.504",
+"title": [
+"Detection of Power Contract Violations using an Anomaly Pattern Detection Method on Power Consumption Data Streams"
+],
+"author": [
+{
+"family": "Kim",
+"given": "Tae Gong"
+},
+{
+"family": "Park",
+"given": "Cheong Hee"
+}
+],
+"issued": {
+"date-parts": [
+[
+2020,
+5,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2020,
+5,
+31
+]
+]
+},
+"container-title": [
+"Journal of KIISE"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.6109/jkiice.2025.29.12.1708",
+"title": [
+"Infeasible Path Prediction Approach Using Control Flow Graph-Based Graph Neural Networks"
+],
+"author": [
+{
+"family": "Jo",
+"given": "Yong-Il"
+},
+{
+"family": "Jeon",
+"given": "DongHwan"
+},
+{
+"family": "Byeon",
+"given": "Seunggyu"
+},
+{
+"family": "Lee",
+"given": "JungHun"
+}
+],
+"issued": {
+"date-parts": [
+[
+2025,
+12,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2025,
+12,
+31
+]
+]
+},
+"container-title": [
+"Journal of the Korea Institute of Information and Communication Engineering"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.7465/jkdi.2025.36.5.799",
+"title": [
+"Community detection in high dimensional time series data using graph-based neural networks"
+],
+"author": [
+{
+"family": "Song",
+"given": "Minjeong"
+},
+{
+"family": "Baek",
+"given": "Changryong"
+}
+],
+"issued": {
+"date-parts": [
+[
+2025,
+9,
+30
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2025,
+9,
+30
+]
+]
+},
+"container-title": [
+"Journal of the Korean Data And Information Science Society"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.13089/jkiisc.2015.25.5.1097",
+"title": [
+"A survey and categorization of anomaly detection in online games"
+],
+"author": [
+{
+"family": "Kwak",
+"given": "Byung Il"
+},
+{
+"family": "Kim",
+"given": "Huy Kang"
+}
+],
+"issued": {
+"date-parts": [
+[
+2015,
+10,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2015,
+10,
+31
+]
+]
+},
+"container-title": [
+"Journal of the Korea Institute of Information Security and Cryptology"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.5370/kiee.2026.75.7.1524",
+"title": [
+"Optimization of Window Size for Multivariate Time-Series in AI-Based Power Equipment Anomaly Detection"
+],
+"author": [
+{
+"family": "Ki",
+"given": "Nahye"
+},
+{
+"family": "Yang",
+"given": "Dongje"
+},
+{
+"family": "Lee",
+"given": "Sunwoo"
+},
+{
+"family": "Kim",
+"given": "Byeonghoon"
+},
+{
+"family": "Bang",
+"given": "Su-Sik"
+}
+],
+"issued": {
+"date-parts": [
+[
+2026,
+7,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2026,
+7,
+31
+]
+]
+},
+"container-title": [
+"The transactions of The Korean Institute of Electrical Engineers"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.7232/jkiie.2021.47.5.421",
+"title": [
+"Unsupervised Anomaly Detection with Wider and Deeper LSTM-GAN for Energy Consumption Pattern"
+],
+"author": [
+{
+"family": "Kim",
+"given": "Hyeyeon"
+},
+{
+"family": "Kim",
+"given": "Hyeongsuk"
+},
+{
+"family": "Kang",
+"given": "Pilsung"
+}
+],
+"issued": {
+"date-parts": [
+[
+2021,
+10,
+15
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2021,
+10,
+15
+]
+]
+},
+"container-title": [
+"Journal of the Korean Institute of Industrial Engineers"
+],
+"type": "journal-article"
+}
+]
+}
+},
+"https://api.datacite.org/dois?query=titles.title%3A(%22%EA%B7%B8%EB%9E%98%ED%94%84%22%20AND%20%22%EC%8B%A0%EA%B2%BD%EB%A7%9D%EC%9D%84%22%20AND%20%22%EC%9D%B4%EC%9A%A9%ED%95%9C%22)%20AND%20creators.name%3A(%22%EA%B9%80%EB%8F%84%ED%98%84%22)&page%5Bsize%5D=8": {
+"data": []
+},
+"https://api.semanticscholar.org/graph/v1/paper/search/match?query=%EA%B7%B8%EB%9E%98%ED%94%84%20%EC%8B%A0%EA%B2%BD%EB%A7%9D%EC%9D%84%20%EC%9D%B4%EC%9A%A9%ED%95%9C%20%EC%A0%84%EB%A0%A5%20%EC%84%A4%EB%B9%84%20%EC%9D%B4%EC%83%81%20%EC%A7%95%ED%9B%84%20%EC%A1%B0%EA%B8%B0%20%ED%83%90%EC%A7%80%20%EA%B8%B0%EB%B2%95&fields=title,year,venue,externalIds,authors,publicationTypes,publicationVenue,journal": null,
+"https://api.crossref.org/works?query.bibliographic=Deep%20residual%20learning%20for%20image%20recognition%20K.%20He&rows=8&select=DOI,title,subtitle,author,issued,published-print,published-online,container-title,type,updated-by": {
+"message": {
+"items": [
+{
+"DOI": "10.1109/cvpr.2016.90",
+"title": [
+"Deep Residual Learning for Image Recognition"
+],
+"author": [
+{
+"family": "He",
+"given": "Kaiming"
+},
+{
+"family": "Zhang",
+"given": "Xiangyu"
+},
+{
+"family": "Ren",
+"given": "Shaoqing"
+},
+{
+"family": "Sun",
+"given": "Jian"
+}
+],
+"issued": {
+"date-parts": [
+[
+2016,
+6
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2016,
+6
+]
+]
+},
+"container-title": [
+"2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR)"
+],
+"type": "proceedings-article"
+},
+{
+"DOI": "10.22541/au.170666177.72403547/v1",
+"title": [
+"Multiple butterflies recognition based on deep residual learning and image analyze"
+],
+"author": [
+{
+"family": "Xi",
+"given": "Tianyu"
+},
+{
+"family": "Wang",
+"given": "Jiangning"
+},
+{
+"family": "Han",
+"given": "Yan"
+},
+{
+"family": "Lin",
+"given": "Congtian"
+},
+{
+"family": "Ji",
+"given": "Liqiang"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024,
+1,
+31
+]
+]
+},
+"type": "posted-content"
+},
+{
+"DOI": "10.3390/app12188972",
+"title": [
+"Deep Residual Learning for Image Recognition: A Survey"
+],
+"author": [
+{
+"family": "Shafiq",
+"given": "Muhammad"
+},
+{
+"family": "Gu",
+"given": "Zhaoquan"
+}
+],
+"issued": {
+"date-parts": [
+[
+2022,
+9,
+7
+]
+]
+},
+"published-online": {
+"date-parts": [
+[
+2022,
+9,
+7
+]
+]
+},
+"container-title": [
+"Applied Sciences"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.5220/0011270400003277",
+"title": [
+"RRConvNet: Recursive-residual Network for Real-life Character Image Recognition"
+],
+"subtitle": [
+""
+],
+"author": [
+{
+"family": "Mengiste",
+"given": "Tadele"
+},
+{
+"family": "Belay",
+"given": "Birhanu"
+},
+{
+"family": "Tilahun",
+"given": "Bezawork"
+},
+{
+"family": "Worku",
+"given": "Tsiyon"
+},
+{
+"family": "Tegegne",
+"given": "Tesfa"
+}
+],
+"issued": {
+"date-parts": [
+[
+2022
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2022
+]
+]
+},
+"container-title": [
+"Proceedings of the 3rd International Conference on Deep Learning Theory and Applications"
+],
+"type": "proceedings-article"
+},
+{
+"DOI": "10.1109/cvidl58838.2023.10167244",
+"title": [
+"EEG-based Drowsiness and Alertness Recognition Using Feature Fusion and Deep Residual Networks"
+],
+"author": [
+{
+"family": "Lu",
+"given": "Wei"
+},
+{
+"family": "Liu",
+"given": "Wenjian"
+}
+],
+"issued": {
+"date-parts": [
+[
+2023,
+5,
+12
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2023,
+5,
+12
+]
+]
+},
+"container-title": [
+"2023 4th International Conference on Computer Vision, Image and Deep Learning (CVIDL)"
+],
+"type": "proceedings-article"
+},
+{
+"DOI": "10.1109/cvprw.2018.00116",
+"title": [
+"Recursive Deep Residual Learning for Single Image Dehazing"
+],
+"author": [
+{
+"family": "Du",
+"given": "Yixin"
+},
+{
+"family": "Li",
+"given": "Xin"
+}
+],
+"issued": {
+"date-parts": [
+[
+2018,
+6
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2018,
+6
+]
+]
+},
+"container-title": [
+"2018 IEEE/CVF Conference on Computer Vision and Pattern Recognition Workshops (CVPRW)"
+],
+"type": "proceedings-article"
+},
+{
+"DOI": "10.1016/c2024-0-02169-8",
+"title": [
+"Deep Learning for Image Recognition"
+],
+"issued": {
+"date-parts": [
+[
+2026
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2026
+]
+]
+},
+"type": "edited-book"
+},
+{
+"DOI": "10.1201/9781003366249-1",
+"title": [
+"Medical Image Detection and Recognition Using Machine Learning and Deep Learning"
+],
+"author": [
+{
+"family": "Arun Anoop",
+"given": "M."
+},
+{
+"family": "Karthikeyan",
+"given": "P."
+},
+{
+"family": "Poonkuntran",
+"given": "S."
+}
+],
+"issued": {
+"date-parts": [
+[
+2023,
+10,
+16
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2023,
+10,
+16
+]
+]
+},
+"container-title": [
+"Machine Learning and Deep Learning Techniques for Medical Image Recognition"
+],
+"type": "book-chapter"
+}
+]
+}
+},
+"https://api.crossref.org/works?query.bibliographic=Ileal-lymphoid-nodular%20hyperplasia%2C%20non-specific%20colitis%2C%20and%20pervasive%20developmental%20disorder%20in%20children%20A.%20J.%20Wakefield&rows=8&select=DOI,title,subtitle,author,issued,published-print,published-online,container-title,type,updated-by": {
+"message": {
+"items": [
+{
+"DOI": "10.1016/s0140-6736(10)60175-4",
+"title": [
+"Retraction—Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children"
+],
+"author": [
+{
+"family": "The Editors of The Lancet"
+}
+],
+"issued": {
+"date-parts": [
+[
+2010,
+2
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2010,
+2
+]
+]
+},
+"container-title": [
+"The Lancet"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.1016/s0140-6736(05)77837-5",
+"title": [
+"Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children"
+],
+"author": [
+{
+"family": "Sabra",
+"given": "Aderbal"
+},
+{
+"family": "Bellanti",
+"given": "Joseph A"
+},
+{
+"family": "Colón",
+"given": "Angel R"
+}
+],
+"issued": {
+"date-parts": [
+[
+1998,
+7
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+1998,
+7
+]
+]
+},
+"container-title": [
+"The Lancet"
+],
+"type": "journal-article"
+},
+{
+"published-print": {
+"date-parts": [
+[
+1998,
+2
+]
+]
+},
+"DOI": "10.1016/s0140-6736(97)11096-0",
+"type": "journal-article",
+"title": [
+"RETRACTED: Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children"
+],
+"author": [
+{
+"family": "Wakefield",
+"given": "AJ"
+},
+{
+"family": "Murch",
+"given": "SH"
+},
+{
+"family": "Anthony",
+"given": "A"
+},
+{
+"family": "Linnell",
+"given": "J"
+},
+{
+"family": "Casson",
+"given": "DM"
+},
+{
+"family": "Malik",
+"given": "M"
+},
+{
+"family": "Berelowitz",
+"given": "M"
+},
+{
+"family": "Dhillon",
+"given": "AP"
+},
+{
+"family": "Thomson",
+"given": "MA"
+},
+{
+"family": "Harvey",
+"given": "P"
+},
+{
+"family": "Valentine",
+"given": "A"
+},
+{
+"family": "Davies",
+"given": "SE"
+},
+{
+"family": "Walker-Smith",
+"given": "JA"
+}
+],
+"updated-by": [
+{
+"type": "correction",
+"DOI": "10.1016/s0140-6736(04)15715-2"
+},
+{
+"type": "retraction",
+"DOI": "10.1016/s0140-6736(10)60175-4"
+}
+],
+"container-title": [
+"The Lancet"
+],
+"issued": {
+"date-parts": [
+[
+1998,
+2
+]
+]
+}
+},
+{
+"DOI": "10.1016/s0140-6736(02)08948-1",
+"title": [
+"MMR vaccination, ileal lymphoid nodular hyperplasia, and pervasive developmental disorder"
+],
+"author": [
+{
+"family": "Hendrickson",
+"given": "Barbara A"
+},
+{
+"family": "Turner",
+"given": "Jerrold R"
+}
+],
+"issued": {
+"date-parts": [
+[
+2002,
+6
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2002,
+6
+]
+]
+},
+"container-title": [
+"The Lancet"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.1016/s0016-5085(01)82543-9",
+"title": [
+"Persistent messles virus (MV) infection of lleal lymphoid tissue in children with lise-colonic lymphoid nodular hyperplasia, entero-colitis and developmental disorder"
+],
+"author": [
+{
+"family": "UHLMANN",
+"given": "V"
+},
+{
+"family": "MARTIN",
+"given": "C"
+},
+{
+"family": "SHIELS",
+"given": "O"
+},
+{
+"family": "ANTHONY",
+"given": "A"
+},
+{
+"family": "FOGARTY",
+"given": "M"
+},
+{
+"family": "MURCH",
+"given": "S"
+},
+{
+"family": "THOMSON",
+"given": "M"
+},
+{
+"family": "WALKERSMITH",
+"given": "J"
+},
+{
+"family": "WAKEFIELD",
+"given": "A"
+},
+{
+"family": "OLEARY",
+"given": "J"
+}
+],
+"issued": {
+"date-parts": [
+[
+2001,
+4
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2001,
+4
+]
+]
+},
+"container-title": [
+"Gastroenterology"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.1016/s0016-5085(08)82543-7",
+"title": [
+"Persistent messles virus (MV) infection of lleal lymphoid tissue in children with lise-colonic lymphoid nodular hyperplasia, entero-colitis and developmental disorder"
+],
+"author": [
+{
+"family": "Uhlmann",
+"given": "Volker"
+},
+{
+"family": "Martin",
+"given": "Cara"
+},
+{
+"family": "Shiels",
+"given": "Orla"
+},
+{
+"family": "Anthony",
+"given": "Andrew"
+},
+{
+"family": "Fogarty",
+"given": "Maria"
+},
+{
+"family": "Murch",
+"given": "Simon"
+},
+{
+"family": "Thomson",
+"given": "Mike"
+},
+{
+"family": "Walker-Smith",
+"given": "John A."
+},
+{
+"family": "Wakefield",
+"given": "Andrew J."
+},
+{
+"family": "O'Leary",
+"given": "John J."
+}
+],
+"issued": {
+"date-parts": [
+[
+2001,
+4
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2001,
+4
+]
+]
+},
+"container-title": [
+"Gastroenterology"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.1097/00005176-199700002-00048",
+"title": [
+"Ileal lymphoid nodular hyperplasia, non-specific colitis and regressive behavioural disorder: a new syndrome?"
+],
+"subtitle": [
+""
+],
+"author": [
+{
+"family": "Wakefield",
+"given": "A J"
+},
+{
+"family": "Murch",
+"given": "S H"
+},
+{
+"family": "Anthony",
+"given": "A"
+},
+{
+"family": "Linnell",
+"given": "J"
+},
+{
+"family": "Casson",
+"given": "D M"
+},
+{
+"family": "Malik",
+"given": "M"
+},
+{
+"family": "Berelowitz",
+"given": "M"
+},
+{
+"family": "Dhillon",
+"given": "A P"
+},
+{
+"family": "Thomson",
+"given": "M A"
+},
+{
+"family": "Harvey",
+"given": "P"
+},
+{
+"family": "Valentine",
+"given": "A"
+},
+{
+"family": "Davies",
+"given": "S E"
+},
+{
+"family": "Walker-Smith",
+"given": "J A"
+}
+],
+"issued": {
+"date-parts": [
+[
+1997
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+1997
+]
+]
+},
+"container-title": [
+"Journal of Pediatric Gastroenterology &amp; Nutrition"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.1097/00005176-199700002-00049",
+"title": [
+"Ileo-caecal lymphoid nodular hyperplasia non-specific ileo-colitis with regressive behavioural disorder and food intolerance: A case study."
+],
+"subtitle": [
+""
+],
+"author": [
+{
+"family": "Walker-Smith",
+"given": "J A"
+},
+{
+"family": "Davies",
+"given": "S E"
+},
+{
+"family": "Murch",
+"given": "S H"
+},
+{
+"family": "Wakefield",
+"given": "A J"
+}
+],
+"issued": {
+"date-parts": [
+[
+1997
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+1997
+]
+]
+},
+"container-title": [
+"Journal of Pediatric Gastroenterology &amp; Nutrition"
+],
+"type": "journal-article"
+}
+]
+}
+},
+"https://api.crossref.org/works?query.bibliographic=%ED%95%9C%EA%B5%AD%EC%96%B4%20%EB%8C%80%ED%99%94%20%EC%9A%94%EC%95%BD%20%EB%AA%A8%EB%8D%B8%EC%9D%98%20%EC%82%AC%EC%8B%A4%EC%84%B1%20%ED%8F%89%EA%B0%80%EC%97%90%20%EA%B4%80%ED%95%9C%20%EC%97%B0%EA%B5%AC%20%EC%9D%B4%EC%88%98%EB%AF%BC&rows=8&select=DOI,title,subtitle,author,issued,published-print,published-online,container-title,type,updated-by": {
+"message": {
+"items": [
+{
+"DOI": "10.18209/iakle.2019.30.2.113",
+"title": [
+"한국어 학습자의 일상적 대화 구성에 관한 연구 -대화의 주제와 응집성을 중심으로-"
+],
+"author": [
+{
+"family": "이경"
+}
+],
+"issued": {
+"date-parts": [
+[
+2019,
+6
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2019,
+6
+]
+]
+},
+"container-title": [
+"Journal of Korean Language Education"
+],
+"type": "journal-article"
+},
+{
+"published-print": {
+"date-parts": [
+[
+2022,
+8,
+31
+]
+]
+},
+"DOI": "10.37727/jkdas.2022.24.4.1381",
+"type": "journal-article",
+"title": [
+"손해보험회사 효율성 및 수익성 평가에 관한 연구"
+],
+"author": [
+{
+"name": "The Korean Data Analysis Society"
+},
+{
+"family": "정",
+"given": "중영"
+}
+],
+"published-online": {
+"date-parts": [
+[
+2022,
+8,
+31
+]
+]
+},
+"container-title": [
+"The Korean Data Analysis Society"
+],
+"issued": {
+"date-parts": [
+[
+2022,
+8,
+31
+]
+]
+}
+},
+{
+"published-print": {
+"date-parts": [
+[
+2023,
+6,
+30
+]
+]
+},
+"DOI": "10.52636/kl.72.3",
+"type": "journal-article",
+"title": [
+"Possibility of Generative AI to Improve Korean Learners’ Conversational Ability"
+],
+"author": [
+{
+"family": "Lee",
+"given": "Nam-Ho"
+},
+{
+"family": "Cha",
+"given": "Jun-Woo"
+}
+],
+"published-online": {
+"date-parts": [
+[
+2023,
+6,
+30
+]
+]
+},
+"container-title": [
+"Korean Language"
+],
+"issued": {
+"date-parts": [
+[
+2023,
+6,
+30
+]
+]
+}
+},
+{
+"published-print": {
+"date-parts": [
+[
+2008,
+2,
+29
+]
+]
+},
+"DOI": "10.17296/korbil.2008..36.167",
+"type": "journal-article",
+"title": [
+"A Sociolinguistic Study on Constructing of Conversations in Korean Language Textbooks: Focused on the Organization of Telephone Conversations"
+],
+"author": [
+{
+"name": "The Korean Society Of Bilingualism"
+},
+{
+"family": "Bang",
+"given": "Yoo Hei Sook"
+}
+],
+"published-online": {
+"date-parts": [
+[
+2008,
+2,
+29
+]
+]
+},
+"container-title": [
+"The Korean Society of Bilingualism"
+],
+"issued": {
+"date-parts": [
+[
+2008,
+2,
+29
+]
+]
+}
+},
+{
+"published-print": {
+"date-parts": [
+[
+2024,
+9,
+30
+]
+]
+},
+"DOI": "10.19033/sks.2024.9.85.1",
+"type": "journal-article",
+"title": [
+"An Authenticity Study of ‘Ordering Food’ Dialogues in Korean Language Textbooks"
+],
+"author": [
+{
+"family": "Lee",
+"given": "Youn-Hee"
+}
+],
+"published-online": {
+"date-parts": [
+[
+2024,
+9,
+30
+]
+]
+},
+"container-title": [
+"Korean Semantics"
+],
+"issued": {
+"date-parts": [
+[
+2024,
+9,
+30
+]
+]
+}
+},
+{
+"DOI": "10.30974/kaice.2024.13.1.19",
+"title": [
+"Analysis of Research Trends and Implications on the Evaluation of Korean Writing Education in KCI"
+],
+"author": [
+{
+"name": "동아대학교 조교수"
+},
+{
+"family": "Jeon",
+"given": "Dae Il"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024,
+1,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2024,
+1,
+31
+]
+]
+},
+"container-title": [
+"The Jounal of Cultural Exchange"
+],
+"type": "journal-article"
+},
+{
+"published-print": {
+"date-parts": [
+[
+2026,
+9,
+30
+]
+]
+},
+"DOI": "10.19033/sks.2026.9.93.199",
+"type": "journal-article",
+"title": [
+"The Study on Korean Maxim Mitigation Expressions"
+],
+"author": [
+{
+"family": "Park",
+"given": "sieun"
+}
+],
+"published-online": {
+"date-parts": [
+[
+2026,
+9,
+30
+]
+]
+},
+"container-title": [
+"Korean Semantics"
+],
+"issued": {
+"date-parts": [
+[
+2026,
+9,
+30
+]
+]
+}
+},
+{
+"DOI": "10.5626/jok.2025.52.2.132",
+"title": [
+"An Experimental Study on the Text Generation Capability for Chart Image Descriptions in Korean SLLM"
+],
+"author": [
+{
+"family": "An",
+"given": "Hyojun"
+},
+{
+"family": "Choi",
+"given": "Sungpil"
+}
+],
+"issued": {
+"date-parts": [
+[
+2025,
+2,
+28
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2025,
+2,
+28
+]
+]
+},
+"container-title": [
+"Journal of KIISE"
+],
+"type": "journal-article"
+}
+]
+}
+},
+"https://api.datacite.org/dois?query=titles.title%3A(%22%ED%95%9C%EA%B5%AD%EC%96%B4%22%20AND%20%22%EB%AA%A8%EB%8D%B8%EC%9D%98%22%20AND%20%22%EC%82%AC%EC%8B%A4%EC%84%B1%22%20AND%20%22%ED%8F%89%EA%B0%80%EC%97%90%22)%20AND%20creators.name%3A(%22%EC%9D%B4%EC%88%98%EB%AF%BC%22)&page%5Bsize%5D=8": {
+"data": []
+},
+"https://api.datacite.org/dois?query=titles.title%3A(%22%ED%95%9C%EA%B5%AD%EC%96%B4%22%20AND%20%22%EB%AA%A8%EB%8D%B8%EC%9D%98%22%20AND%20%22%EC%82%AC%EC%8B%A4%EC%84%B1%22%20AND%20%22%ED%8F%89%EA%B0%80%EC%97%90%22)&page%5Bsize%5D=8": {
+"data": []
+},
+"https://api.semanticscholar.org/graph/v1/paper/search/match?query=%ED%95%9C%EA%B5%AD%EC%96%B4%20%EB%8C%80%ED%99%94%20%EC%9A%94%EC%95%BD%20%EB%AA%A8%EB%8D%B8%EC%9D%98%20%EC%82%AC%EC%8B%A4%EC%84%B1%20%ED%8F%89%EA%B0%80%EC%97%90%20%EA%B4%80%ED%95%9C%20%EC%97%B0%EA%B5%AC&fields=title,year,venue,externalIds,authors,publicationTypes,publicationVenue,journal": null,
+"https://api.crossref.org/works?query.bibliographic=Attention%20is%20all%20you%20need%20M.%20Okonkwo&rows=8&select=DOI,title,subtitle,author,issued,published-print,published-online,container-title,type,updated-by": {
+"message": {
+"items": [
+{
+"published-print": {
+"date-parts": [
+[
+2025
+]
+]
+},
+"DOI": "10.1007/978-3-031-84300-6_13",
+"type": "book-chapter",
+"title": [
+"Is Attention All You Need?"
+],
+"author": [
+{
+"family": "Mineault",
+"given": "Patrick"
+}
+],
+"published-online": {
+"date-parts": [
+[
+2025,
+7,
+16
+]
+]
+},
+"container-title": [
+"From Human Attention to Computational Attention"
+],
+"issued": {
+"date-parts": [
+[
+2025
+]
+]
+}
+},
+{
+"DOI": "10.2139/ssrn.4993784",
+"title": [
+"Attention Is All You Need: An Analysis Of The Valuation Of Artificial Intelligence Tokens"
+],
+"author": [
+{
+"family": "Akpan",
+"given": "Mfon"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024
+]
+]
+},
+"type": "posted-content"
+},
+{
+"DOI": "10.5040/9781350101272.00000005",
+"title": [
+"All You Need Is LSD"
+],
+"author": [
+{
+"family": "Butler",
+"given": "Leo"
+}
+],
+"issued": {
+"date-parts": [
+[
+2018
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2018
+]
+]
+},
+"container-title": [
+"All You Need Is LSD"
+],
+"type": "other"
+},
+{
+"DOI": "10.2139/ssrn.5967774",
+"title": [
+"Attention is All You Need... Unless You Are a CISO: The Inherent Incompatibility Between Transformer Architectures and Zero-Trust Environments"
+],
+"author": [
+{
+"family": "Canale",
+"given": "Giuseppe"
+}
+],
+"issued": {
+"date-parts": [
+[
+2026
+]
+]
+},
+"type": "posted-content"
+},
+{
+"DOI": "10.2139/ssrn.7137418",
+"title": [
+"Year 2026: Attention to AI Over-Reliance is All You Need in AI Education!"
+],
+"author": [
+{
+"family": "Teo",
+"given": "Tee Hui"
+}
+],
+"issued": {
+"date-parts": [
+[
+2026
+]
+]
+},
+"type": "posted-content"
+},
+{
+"DOI": "10.21203/rs.3.rs-10916252/v1",
+"title": [
+"One Vector Is All You Need for O(1) Self-Attention: The Ocean State"
+],
+"author": [
+{
+"family": "YU",
+"given": "SHUYUAN"
+}
+],
+"issued": {
+"date-parts": [
+[
+2026,
+9,
+4
+]
+]
+},
+"type": "posted-content"
+},
+{
+"DOI": "10.1093/bib/bbag239",
+"title": [
+"Correction to: Attention is all you need: utilizing attention in AI-enabled drug discovery"
+],
+"issued": {
+"date-parts": [
+[
+2026,
+3,
+1
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2026,
+3,
+1
+]
+]
+},
+"published-online": {
+"date-parts": [
+[
+2026,
+4,
+30
+]
+]
+},
+"container-title": [
+"Briefings in Bioinformatics"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.2139/ssrn.6096874",
+"title": [
+"Attention via Synaptic Plasticity is All You Need A Biologically Inspired Spiking Neuromorphic Transformer"
+],
+"author": [
+{
+"family": "Kumar",
+"given": "Ankush"
+},
+{
+"family": "Mondal",
+"given": "Kallol"
+}
+],
+"issued": {
+"date-parts": [
+[
+2026
+]
+]
+},
+"type": "posted-content"
+}
+]
+}
+},
+"https://api.datacite.org/dois?query=titles.title%3A(%22Attention%22%20AND%20%22all%22%20AND%20%22you%22%20AND%20%22need%22)%20AND%20creators.name%3A(%22Okonkwo%22)&page%5Bsize%5D=8": {
+"data": []
+},
+"https://api.datacite.org/dois?query=titles.title%3A(%22Attention%22%20AND%20%22all%22%20AND%20%22you%22%20AND%20%22need%22)&page%5Bsize%5D=8": {
+"data": [
+{
+"attributes": {
+"doi": "10.5281/zenodo.24955908",
+"creators": [
+{
+"name": "Lőrinczy, Ildikó",
+"familyName": "Lőrinczy",
+"givenName": "Ildikó"
+}
+],
+"titles": [
+{
+"title": "Attention Is All You Need 2.0: Cognitive Gacha, AI Mentorship, and the Universal Knowledge Passport Ecosystem"
+}
+],
+"publisher": "Zenodo",
+"container": {},
+"publicationYear": 2026,
+"types": {
+"schemaOrg": "ScholarlyArticle",
+"resourceTypeGeneral": "Text",
+"citeproc": "article-journal",
+"bibtex": "article",
+"ris": "RPRT",
+"resourceType": "Working paper"
+}
+}
+},
+{
+"attributes": {
+"doi": "10.5281/zenodo.24531071",
+"creators": [
+{
+"name": "Lőrinczy, Ildikó",
+"familyName": "Lőrinczy",
+"givenName": "Ildikó"
+}
+],
+"titles": [
+{
+"title": "Attention Is All You Need 2.0: Cognitive Gacha, AI Mentorship, and the Universal Knowledge Passport Ecosystem"
+}
+],
+"publisher": "Zenodo",
+"container": {},
+"publicationYear": 2026,
+"types": {
+"schemaOrg": "ScholarlyArticle",
+"resourceTypeGeneral": "Text",
+"citeproc": "article-journal",
+"bibtex": "article",
+"ris": "RPRT",
+"resourceType": "Working paper"
+}
+}
+},
+{
+"attributes": {
+"doi": "10.5281/zenodo.24626175",
+"creators": [
+{
+"name": "Lőrinczy, Ildikó",
+"familyName": "Lőrinczy",
+"givenName": "Ildikó"
+}
+],
+"titles": [
+{
+"title": "Attention Is All You Need 2.0: 认知抽卡、AI导师与通用知识护照生态系统"
+}
+],
+"publisher": "Zenodo",
+"container": {},
+"publicationYear": 2026,
+"types": {
+"schemaOrg": "ScholarlyArticle",
+"resourceTypeGeneral": "Text",
+"citeproc": "article-journal",
+"bibtex": "article",
+"ris": "RPRT",
+"resourceType": "Working paper"
+}
+}
+},
+{
+"attributes": {
+"doi": "10.5281/zenodo.24955716",
+"creators": [
+{
+"name": "Lőrinczy, Ildikó",
+"familyName": "Lőrinczy",
+"givenName": "Ildikó"
+}
+],
+"titles": [
+{
+"title": "Attention Is All You Need 2.0: 认知抽卡、AI导师与通用知识护照生态系统"
+}
+],
+"publisher": "Zenodo",
+"container": {},
+"publicationYear": 2026,
+"types": {
+"schemaOrg": "ScholarlyArticle",
+"resourceTypeGeneral": "Text",
+"citeproc": "article-journal",
+"bibtex": "article",
+"ris": "RPRT",
+"resourceType": "Working paper"
+}
+}
+},
+{
+"attributes": {
+"doi": "10.5281/zenodo.24865342",
+"creators": [
+{
+"name": "Lőrinczy, Ildikó",
+"familyName": "Lőrinczy",
+"givenName": "Ildikó"
+}
+],
+"titles": [
+{
+"title": "Attention Is All You Need 2.0: 认知抽卡、AI导师与通用知识护照生态系统"
+}
+],
+"publisher": "Zenodo",
+"container": {},
+"publicationYear": 2026,
+"types": {
+"schemaOrg": "ScholarlyArticle",
+"resourceTypeGeneral": "Text",
+"citeproc": "article-journal",
+"bibtex": "article",
+"ris": "RPRT",
+"resourceType": "Working paper"
+}
+}
+},
+{
+"attributes": {
+"doi": "10.5281/zenodo.24802854",
+"creators": [
+{
+"name": "Lőrinczy, Ildikó",
+"familyName": "Lőrinczy",
+"givenName": "Ildikó"
+}
+],
+"titles": [
+{
+"title": "Attention Is All You Need 2.0: Cognitive Gacha, AI Mentorship, and the Universal Knowledge Passport Ecosystem"
+}
+],
+"publisher": "Zenodo",
+"container": {},
+"publicationYear": 2026,
+"types": {
+"schemaOrg": "ScholarlyArticle",
+"resourceTypeGeneral": "Text",
+"citeproc": "article-journal",
+"bibtex": "article",
+"ris": "RPRT",
+"resourceType": "Working paper"
+}
+}
+},
+{
+"attributes": {
+"doi": "10.5281/zenodo.24450150",
+"creators": [
+{
+"name": "Garcia Traba, Ariel H.",
+"familyName": "Garcia Traba",
+"givenName": "Ariel H."
+}
+],
+"titles": [
+{
+"title": "Dimension Is All You Need: High-Dimensional Continuous Manifold Computing and Stiefel Retractions Beyond the 1D Attention Bottleneck"
+}
+],
+"publisher": "Zenodo",
+"container": {},
+"publicationYear": 2026,
+"types": {
+"schemaOrg": "ScholarlyArticle",
+"resourceTypeGeneral": "Text",
+"citeproc": "article-journal",
+"bibtex": "article",
+"ris": "RPRT",
+"resourceType": ""
+}
+}
+},
+{
+"attributes": {
+"doi": "10.5281/zenodo.24013069",
+"creators": [
+{
+"name": "Garcia Traba, Ariel H.",
+"familyName": "Garcia Traba",
+"givenName": "Ariel H."
+}
+],
+"titles": [
+{
+"title": "Dimension Is All You Need: High-Dimensional Continuous Manifold Computing and Stiefel Retractions Beyond the 1D Attention Bottleneck"
+}
+],
+"publisher": "Zenodo",
+"container": {},
+"publicationYear": 2026,
+"types": {
+"schemaOrg": "ScholarlyArticle",
+"resourceTypeGeneral": "Text",
+"citeproc": "article-journal",
+"bibtex": "article",
+"ris": "RPRT",
+"resourceType": ""
+}
+}
+}
+]
+},
+"https://api.semanticscholar.org/graph/v1/paper/search/match?query=Attention%20is%20all%20you%20need&fields=title,year,venue,externalIds,authors,publicationTypes,publicationVenue,journal": {
+"data": [
+{
+"paperId": "204e3073870fae3d05bcbc2f6a8e263d9b72e776",
+"externalIds": {
+"DBLP": "conf/nips/VaswaniSPUJGKP17",
+"MAG": "2963403868",
+"ArXiv": "1706.03762",
+"DOI": "10.48550/arXiv.1706.03762",
+"CorpusId": 13756489
+},
+"publicationVenue": {
+"id": "d9720b90-d60b-48bc-9df8-87a30b9a60dd",
+"name": "Neural Information Processing Systems",
+"type": "conference",
+"alternate_names": [
+"Neural Inf Process Syst",
+"NeurIPS",
+"NIPS"
+],
+"url": "http://neurips.cc/"
+},
+"title": "Attention is All you Need",
+"venue": "Neural Information Processing Systems",
+"year": 2017,
+"publicationTypes": [
+"JournalArticle",
+"Conference"
+],
+"journal": {
+"pages": "5998-6008"
+},
+"authors": [
+{
+"authorId": "40348417",
+"name": "Ashish Vaswani"
+},
+{
+"authorId": "1846258",
+"name": "Noam Shazeer"
+},
+{
+"authorId": "3877127",
+"name": "N. Parmar"
+},
+{
+"authorId": "39328010",
+"name": "J. Uszkoreit"
+},
+{
+"authorId": "145024664",
+"name": "L. Jones"
+},
+{
+"authorId": "19177000",
+"name": "Aidan N. Gomez"
+},
+{
+"authorId": "40527594",
+"name": "L. Kaiser"
+},
+{
+"authorId": "3443442",
+"name": "I. Polosukhin"
+}
+],
+"matchScore": 133.08513
+}
+]
+},
+"https://api.crossref.org/works?query.bibliographic=Adam%3A%20A%20method%20for%20stochastic%20optimization%20D.%20P.%20Kingma&rows=8&select=DOI,title,subtitle,author,issued,published-print,published-online,container-title,type,updated-by": {
+"message": {
+"items": [
+{
+"DOI": "10.32614/cran.package.madgrad",
+"title": [
+"madgrad: 'MADGRAD' Method for Stochastic Optimization"
+],
+"author": [
+{
+"family": "Falbel",
+"given": "Daniel"
+}
+],
+"issued": {
+"date-parts": [
+[
+2021,
+5,
+10
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2021,
+5,
+10
+]
+]
+},
+"container-title": [
+"CRAN: Contributed Packages"
+],
+"type": "dataset"
+},
+{
+"DOI": "10.1201/9781003240167-10",
+"title": [
+"Stochastic Trust Region Inexact Newton Method"
+],
+"author": [
+{
+"family": "Chauhan",
+"given": "Vinod Kumar"
+}
+],
+"issued": {
+"date-parts": [
+[
+2021,
+10,
+18
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2021,
+10,
+18
+]
+]
+},
+"container-title": [
+"Stochastic Optimization for Large-scale Machine Learning"
+],
+"type": "book-chapter"
+},
+{
+"DOI": "10.52202/079017-0346",
+"title": [
+"On Convergence of Adam for Stochastic Optimization under Relaxed Assumptions"
+],
+"author": [
+{
+"family": "Hong",
+"given": "Yusu"
+},
+{
+"family": "Lin",
+"given": "Junhong"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2024
+]
+]
+},
+"container-title": [
+"Advances in Neural Information Processing Systems 37"
+],
+"type": "proceedings-article"
+},
+{
+"DOI": "10.69829/oper-026-0301-ta03",
+"title": [
+"The stochastic projected gradient method for optimization problems on Hadamard manifolds"
+],
+"issued": {
+"date-parts": [
+[
+2026,
+4,
+1
+]
+]
+},
+"published-online": {
+"date-parts": [
+[
+2026,
+4,
+1
+]
+]
+},
+"container-title": [
+"Optimization Eruditorum"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.3386/t0309",
+"title": [
+"The Method of Endogenous Gridpoints for Solving Dynamic Stochastic Optimization Problems"
+],
+"author": [
+{
+"family": "Carroll",
+"given": "Christopher"
+}
+],
+"issued": {
+"date-parts": [
+[
+2005,
+6
+]
+]
+},
+"published-online": {
+"date-parts": [
+[
+2005,
+6
+]
+]
+},
+"type": "report"
+},
+{
+"DOI": "10.2139/ssrn.4949746",
+"title": [
+"Topology-Informed Derivative-Free Stochastic Optimization Method"
+],
+"author": [
+{
+"family": "Wen",
+"given": "Ching-Mei"
+},
+{
+"family": "Ierapetritou",
+"given": "Marianthi"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024
+]
+]
+},
+"type": "posted-content"
+},
+{
+"published-print": {
+"date-parts": [
+[
+2021,
+1
+]
+]
+},
+"DOI": "10.1137/19m1263443",
+"type": "journal-article",
+"title": [
+"Convergence and Dynamical Behavior of the ADAM Algorithm for Nonconvex Stochastic Optimization"
+],
+"author": [
+{
+"family": "Barakat",
+"given": "Anas"
+},
+{
+"family": "Bianchi",
+"given": "Pascal"
+}
+],
+"published-online": {
+"date-parts": [
+[
+2021,
+1,
+13
+]
+]
+},
+"container-title": [
+"SIAM Journal on Optimization"
+],
+"issued": {
+"date-parts": [
+[
+2021,
+1
+]
+]
+}
+},
+{
+"published-print": {
+"date-parts": [
+[
+2014,
+6,
+3
+]
+]
+},
+"DOI": "10.1080/01630563.2013.837068",
+"type": "journal-article",
+"title": [
+"Stochastic Theta Method for a Reflected Stochastic Differential Equation"
+],
+"author": [
+{
+"family": "Zhang",
+"given": "Haisen"
+}
+],
+"published-online": {
+"date-parts": [
+[
+2014,
+4
+]
+]
+},
+"container-title": [
+"Numerical Functional Analysis and Optimization"
+],
+"issued": {
+"date-parts": [
+[
+2014,
+4
+]
+]
+}
+}
+]
+}
+},
+"https://api.datacite.org/dois?query=titles.title%3A(%22Adam%22%20AND%20%22method%22%20AND%20%22for%22%20AND%20%22stochastic%22%20AND%20%22optimization%22)%20AND%20creators.name%3A(%22Kingma%22)&page%5Bsize%5D=8": {
+"data": [
+{
+"attributes": {
+"doi": "10.48550/arxiv.1412.6980",
+"creators": [
+{
+"name": "Kingma, Diederik P.",
+"familyName": "Kingma",
+"givenName": "Diederik P."
+},
+{
+"name": "Ba, Jimmy",
+"familyName": "Ba",
+"givenName": "Jimmy"
+}
+],
+"titles": [
+{
+"title": "Adam: A Method for Stochastic Optimization"
+}
+],
+"publisher": "arXiv",
+"container": {},
+"publicationYear": 2014,
+"types": {
+"schemaOrg": "CreativeWork",
+"resourceTypeGeneral": "Preprint",
+"citeproc": "article",
+"bibtex": "misc",
+"ris": "GEN",
+"resourceType": "Article"
+}
+}
+}
+]
+},
+"https://api.crossref.org/works?query.bibliographic=%EB%94%A5%EB%9F%AC%EB%8B%9D%EC%9D%84%20%EC%9D%B4%EC%9A%A9%ED%95%9C%20%ED%99%94%ED%95%A9%EB%AC%BC-%EB%8B%A8%EB%B0%B1%EC%A7%88%20%EC%83%81%ED%98%B8%EC%9E%91%EC%9A%A9%20%EC%98%88%EC%B8%A1%20%EC%84%9C%EC%83%81%EB%AF%BC&rows=8&select=DOI,title,subtitle,author,issued,published-print,published-online,container-title,type,updated-by": {
+"message": {
+"items": [
+{
+"DOI": "10.5626/jok.2019.46.10.1054",
+"title": [
+"Prediction of Compound-Protein Interactions Using Deep Learning"
+],
+"author": [
+{
+"family": "Seo",
+"given": "Sangmin"
+},
+{
+"family": "Ahn",
+"given": "Jaegyoon"
+}
+],
+"issued": {
+"date-parts": [
+[
+2019,
+10,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2019,
+10,
+31
+]
+]
+},
+"container-title": [
+"Journal of KIISE"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.5626/ktcp.2023.29.4.178",
+"title": [
+"Predicting Protein-Protein Interactions and Drug-Target Interactions via Protein Similarity Measurement Based on Word Embeddings"
+],
+"author": [
+{
+"family": "Jung",
+"given": "Yi-Sue"
+},
+{
+"family": "Kim",
+"given": "Yoonbee"
+},
+{
+"family": "Cho",
+"given": "Young-Rae"
+}
+],
+"issued": {
+"date-parts": [
+[
+2023,
+4,
+30
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2023,
+4,
+30
+]
+]
+},
+"container-title": [
+"KIISE Transactions on Computing Practices"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.3745/kipstb.2006.13b.1.001",
+"title": [
+"Modular neural network in prediction of protein function"
+],
+"author": [
+{
+"family": "Hwang",
+"given": "Doo-Sung"
+}
+],
+"issued": {
+"date-parts": [
+[
+2006,
+2,
+1
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2006,
+2,
+1
+]
+]
+},
+"container-title": [
+"The KIPS Transactions:PartB"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.5626/jok.2021.48.2.234",
+"title": [
+"Predicting Chemical Structure of Drugs Using Deep Learning"
+],
+"author": [
+{
+"family": "Ko",
+"given": "Soohyun"
+},
+{
+"family": "Park",
+"given": "Chihyun"
+},
+{
+"family": "Ahn",
+"given": "Jaegyoon"
+}
+],
+"issued": {
+"date-parts": [
+[
+2021,
+2,
+28
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2021,
+2,
+28
+]
+]
+},
+"container-title": [
+"Journal of KIISE"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.3745/kipstd.2003.10d.4.679",
+"title": [
+"Implementation of Protein Motif Prediction System Using integrated Motif Resources"
+],
+"issued": {
+"date-parts": [
+[
+2003,
+8,
+1
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2003,
+8,
+1
+]
+]
+},
+"container-title": [
+"The KIPS Transactions:PartD"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.7465/jkdi.2023.34.4.607",
+"title": [
+"Rainfall peak prediction using deep learning"
+],
+"author": [
+{
+"family": "Kim",
+"given": "Seunghawk"
+},
+{
+"family": "Kim",
+"given": "Gwangseob"
+},
+{
+"family": "Lee",
+"given": "Kyeong-Eun"
+}
+],
+"issued": {
+"date-parts": [
+[
+2023,
+7,
+31
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2023,
+7,
+31
+]
+]
+},
+"container-title": [
+"Journal of the Korean Data And Information Science Society"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.3745/kipstd.2002.9d.6.1091",
+"title": [
+"Development of an Organism-specific Protein Interaction Database with Supplementary Data from the Web Sources"
+],
+"issued": {
+"date-parts": [
+[
+2002,
+12,
+1
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2002,
+12,
+1
+]
+]
+},
+"container-title": [
+"The KIPS Transactions:PartD"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.3745/kipstd.2012.19d.1.021",
+"title": [
+"Prediction of Protein-Protein Interaction Sites Based on 3D Surface Patches Using SVM"
+],
+"author": [
+{
+"family": "Park",
+"given": "Sung-Hee"
+},
+{
+"family": "Hansen",
+"given": "Bjorn"
+}
+],
+"issued": {
+"date-parts": [
+[
+2012,
+2,
+29
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2012,
+2,
+29
+]
+]
+},
+"container-title": [
+"The KIPS Transactions:PartD"
+],
+"type": "journal-article"
+}
+]
+}
+},
+"https://api.datacite.org/dois?query=titles.title%3A(%22%EB%94%A5%EB%9F%AC%EB%8B%9D%EC%9D%84%22%20AND%20%22%EC%9D%B4%EC%9A%A9%ED%95%9C%22%20AND%20%22%ED%99%94%ED%95%A9%EB%AC%BC%22%20AND%20%22%EB%8B%A8%EB%B0%B1%EC%A7%88%22%20AND%20%22%EC%83%81%ED%98%B8%EC%9E%91%EC%9A%A9%22)%20AND%20creators.name%3A(%22%EC%84%9C%EC%83%81%EB%AF%BC%22)&page%5Bsize%5D=8": {
+"data": []
+},
+"https://api.datacite.org/dois?query=titles.title%3A(%22%EB%94%A5%EB%9F%AC%EB%8B%9D%EC%9D%84%22%20AND%20%22%EC%9D%B4%EC%9A%A9%ED%95%9C%22%20AND%20%22%ED%99%94%ED%95%A9%EB%AC%BC%22%20AND%20%22%EB%8B%A8%EB%B0%B1%EC%A7%88%22%20AND%20%22%EC%83%81%ED%98%B8%EC%9E%91%EC%9A%A9%22)&page%5Bsize%5D=8": {
+"data": []
+},
+"https://api.semanticscholar.org/graph/v1/paper/search/match?query=%EB%94%A5%EB%9F%AC%EB%8B%9D%EC%9D%84%20%EC%9D%B4%EC%9A%A9%ED%95%9C%20%ED%99%94%ED%95%A9%EB%AC%BC%20%EB%8B%A8%EB%B0%B1%EC%A7%88%20%EC%83%81%ED%98%B8%EC%9E%91%EC%9A%A9%20%EC%98%88%EC%B8%A1&fields=title,year,venue,externalIds,authors,publicationTypes,publicationVenue,journal": null
+}

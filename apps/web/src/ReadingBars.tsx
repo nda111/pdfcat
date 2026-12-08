@@ -1,0 +1,50 @@
+import { Button } from '@pdfcat/ui/components/button'
+import { Segmented } from '@pdfcat/ui/components/segmented'
+import { BookOpen, ChevronLeft, ChevronRight, File as OnePage, Moon, NotebookText, RotateCcw, RotateCw, Sun, SunDim } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import type { OpenDocument } from './documents'
+import { t } from './i18n'
+import { usePageInSight, type Paper, type Spread } from './reading'
+
+/** Over what's read: which file it is */
+export const ReadingHead = ({ doc }: { doc: OpenDocument }) => <span data-reading-name className="text-foreground truncate text-sm font-semibold">{doc.name}</span>
+
+/** Under it, in the middle: which page it is */
+export function PageNumber({ doc, spread, onGo }: { doc: OpenDocument; spread: Spread; onGo: (number: number) => void }) {
+  const id = usePageInSight(), now = Math.max(0, doc.pages.findIndex((p) => p.id === id)) + 1, [text, setText] = useState<string | null>(null), step = spread === 'one' ? 1 : 2
+  useEffect(() => { setText(null) }, [now])
+  const commit = () => {
+    const n = Number.parseInt(text ?? '', 10)
+    setText(null)
+    if (Number.isFinite(n)) onGo(Math.max(1, Math.min(doc.pages.length, n)))
+  }
+  return (
+    <div role="group" aria-label={t('pageGroup')} className="flex shrink-0 items-center">
+      <Button variant="ghost" size="icon-xs" aria-label={t('pageBefore')} title={`${t('pageBefore')} (←)`} disabled={now <= 1} onClick={() => onGo(Math.max(1, now - step))}><ChevronLeft className="size-4" /></Button>
+      <input
+        aria-label={t('pageGroup')} inputMode="numeric" value={text ?? String(now)} style={{ width: `${Math.max(2, String(doc.pages.length).length) + 2}ch` }} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setText(e.target.value.replace(/\D/g, ''))} onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setText(null)
+          if (e.key === 'Enter' || e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur() }
+        }}
+        className="text-foreground hover:border-input focus-visible:border-ring focus-visible:ring-ring/40 h-6 rounded-md border border-transparent bg-transparent text-center tabular-nums transition-[border-color,box-shadow] duration-200 outline-none focus-visible:ring-3"
+      />
+      <span className="px-1 tabular-nums">/ {doc.pages.length}</span>
+      <Button variant="ghost" size="icon-xs" aria-label={t('pageAfter')} title={`${t('pageAfter')} (→)`} disabled={now >= doc.pages.length} onClick={() => onGo(Math.min(doc.pages.length, now + step))}><ChevronRight className="size-4" /></Button>
+    </div>
+  )
+}
+
+type Props = { spread: Spread; onSpread: (to: Spread) => void; paper: Paper; onPaper: (to: Paper) => void; /** only as it's seen: the document stays as it is */ onTurn: (by: 90 | -90) => void }
+
+/** And at its start: how they're shown */
+export const ReadingFoot = ({ spread, onSpread, paper, onPaper, onTurn }: Props) => (
+  <>
+    <Segmented label={t('spread')} value={spread} onChange={onSpread} options={[{ value: 'one', label: t('spreadOne'), icon: OnePage }, { value: 'two', label: t('spreadTwo'), icon: BookOpen }, { value: 'cover', label: t('spreadCover'), icon: NotebookText }]} />
+    <Segmented label={t('paperColor')} value={paper} onChange={onPaper} options={[{ value: 'light', label: t('paperLight'), icon: Sun }, { value: 'sepia', label: t('paperSepia'), icon: SunDim }, { value: 'dark', label: t('paperDark'), icon: Moon }]} />
+    <div role="group" aria-label={t('turnView')} className="flex shrink-0 items-center">
+      <Button variant="ghost" size="icon-xs" aria-label={t('turnViewLeft')} title={t('turnViewLeft')} onClick={() => onTurn(-90)}><RotateCcw className="size-3.5" /></Button>
+      <Button variant="ghost" size="icon-xs" aria-label={t('turnViewRight')} title={t('turnViewRight')} onClick={() => onTurn(90)}><RotateCw className="size-3.5" /></Button>
+    </div>
+  </>
+)

@@ -7,7 +7,7 @@ import { dropped, isOpenable, type Dragged, type Opened } from './files'
 import { t } from './i18n'
 
 /** Files dragged in from outside, anywhere on the page: what's over it now, if anything. `takes`: what can be dropped, if anything. */
-export function useFileDrop(takes: 'any' | 'images' | null, onDrop: (files: Opened[], folders: boolean) => void): Dragged | null {
+export function useFileDrop(takes: 'any' | 'images' | 'pdf' | null, onDrop: (files: Opened[], folders: boolean) => void): Dragged | null {
   const [over, setOver] = useState<Dragged | null>(null)
   const latest = useRef({ takes, onDrop })
   useEffect(() => { latest.current = { takes, onDrop } })
@@ -24,7 +24,7 @@ export function useFileDrop(takes: 'any' | 'images' | null, onDrop: (files: Open
         return
       }
       const types = [...e.dataTransfer!.items].map((i) => i.type)
-      const fits = (type: string) => isOpenable(type) && (takes === 'any' || type.startsWith('image/'))
+      const fits = (type: string) => isOpenable(type) && (takes === 'any' || (takes === 'pdf' ? type === 'application/pdf' : type.startsWith('image/')))
       const what: Dragged = !types.length || types.some(fits) ? 'usable' : types.every((type) => !type) ? 'folder' : 'other'
       e.dataTransfer!.dropEffect = what === 'other' ? 'none' : 'copy'
       setOver(what)

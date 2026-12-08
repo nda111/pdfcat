@@ -89,11 +89,13 @@ export function evened<T extends TextPiece>(pieces: T[], widthOf: (text: string)
 export function gutterOf(lines: Line[]): number | null {
   if (lines.length < 6) return null
   const left = Math.min(...lines.map((l) => l.x)), right = Math.max(...lines.map((l) => l.right))
+  // (a figure is as much as the lines it's as high as: a column may be nothing else)
+  const much = (some: Line[]) => some.reduce((n, l) => n + (l.region ? Math.max(1, (l.region.box.y1 - l.region.box.y0) / 12) : 1), 0)
   let gutter: number | null = null, least = 0.2
   for (let x = left + (right - left) * 0.25; x < left + (right - left) * 0.75; x += 3) {
     const crossing = lines.filter((l) => l.x < x - 3 && l.right > x + 3).length / lines.length
-    const before = lines.filter((l) => l.right <= x + 3).length / lines.length, after = lines.filter((l) => l.x >= x - 3).length / lines.length
-    if (crossing < least && before > 0.25 && after > 0.25) [gutter, least] = [x, crossing]
+    const before = lines.filter((l) => l.right <= x + 3), after = lines.filter((l) => l.x >= x - 3), both = much([...before, ...after]), enough = (side: Line[]) => side.length / lines.length > 0.25 || (much(side) / both > 0.25 && crossing < 0.1)
+    if (crossing < least && enough(before) && enough(after)) [gutter, least] = [x, crossing]
   }
   return gutter
 }
@@ -198,7 +200,9 @@ function withoutRunning(pages: { lines: Line[]; height: number }[]): Line[][] {
   const seen = new Map<string, number>()
   for (const { lines, height } of pages) for (const text of new Set(lines.filter((l) => edge(l, height)).map(plain))) seen.set(text, (seen.get(text) ?? 0) + 1)
   const often = Math.max(2, pages.length / 3)
-  return pages.map(({ lines, height }) => lines.filter((l) => l.region || !edge(l, height) || (!/^[-–\s]*#[-–\s]*$/.test(plain(l)) && (seen.get(plain(l)) ?? 0) < often)))
+  // (right where that is on the others, it's that: what it's read as may be something else)
+  const usual = pages.flatMap(({ lines, height }) => lines.filter((l) => !l.region && edge(l, height) && (seen.get(plain(l)) ?? 0) >= often)), there = (l: Line) => usual.some((u) => Math.abs(u.y - l.y) < 1.5 && Math.abs(u.size - l.size) < 0.4)
+  return pages.map(({ lines, height }) => lines.filter((l) => l.region || !edge(l, height) || (!/^[-–\s]*#[-–\s]*$/.test(plain(l)) && (seen.get(plain(l)) ?? 0) < often && !there(l))))
 }
 
 export const CAPTION = /^\s*(figure|fig\.|table|algorithm|그림|표|사진)\s*[\dIVX]+\s*[.:]/i
@@ -225,23 +229,40 @@ export function blocksOf(pages: { pieces: Seen[]; height: number; regions?: Regi
   return all.map((lines) => {
     const ordered = inOrder(lines), blocks: Block[] = []
     const leading = median(ordered.slice(1).map((l, i) => (l.region ? 0 : l.y - ordered[i]!.y)).filter((d) => d > 0 && d < body * 2.5)) || body * 1.2
-    let last: Line | null = null, from = { x: 0, right: 0 }
-    for (const l of ordered) {
+    // (a list of references, not a line of text that happens to start with one: the one before or after it is there too)
+    const label = (l: Line) => Number(/^\s*\[(\d{1,3})\]\s/.exec(l.text)?.[1] ?? NaN), labels = new Set(ordered.map(label).filter((n) => !isNaN(n)))
+    // What goes all across the page's columns, and what's in one of them, are never one paragraph. (The last line of what goes across may be short: there's nothing beside it then.)
+    const gutter = gutterOf(lines), across = new Set<Line>()
+    if (gutter !== null) ordered.forEach((l, i) => {
+      const before = ordered[i - 1]
+      if ((l.x < gutter - 3 && l.right > gutter + 3) || (before && across.has(before) && !l.region && !before.region && l.right <= gutter + 3 && Math.abs(l.size - before.size) < 0.12 * l.size && l.y > before.y && l.y - before.y < leading * 1.4
+        && !lines.some((o) => o.x >= gutter - 3 && Math.abs(o.y - l.y) < 0.7 * l.size))) across.add(l)
+    })
+    let last: Line | null = null, headOf = 0, from = { x: 0, right: 0 }
+    const startsOver = (l: Line, next?: Line) => !!next && !next.region && next.y > l.y && next.y - l.y < leading * 1.4 && Math.abs(next.x - from.x) < 1.5
+    for (const [at, l] of ordered.entries()) {
       if (l.region) {
         blocks.push({ kind: 'region', region: l.region, runs: l.runs, lines: [l] })
         last = null
         continue
       }
-      const runs = l.runs.map((r) => ({ ...r })), head = level(l), block = blocks.at(-1)
+      const runs = l.runs.map((r) => ({ ...r })), block = blocks.at(-1)
       const gap = last ? l.y - last.y : Infinity
+      // (a sentence in bold that goes on over some lines is no heading, though one of them is all bold)
+      const within = !!last && block?.kind === 'text' && l.size < body * 1.12 && last.runs.at(-1)!.bold && gap > 0 && gap < leading * 1.25 && Math.abs(l.x - from.x) < 1.5 && !/[.!?:]\s*$/.test(last.text)
+      const head = within ? 0 : level(l), caption = block?.kind === 'text' && CAPTION.test(block.lines[0]!.text) && !!last && (Math.abs(l.size - last.size) > 0.4 || (block.lines.length > 1 && gap > 1.2 * (block.lines[1]!.y - block.lines[0]!.y)))
       let item = head ? null : ITEM.exec(l.text)
       // (a number that only happens to be where the line starts)
       if (item?.[2] && !/^\(?[1a][.)]/.test(item[2]) && last && block?.kind === 'text' && gap > 0 && gap < leading * 1.2 && Math.abs(l.x - from.x) < 1.5) item = null
-      const entry = /^\s*\[\d{1,3}\]\s/.test(l.text) || (l.runs[0]!.shift === 1 && /^\s*[\d*†‡]{1,3}\s*$/.test(l.runs[0]!.text) && l.size < body * 0.95) || CAPTION.test(l.text) // (of a list of references; a footnote; what's written under a figure)
+      const entry = labels.has(label(l) - 1) || labels.has(label(l) + 1) || (l.runs[0]!.shift === 1 && /^\s*[\d*†‡]{1,3}\s*$/.test(l.runs[0]!.text) && l.size < body * 0.95) || (CAPTION.test(l.text) && !(gap > 0 && gap < leading * 1.15 && block?.kind === 'text' && !CAPTION.test(block.lines[0]!.text) && Math.abs(l.size - last!.size) < 0.3)) // (of a list of references; a footnote; what's written under a figure)
       const over = last && Math.min(last.right, l.right) > Math.max(last.x, l.x) // (one under the other, at least in part)
-      const goesOn = last && block && over && !item && !entry && gap > 0.5 * l.size && gap < leading * 1.4 * Math.max(1, l.size / body) && Math.abs(l.size - last.size) < 0.12 * l.size && level(last) === head
+      // (a few words in bold after the end of a sentence: what the next paragraph is about)
+      const named = last && l.runs[0]!.bold && l.runs[0]!.text.trim().length > 3 && l.runs.some((r) => !r.bold && r.text.trim()) && !last.runs.at(-1)!.bold && /[.!?][)\]”"’\d]*\s*$/.test(last.text)
+      const goesOn = last && block && over && !named && across.has(last) === across.has(l) && !item && !entry && gap > 0.5 * l.size && gap < leading * 1.4 * Math.max(1, l.size / body) && Math.abs(l.size - last.size) < 0.12 * l.size && !caption && (within || headOf === head)
         // (a line that ends early ends its paragraph, if the next is set in)
         && !(block.kind === 'text' && last.right < from.right - 4 * l.size && l.x > from.x + 0.8 * l.size)
+        // (so does one that's as long as the others, at the end of a sentence, if only the next is set in)
+        && !(block.kind === 'text' && /[.!?:][)\]”"’\d]*\s*$/.test(last.text) && l.x > from.x + 0.8 * l.size && l.x < from.x + 3.5 * l.size && last.x - from.x < 1.5 && (startsOver(l, ordered[at + 1]) || Math.abs(block.lines[0]!.x - l.x) < 1.5))
       if (goesOn) {
         const end = block.runs.at(-1)!
         // a word divided at the line's end is one again
@@ -264,6 +285,7 @@ export function blocksOf(pages: { pieces: Seen[]; height: number; regions?: Regi
         from = { x: l.x, right: l.right }
       }
       last = l
+      headOf = head
     }
     return blocks.filter((b) => textOf(b.runs).trim())
   })

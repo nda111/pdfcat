@@ -1,79 +1,111 @@
 import { Button } from '@pdfcat/ui/components/button'
 import { ChoiceMenu } from '@pdfcat/ui/components/choice-menu'
+import { ScrollArea } from '@pdfcat/ui/components/scroll-area'
 import { useFold, useFolding } from '@pdfcat/ui/lib/folding'
 import { transitions } from '@pdfcat/ui/motion'
 import { cn } from 'cn'
-import { PanelLeft } from 'lucide-react'
+import { Info, PanelLeft } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useRef, useState } from 'react'
+import { useRef, useState, type PointerEvent } from 'react'
+import { AboutDialog } from './About'
 import { COMMANDS, type Actions, type CommandId } from './commands'
 import { LANGS, setLang, t, useLang, type TextKey } from './i18n'
 import { LanguageIcon, Logo } from './icons'
 import { useKept } from './kept'
+import { VIEWING } from './windows'
 
-const GROUPS: { title: TextKey; tools: CommandId[] }[] = [
+type Group = { title: TextKey; tools: CommandId[] }
+const READING: Group[] = [{ title: 'reading', tools: ['markup', 'sign', 'ocr'] }, { title: 'review', tools: ['references', 'hidden', 'compare'] }, { title: 'document', tools: ['print'] }]
+const EDITING: Group[] = [
   { title: 'organize', tools: ['rotateLeft', 'rotateRight', 'remove', 'extract', 'split', 'merge'] },
-  { title: 'edit', tools: ['crop', 'watermark', 'numbering'] },
+  { title: 'edit', tools: ['markup', 'crop', 'watermark', 'numbering'] },
   { title: 'convert', tools: ['makePdf', 'exportAs', 'ocr'] },
+  { title: 'review', tools: ['references', 'hidden', 'compare'] },
+  { title: 'security', tools: ['sign', 'protect'] },
 ]
-const OPEN = 216, FOLDED = 56
+const OPEN = 232, FOLDED = 56
 
 /** The tools; one that can't be used now (nothing selected to use it on) is off. Folded, there are their icons, where they were. */
 export function ToolPanel({ actions }: { actions: Actions }) {
+  const [about, setAbout] = useState(false), [scrolled, setScrolled] = useState(false)
   const [shown, setShown] = useKept<'open' | 'folded'>('tools', 'open')
   const open = shown === 'open', lang = useLang()
   const panel = useRef<HTMLElement>(null), [folding, setFolding] = useState(false)
   useFolding(panel, folding ? (open ? OPEN : FOLDED) : null)
-  const fold = useFold(panel, (to) => {
+  const { fold, next } = useFold(panel, (to) => {
     setFolding(true)
     setShown(to ? 'open' : 'folded')
   })
   const toggle = () => fold(!open, open ? FOLDED : OPEN)
-  const fades = cn('ease-out-soft whitespace-nowrap transition-opacity duration-200', !open && 'opacity-0')
+  // (as soon as it's pressed, not once it's let go of; the click that follows isn't another)
+  const pressed = useRef(false)
+  const folds = {
+    onPointerDown: (e: PointerEvent) => {
+      if (e.button !== 0 || e.pointerType === 'touch') return
+      pressed.current = true
+      window.addEventListener('pointerup', () => setTimeout(() => { pressed.current = false }), { once: true }) // (it's gone from under the pointer by then, maybe)
+      toggle()
+    },
+    onClick: () => {
+      if (!pressed.current) toggle()
+    },
+  }
+  const fades = cn('ease-out-soft whitespace-nowrap transition-opacity duration-200', !(next ?? open) && 'opacity-0') // (at once: the panel itself follows)
   return (
     <motion.aside
-      ref={panel} aria-label={t('tools')} onAnimationComplete={() => setFolding(false)} initial={false} animate={{ width: open ? OPEN : FOLDED }} transition={transitions.base}
-      className="bg-muted flex shrink-0 flex-col overflow-hidden border-r"
+      ref={panel} aria-label={t('tools')} onAnimationComplete={() => setFolding(false)} initial={{ width: open ? OPEN : FOLDED, opacity: 0, x: -28 }} animate={{ width: open ? OPEN : FOLDED, opacity: 1, x: 0 }} transition={transitions.panel}
+      onScrollCapture={(e) => setScrolled((e.target as HTMLElement).scrollTop > 0)} className="bg-muted flex shrink-0 flex-col overflow-hidden border-r"
     >
-      {/* the logo folds and unfolds it too; folded, it's all there is */}
-      <div className="mb-2 flex h-12 shrink-0 items-center px-2">
+      {/* the logo folds and unfolds it too; folded, it's all there is (with a shadow once tools are scrolled under it) */}
+      <div data-scrolled={scrolled} className="relative z-10 flex h-12 shrink-0 items-center bg-inherit px-2 transition-shadow duration-200 data-[scrolled=true]:shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]">
         <button
-          type="button" aria-label={t(open ? 'collapseTools' : 'expandTools')} title={open ? undefined : t('expandTools')} aria-hidden={open} tabIndex={open ? -1 : 0} onClick={toggle}
+          type="button" aria-label={t(open ? 'collapseTools' : 'expandTools')} title={open ? undefined : t('expandTools')} aria-hidden={open} tabIndex={open ? -1 : 0} {...folds}
           className="text-primary focus-visible:ring-ring/50 group/logo flex h-10 min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-1 text-lg font-bold outline-none focus-visible:ring-3"
         >
           <Logo className="ease-out-soft size-8 shrink-0 transition-transform duration-200 group-hover/logo:scale-110" /> <span className={fades}>pdfcat</span>
         </button>
         <Button
           variant="ghost" size="icon-sm" className={cn('text-muted-foreground shrink-0 transition-[opacity,background-color]', !open && 'pointer-events-none w-0 opacity-0')} inert={!open}
-          aria-expanded={open} aria-label={t('collapseTools')} title={t('collapseTools')} onClick={toggle}
+          aria-expanded={open} aria-label={t('collapseTools')} title={t('collapseTools')} {...folds}
         >
           <PanelLeft />
         </Button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-2 pb-3 [scrollbar-width:none]">
-        {GROUPS.map(({ title, tools }) => (
-          <section key={title} className="flex flex-col gap-0.5">
-            <h2 className={cn('text-muted-foreground px-3 pb-1 text-xs font-medium', fades)}>{t(title)}</h2>
-            {tools.map((id) => {
-              const { label, icon: Icon, shortcut } = COMMANDS[id]
-              return (
-                <Button
-                  key={id} variant="ghost" className="w-full justify-start gap-2.5 overflow-hidden px-3!" aria-label={t(label)} title={`${t(label)} (${shortcut})`} disabled={!actions[id]} onClick={actions[id]}
-                >
-                  <Icon /> <span className={fades}>{t(label)}</span>
-                </Button>
-              )
-            })}
-          </section>
-        ))}
-      </div>
-      <div className="flex shrink-0 flex-col gap-1.5 border-t px-2 py-2">
+      {/* (more than there's room for, they're scrolled) */}
+      <ScrollArea slim className="flex-1">
+        <div data-tools className="flex flex-col px-2 pt-2 pb-3">
+          {(VIEWING ? READING : EDITING).map(({ title, tools }, i) => (
+            <section key={title} className="flex flex-col gap-0.5">
+              {/* what a group is called; folded, a thin line before the next */}
+              <motion.div initial={false} animate={{ height: open ? (i ? 36 : 20) : i ? 13 : 0 }} transition={transitions.base} className="relative flex shrink-0 items-end">
+                <h2 className={cn('text-muted-foreground px-3 pb-1 text-xs font-medium', fades)}>{t(title)}</h2>
+                {i > 0 && <span aria-hidden data-split className={cn('ease-out-soft bg-input absolute top-1/2 left-2.5 h-px w-5 -translate-y-1/2 transition-opacity duration-200', open && 'opacity-0')} />}
+              </motion.div>
+              {tools.map((id) => {
+                const { label, icon: Icon, shortcut } = COMMANDS[id]
+                return (
+                  <Button
+                    key={id} variant="ghost" className="w-full justify-start gap-2.5 overflow-hidden px-3!" aria-label={t(label)} title={`${t(label)} (${shortcut})`} disabled={!actions[id]} onClick={actions[id]}
+                  >
+                    <Icon /> <span className={fades}>{t(label)}</span>
+                  </Button>
+                )
+              })}
+            </section>
+          ))}
+        </div>
+      </ScrollArea>
+      <div className="flex shrink-0 flex-col gap-0.5 border-t px-2 py-2">
         <ChoiceMenu label={t('language')} value={lang} options={[{ value: 'auto', label: t('languageAuto') }, ...LANGS]} onChange={setLang}>
           <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 overflow-hidden px-3!" aria-label={t('language')} title={t('language')}>
             <LanguageIcon /> <span className={fades}>{LANGS.find((l) => l.value === lang)?.label ?? t('language')}</span>
-            <span className={cn('text-muted-foreground/70 ml-auto text-[11px] font-normal', fades)}>v{__VERSION__}</span>
           </Button>
         </ChoiceMenu>
+        <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 overflow-hidden px-3!" aria-label={t('about')} title={t('about')} onClick={() => setAbout(true)}>
+          <Info /> <span className={fades}>{t('about')}</span>
+          <span className={cn('text-muted-foreground/70 ml-auto text-[11px] font-normal', fades)}>v{__VERSION__}</span>
+        </Button>
+        <AboutDialog open={about} onClose={() => setAbout(false)} />
       </div>
     </motion.aside>
   )

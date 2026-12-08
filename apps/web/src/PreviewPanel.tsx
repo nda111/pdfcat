@@ -1,69 +1,100 @@
-import { GlideList, type Placed } from '@pdfcat/ui/components/glide-list'
+import { GlideList, type GlideListHandle, type Placed } from '@pdfcat/ui/components/glide-list'
 import { ChangingText } from '@pdfcat/ui/components/changing-text'
 import { ScrollArea, type ScrollAreaHandle } from '@pdfcat/ui/components/scroll-area'
 import { ActionMenu, type MenuItem } from '@pdfcat/ui/components/action-menu'
 import { Segmented } from '@pdfcat/ui/components/segmented'
+import { Shelf } from '@pdfcat/ui/components/shelf'
 import { SidePanel } from '@pdfcat/ui/components/side-panel'
 import { ZoomControl } from '@pdfcat/ui/components/zoom-control'
+import { isTyping } from '@pdfcat/ui/lib/keys'
+import { usePixels } from '@pdfcat/ui/lib/pixels'
 import { press } from '@pdfcat/ui/lib/press'
 import { useWheelZoom } from '@pdfcat/ui/lib/wheel-zoom'
-import { easeOutSoft } from '@pdfcat/ui/motion'
-import { Copy, ExternalLink, Link2, MoveHorizontal, MoveVertical, Scaling, Search } from 'lucide-react'
-import { AnimatePresence } from 'motion/react'
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { easeOutSoft, fade, transitions } from '@pdfcat/ui/motion'
+import { Copy, ExternalLink, Highlighter, Info, Link2, MoveHorizontal, MoveVertical, Scaling, Search, Strikethrough, Underline } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
-import { commandItems, type Actions } from './commands'
-import { levelFor, type Level } from './Controls'
+import { COMMANDS, commandItems, type Actions, type CommandId } from './commands'
+import { controlsWidth, levelFor, type Level } from './Controls'
+import { sizeOf } from './crop'
 import { useCropping } from './Cropping'
 import type { Crop, OpenDocument, Page } from './documents'
+import { FoundLayer, useFinding } from './Finding'
+import type { FieldValue } from './form'
+import { useMarkingUp } from './MarkingUp'
+import { turnedOn, type Markup } from './markup'
 import { useMarking, type MarkKind } from './Marking'
 import { numbersOf, type Counted, type Marks } from './marks'
 import { t } from './i18n'
 import { Jobs } from './Jobs'
 import { LinkPopup, type Target } from './LinkPopup'
 import { Minimap, MINIMAP } from './Minimap'
-import { LinkLayer, TextLayer } from './page-layers'
+import { FlashLayer, LinkLayer, SpotLayer, TextLayer, type Spot } from './page-layers'
 import { useKept } from './kept'
-import { fit, FittedPage, type Fitted } from './PageView'
-import { referenceOf } from './pdf/cited'
+import { CROPS, fit, FittedPage, type Fitted } from './PageView'
+import { entryParts, doiOf, referenceOf, referenceWith } from './pdf/cited'
+import { useLookForMarks } from './pdf/marked'
 import { placeOf } from './pdf/place'
-import { destination, getSource, type PageLink, type Source } from './pdf/source'
+import { whereTo } from './pdf/lost'
+import { setSight, type Spread } from './reading'
+import { VIEWING } from './windows'
+import { getSource, type PageLink, type Source } from './pdf/source'
 import { askUnread, mayBeUnread, useUnread } from './pdf/unread'
 import { formatRanges } from './ranges'
 import { selectTo } from './text-selection'
 import { useTurnAgain } from './TurnAgain'
 
 const PREVIEW_ZOOM = { min: 10, max: 400 }
+const PILL = 100 // (px, the choice of fits)
 const REAL = 96 / 72 // (px for a point, at 100%: as big as on paper)
 
 /** Each page as wide as the panel, or as high; or all at one zoom, whatever the panel's size */
 type Fit = 'width' | 'height' | 'free'
 
 /** A page to go to (`time` tells one request from the next for the same page) */
-export type Reveal = { pageId: string; /** how far down it (0 to 1) */ down?: number; time: number }
+export type Reveal = { pageId: string; /** how far down it (0 to 1) */ down?: number; /** that place is to be well in sight, not at the top */ within?: boolean; /** it's there at once, not slid to */ still?: boolean; /** marked there for a moment, in parts of the page */ flash?: Spot['parts']; time: number }
 
 /** The pages to read: those selected, or with none selected all of them */
 /** `room`: the width there is for it and the workspace together, which they share half and half to begin with */
-export function PreviewPanel({ layout, controls, docs, room, reveal, tool, actionsFor, onLink, onGo, onCrop, onMark, onToolEnd }: {
+export function PreviewPanel({ layout, level, leave, controls, docs, room, reveal, spots, onSpotGone, tool, actionsFor, onLink, onGo, onCrop, onMark, onMarkup, signing, onFill, onProperties, onNeeded, onClearMarks, onToolEnd, reading }: {
+  /** it's the viewer: what's over and under the pages there, and how they're laid out */
+  reading?: { head: ReactNode; /** at the start of the line under the pages, and in its middle */ foot: ReactNode; middle: ReactNode; spread: Spread; /** (the document is another, or turned: they're there at once) */ about: string }
   actionsFor: (picked: ReadonlySet<string>) => Actions
   /** 'view': there's nothing beside it; what else is needed is here then */
   layout: 'workspace' | 'both' | 'view'
+  /** (how much of them there's room for over the workspace) */
+  level: Level
   controls: (level: Level) => ReactNode
+  /** what's to be called before another tool is taken up; it tells whether something was done */
+  leave: RefObject<(() => boolean) | undefined>
   docs: OpenDocument[]
   room: number
   reveal: Reveal | null
+  /** pointed out, until they're taken off */
+  spots: Spot[]
+  onSpotGone: (id: string) => void
   /** what's being done to the pages here */
-  tool: 'crop' | MarkKind | null
+  tool: 'crop' | 'markup' | MarkKind | null
+  onMarkup: (pageId: string, markups: Markup[], without: string[]) => void
+  /** a signature's asked for (each time another number) */
+  signing: number
+  onFill: (pageId: string, name: string, value: FieldValue) => void
+  onProperties: (doc: OpenDocument) => void
+  /** it's needed, though only the workspace is there */
+  onNeeded: () => void
+  onClearMarks: (without: ReadonlyMap<string, string[]>) => void
   onMark: (ids: ReadonlySet<string>, marks: Marks) => void
   onCrop: (crops: ReadonlyMap<string, Crop | null>) => void
   onToolEnd: () => void
   /** a link to another site was clicked */
   onLink: (url: string) => void
   /** a link to a page of these documents was; null: it isn't in them any more */
-  onGo: (pageId: string | null, down: number) => void
+  onGo: (pageId: string | null, down: number, /** that's to be well in sight, not at the top */ within?: boolean, flash?: Spot['parts']) => void
 }) {
-  const [fitTo, setFitTo] = useKept<Fit>('preview-fit', 'width')
-  const [free, setFree] = useKept<number>('preview-scale', 100)
+  // (the viewer has its own, and starts with pages as big as on paper)
+  const [fitTo, setFitTo] = useKept<Fit>(VIEWING ? 'view-fit' : 'preview-fit', VIEWING ? 'free' : 'width')
+  const [free, setFree] = useKept<number>(VIEWING ? 'view-scale' : 'preview-scale', 100)
   const [fitted, setFitted] = useState(100) // what the fit comes to, for the page in the middle
   const zoom = fitTo === 'free' ? free : fitted
   const setZoom = (to: number) => {
@@ -79,13 +110,27 @@ export function PreviewPanel({ layout, controls, docs, room, reveal, tool, actio
     const mine = ++asked.current
     if (!open) await new Promise((rested) => setTimeout(rested, 120))
     if (mine !== asked.current) return
-    const to = await destination(source, dest).catch(() => null)
+    const to = await whereTo(source, dest).catch(() => null)
     const leadsTo = (p: Page) => p.sourceId === source.id && p.index === to?.index
     // (in the same document, if it's there; a page turned since is gone to from its top)
     const page = [...docs].sort((a, b) => Number(b.pages.includes(from)) - Number(a.pages.includes(from))).flatMap((d) => d.pages).find(leadsTo)
     const { top, height } = page?.crop ?? { top: 0, height: 1 }
-    const go = () => onGo(page?.id ?? null, page && page.rotation % 360 === 0 ? Math.max(0, Math.min(1, (to!.down - top) / height)) : 0)
+    let down = to?.down ?? 0
+    let parts: Spot['parts'] = []
+    const go = () => {
+      if (!page || page.rotation % 360 === 0) return onGo(page?.id ?? null, Math.max(0, Math.min(1, (down - top) / height)), false, parts)
+      // (on one that's turned, how far down the place itself is)
+      const crop = turnedOn(page.crop ?? { left: 0, top: 0, width: 1, height: 1 }, page.rotation), at = turnedOn(parts[0] ?? { left: 0, top: down, width: 1, height: 0.02 }, page.rotation)
+      onGo(page.id, Math.max(0, Math.min(1, (at.top - crop.top) / crop.height)), false, parts)
+    }
     const text = await referenceOf(source, dest)
+    // (found by its caption, which may be below it: gone to from its top)
+    if (open || text) {
+      const at = text ? null : await placeOf(source, dest).catch(() => null)
+      if (at && to?.found) down = Math.min(down, at.top)
+      // (of a section, its heading)
+      if (to) parts = text ? await entryParts(source, to.index, to.down, to.x).catch(() => []) : at ? [{ ...at, height: typeof dest === 'string' && /^(?:sub)*(section|chapter|appendix)|footnote/i.test(dest) ? Math.min(at.height, 24 / source.sizes[at.index]!.height) : at.height }] : []
+    }
     if (!text && open) {
       setTarget(null)
       return go()
@@ -95,14 +140,22 @@ export function PreviewPanel({ layout, controls, docs, room, reveal, tool, actio
     const within = frame.current?.getBoundingClientRect()
     if (!within) return
     if (text) setTarget({ of: { text, at, within, go }, open })
-    else if (place) setTarget({ of: { source, place, at, within, go }, open })
+    else if (place) {
+      const sheet = frame.current!.querySelector<HTMLElement>(`[data-preview="${from.id}"] [data-sheet]`)
+      setTarget({ of: { source, place, at, within, go, scale: (sheet?.offsetWidth ?? 600) / sizeOf(from, source).width }, open })
+    }
+  }
+  /** A link to a work itself: as a citation of it would be */
+  async function lookAt({ url, parts }: PageLink, from: Page, source: Source, at: DOMRect) {
+    const mine = ++asked.current, text = await referenceWith(source, from.index, parts[0]!).catch((e) => void console.error(e)), within = frame.current?.getBoundingClientRect()
+    if (mine === asked.current && within) setTarget({ of: { at, within, go: () => {}, url: url!, ...(text ? { text } : { doi: doiOf(url!)! }) }, open: true })
   }
   const close = () => {
     asked.current++
     setTarget(null)
   }
   const links: LinkHandlers = {
-    onFollow: (link, from, source, at) => (link.url ? onLink(link.url) : void look(link, from, source, at, true)),
+    onFollow: (link, from, source, at) => (link.url ? (doiOf(link.url) ? void lookAt(link, from, source, at) : onLink(link.url)) : void look(link, from, source, at, true)),
     onPeek: (link, from, source, at) => {
       if (target?.open) return
       if (link) void look(link, from, source, at!, false)
@@ -115,8 +168,12 @@ export function PreviewPanel({ layout, controls, docs, room, reveal, tool, actio
   const ranges = groups.map(({ doc, pages }) => `${docs.length > 1 ? `${doc.name} ` : ''}${formatRanges(pages.map((p) => p.number))}`).join(' · ')
   const heading = !some ? t('viewAll') : docs.length > 1 ? ranges : t('viewPages', { range: ranges })
   const cropping = tool === 'crop', here = groups.flatMap((g) => g.pages.map((p) => p.page))
-  const { bar, loupe, frame: cropFrame } = useCropping({ on: cropping, pages: here, onApply: onCrop, onEnd: onToolEnd })
-  const { bar: markBar, marked } = useMarking({ kind: cropping ? null : tool, pages: here, onApply: onMark, onEnd: onToolEnd })
+  const { bar, loupe, frame: cropFrame, leave: leaveCrop } = useCropping({ on: cropping, pages: here, onApply: onCrop, onEnd: onToolEnd })
+  const { bar: markBar, marked, surface: markSurface, leave: leaveMark } = useMarking({ kind: tool === 'watermark' || tool === 'numbering' ? tool : null, pages: here, onApply: onMark, onEnd: onToolEnd })
+  const up = useMarkingUp({ on: tool === 'markup', signing, pages: docs.flatMap((d) => d.pages), here, onChange: onMarkup, onClear: onClearMarks, onEnd: onToolEnd })
+  useEffect(() => { leave.current = () => leaveCrop() || leaveMark() || up.leave() })
+  const [shelf, setShelf] = useState(0)
+  const finding = useFinding({ pages: docs.flatMap((d) => d.pages), onOpen: onNeeded, onShow: (pageId, down) => onGo(pageId, down, true) })
   const seen = groups.map(({ doc, pages }) => {
     const numbers = numbersOf(doc.pages.map(marked))
     return { doc, pages: pages.map(({ page, number }) => ({ page: marked(page), number, counted: numbers.get(page.id) })) }
@@ -133,60 +190,87 @@ export function PreviewPanel({ layout, controls, docs, room, reveal, tool, actio
     })
   }
   useUnread()
+  const docUnder = docs.find((d) => d.pages.some((p) => p.id === under.pageId)) ?? (docs.length === 1 ? docs[0] : undefined)
   const pageUnder = docs.flatMap((d) => d.pages).find((p) => p.id === under.pageId)
   const copy = (text: string) => () => void navigator.clipboard.writeText(text).then(() => toast.success(t('copied')), () => toast.error(t('copyFailed')))
   const { turns, buttons } = useTurnAgain()
   const actions = turns(actionsFor(new Set(under.pageId ? [under.pageId] : [])))
   if (!pageUnder || !mayBeUnread([pageUnder])) delete actions.ocr
+  // (for who reads, what isn't offered isn't there at all)
+  const hide = reading ? (Object.keys(COMMANDS) as CommandId[]) : []
   const items: MenuItem[][] = [
     under.text ? [
       { label: t('copyText'), icon: Copy, shortcut: 'Ctrl+C', key: { key: 'c', ctrl: true }, run: copy(under.text) },
+      ...(['highlight', 'underline', 'strike'] as const).map((kind) => ({ label: t(`markup_${kind}`), icon: { highlight: Highlighter, underline: Underline, strike: Strikethrough }[kind], run: () => up.onSelection(kind) })),
       { label: t('searchText'), icon: Search, run: () => onLink(`https://www.google.com/search?q=${encodeURIComponent(under.text.replace(/\s+/g, ' ').slice(0, 300))}`) },
     ] : [],
     under.url ? [{ label: t('openLinkItem'), icon: ExternalLink, run: () => onLink(under.url!) }, { label: t('copyLink'), icon: Link2, run: copy(under.url) }] : [],
-    under.pageId ? commandItems(['rotateLeft', 'rotateRight'], actions) : [],
-    under.pageId ? commandItems(['crop', 'watermark', 'numbering'], actions) : [],
+    under.pageId ? commandItems(['rotateLeft', 'rotateRight'], actions, hide) : [],
+    under.pageId ? commandItems(['markup', 'crop', 'watermark', 'numbering'], actions, hide) : [],
     // (with text selected, Ctrl+C is for that)
-    under.pageId ? commandItems(['copyImage', 'saveAsFile', 'extract', 'ocr'], actions, ['ocr']).map((i) => (under.text && i.key?.key === 'c' ? { ...i, shortcut: undefined, key: undefined } : i)) : [],
-    commandItems(['print'], actions),
-    under.pageId ? commandItems(['remove'], actions) : [],
+    under.pageId ? commandItems(['copyImage', 'saveAsFile', 'extract', 'ocr'], actions, [...hide, 'ocr']).map((i) => (under.text && i.key?.key === 'c' ? { ...i, shortcut: undefined, key: undefined } : i)) : [],
+    [...commandItems(['toView', 'toEdit', 'print'], actions, ['toView', 'toEdit']), ...(docUnder ? [{ label: t('properties'), icon: Info, shortcut: 'I', key: { key: 'i' }, run: () => onProperties(docUnder) }] : [])],
+    under.pageId ? commandItems(['remove'], actions, hide) : [],
   ]
 
   return (
     <>
       <SidePanel
-        id="preview" side="right" title={t('preview')} heading={heading} head={<ChangingText text={heading} />}
+        id="preview" side="right" title={t('preview')} heading={reading ? docs[0]?.name : heading} head={reading?.head ?? <ChangingText text={heading} />}
         width={{ initial: room / 2, min: 240, max: Math.max(240, room - 280) }} open={layout !== 'workspace'} full={layout === 'view' ? room : undefined} raised className="bg-muted"
-        actions={(width) => (
-          <>
-          {layout === 'view' && controls(levelFor(width, docs.length, 90, 0, 140))}
-          <Segmented
-            label={t('fit')} value={fitTo} onChange={(to) => { if (to === 'free') setFree(zoom); setFitTo(to) }}
-            options={[
-              { value: 'width', label: t('fitWidth'), icon: MoveHorizontal }, { value: 'height', label: t('fitHeight'), icon: MoveVertical },
-              { value: 'free', label: t('fitFree'), icon: Scaling },
-            ]}
-          />
-          </>
+        // (the room what's at the end of it takes up: see below)
+        actions={(width) => <span aria-hidden className="shrink-0" style={{ width: PILL + (layout === 'view' ? 8 + controlsWidth(levelFor(width, docs.length, 90, 0, 140), docs.length) : 0) }} />}
+        // What's at the end of the heads is there once, over them: with another layout, each goes from where it was to where it's to be
+        over={(width, glides) => (
+          <div className="pointer-events-none absolute top-0 right-0 z-20 h-12">
+            <motion.div
+              initial={false} animate={{ x: -(layout === 'workspace' ? 12 : layout === 'both' ? width + 12 : PILL + 14) }} transition={glides ? transitions.panel : { duration: 0 }}
+              className="pointer-events-auto absolute top-0 right-0 flex h-full items-center"
+            >
+              {controls(layout === 'view' ? levelFor(room, docs.length, 90, 0, 140) : level)}
+            </motion.div>
+            <AnimatePresence initial={false}>
+              {layout !== 'workspace' && (
+                <motion.div key="fit" variants={fade} initial="hidden" animate="shown" exit="gone" className="pointer-events-auto absolute top-0 right-1.5 flex h-full items-center">
+                  <Segmented
+                    label={t('fit')} value={fitTo} onChange={(to) => { if (to === 'free') setFree(zoom); setFitTo(to) }}
+                    options={[
+                      { value: 'width', label: t('fitWidth'), icon: MoveHorizontal }, { value: 'height', label: t('fitHeight'), icon: MoveVertical },
+                      { value: 'free', label: t('fitFree'), icon: Scaling },
+                    ]}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         )}
         text={{ resize: t('resize') }}
       >
         {(width) => (
           <>
-            <AnimatePresence initial={false}>{bar || markBar}</AnimatePresence>
-            <Pages groups={seen} named={docs.length > 1} panelWidth={width} fitTo={fitTo} zoom={zoom} reveal={reveal} onZoom={setZoom} onFitted={setFitted} links={links} cropping={cropping} frame={cropFrame} menu={(pages) => <ActionMenu groups={items}><div ref={frame} className="min-w-0 flex-1" onContextMenuCapture={menu}>{pages}</div></ActionMenu>} />
+            <Shelf onHeight={setShelf}>{bar || markBar || up.bar}</Shelf>
+            <Pages groups={seen} named={docs.length > 1} panelWidth={width} fitTo={fitTo} spread={reading?.spread ?? 'one'} about={reading?.about ?? ''} zoom={zoom} reveal={reveal} spots={spots} onSpotGone={onSpotGone} onZoom={setZoom} onFitted={setFitted} links={links} cropping={cropping} shelf={shelf} up={up} filling={!tool} onFill={onFill} finding={finding} frame={(page) => cropFrame(page) || markSurface(page) || up.surface(page)} menu={(pages) => <><ActionMenu groups={items}><div ref={frame} className="min-w-0 flex-1" onContextMenuCapture={menu}>{pages}</div></ActionMenu>{finding.bar}</>} />
             {layout === 'view' && <Jobs />}
-            <footer className="bg-card text-muted-foreground flex h-9 shrink-0 items-center justify-end border-t px-3 text-xs">
-              <ZoomControl zoom={zoom} {...PREVIEW_ZOOM} label={t('previewSize')} text={{ zoom: t('zoom'), reset: t('zoomReset') }} onChange={setZoom} />
+            <footer className="bg-card text-muted-foreground grid h-9 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-t px-3 text-xs">
+              <div className="flex min-w-0 items-center gap-3 overflow-hidden">{reading?.foot}</div>
+              <div>{reading?.middle}</div>
+              <ZoomControl zoom={zoom} {...PREVIEW_ZOOM} label={t('previewSize')} text={{ zoom: t('zoom'), reset: t('zoomReset') }} className="justify-self-end" onChange={setZoom} />
             </footer>
           </>
         )}
       </SidePanel>
       {buttons}
       {loupe}
+      {up.writing}
+      {up.signing}
       <LinkPopup target={target?.of ?? null} open={!!target?.open} onClose={close} />
     </>
   )
+}
+
+function LooksForMarks({ source, index }: { source: Source; index: number }) {
+  useLookForMarks(source, index)
+  return null
 }
 
 type LinkHandlers = {
@@ -198,13 +282,16 @@ type Group = { doc: OpenDocument; pages: { page: Page; number: number; counted?:
 type Item = Placed & { heading?: string; page?: Page; number?: number; counted?: Counted; fitted?: Fitted; zoom?: number }
 
 const GAP = 16, SIDE = 16, HEADING = 16, CAPTION = 22
+/** (between two of the screen's pixels, all that's drawn would be blurred) */
+const onPixel = (v: number) => Math.round(v * devicePixelRatio) / devicePixelRatio
 
-type PagesProps = { groups: Group[]; named: boolean; panelWidth: number; fitTo: Fit; zoom: number; reveal: Reveal | null; onZoom: (zoom: number) => void; onFitted: (zoom: number) => void; links: LinkHandlers; /** whole pages are shown then, each with its frame */ cropping: boolean; frame: (page: Page) => ReactNode; /** puts the pages where the menu is */ menu: (pages: ReactNode) => ReactNode }
+type PagesProps = { spread: Spread; about: string; groups: Group[]; named: boolean; panelWidth: number; fitTo: Fit; zoom: number; reveal: Reveal | null; spots: Spot[]; onSpotGone: (id: string) => void; onZoom: (zoom: number) => void; onFitted: (zoom: number) => void; links: LinkHandlers; up: ReturnType<typeof useMarkingUp>; finding: ReturnType<typeof useFinding>; /** forms can be filled in */ filling: boolean; onFill: (pageId: string, name: string, value: FieldValue) => void; /** how high what's over them is to be */ shelf: number; /** whole pages are shown then, each with its frame */ cropping: boolean; frame: (page: Page) => ReactNode; /** puts the pages where the menu is */ menu: (pages: ReactNode) => ReactNode }
 
 /** Whether there's room for the small pages beside them */
 const hasMap = (width: number) => width >= 440
 
-function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, onFitted, links, cropping, frame: frameOn, menu }: PagesProps) {
+function Pages({ spread, about, groups, named, panelWidth: whole, fitTo, zoom, reveal, spots, onSpotGone, onZoom, onFitted, links, up, filling, onFill, finding, shelf, cropping, frame: frameOn, menu }: PagesProps) {
+  usePixels()
   const mapped = hasMap(whole), panelWidth = whole - (mapped ? MINIMAP : 0)
   const area = useRef<ScrollAreaHandle>(null)
   const frame = useRef<HTMLDivElement>(null)
@@ -213,12 +300,13 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
 
   const [viewHeight, setViewHeight] = useState(0)
   useLayoutEffect(() => {
-    const measure = () => setViewHeight(frame.current!.clientHeight)
+    // (as high as it'll be: what's over it may be on its way)
+    const measure = () => setViewHeight(Math.round(frame.current!.clientHeight + (frame.current!.parentElement!.querySelector('[data-shelf]')?.getBoundingClientRect().height ?? 0) - shelf))
     const resized = new ResizeObserver(measure)
     resized.observe(frame.current!)
     measure()
     return () => resized.disconnect()
-  }, [])
+  }, [shelf])
 
   const spot = useRef<{ key: string; across: number; down: number; x: number; y: number } | null>(null)
 
@@ -229,26 +317,44 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
       const page = cropping ? { ...given, crop: undefined, watermark: undefined, numbering: undefined } : given
       const source = getSource(page.sourceId)
       if (!source) return []
-      const real = fit(page, source, Infinity, Infinity, REAL) // (as big as on paper)
-      const scale = fitTo === 'width' ? (panelWidth - 2 * SIDE) / real.box.width : fitTo === 'height' ? Math.max(80, viewHeight - CAPTION - 16) / real.box.height : zoom / 100
-      return [{ page, number, counted, zoom: scale * 100, fitted: fit(page, source, Infinity, Infinity, REAL * scale) }]
+      return [{ page, source, number, counted, real: fit(page, source, Infinity, Infinity, REAL).box }] // (as big as on paper)
     }),
-  }))
-  const width = Math.max(panelWidth, ...sized.flatMap((g) => g.pages.map((p) => p.fitted.box.width + 2 * SIDE)))
+  })).map(({ doc, pages }) => {
+    // Beside each other, two have a row, as big as each other; one by itself in it is as big as in one of two, on its own side
+    const rows: (typeof pages)[] = []
+    if (spread === 'cover' && pages.length) rows.push(pages.slice(0, 1))
+    for (let i = rows.length; i < pages.length; i += spread === 'one' ? 1 : 2) rows.push(pages.slice(i, i + (spread === 'one' ? 1 : 2)))
+    return {
+      doc, rows: rows.map((row, n) => {
+        const alone = spread !== 'one' && row.length === 1, real = row.reduce((sum, p) => sum + p.real.width, 0) * (alone ? 2 : 1), between = spread === 'one' ? 0 : GAP
+        const across = (panelWidth - 2 * SIDE - between) / real, high = Math.max(80, viewHeight - CAPTION - 16) / Math.max(...row.map((p) => p.real.height))
+        const scale = fitTo === 'width' ? across : fitTo === 'height' ? (spread === 'one' ? high : Math.min(high, across)) : zoom / 100 // (two are to be seen whole)
+        return { right: alone && spread === 'cover' && !n, alone, wide: real * scale + between, pages: row.map(({ page, source, number, counted }) => ({ page, number, counted, zoom: scale * 100, fitted: fit(page, source, Infinity, Infinity, REAL * scale) })) }
+      }),
+    }
+  })
+  const width = Math.max(panelWidth, ...sized.flatMap((g) => g.rows.map((row) => row.wide + 2 * SIDE)))
   const items: Item[] = []
   let y = 4
-  for (const { doc, pages } of sized) {
+  for (const { doc, rows } of sized) {
     if (named) {
       items.push({ key: doc.id, heading: doc.name, x: SIDE, y, width: panelWidth - 2 * SIDE, height: HEADING })
       y += HEADING + GAP
     }
-    for (const each of pages) {
-      const { box } = each.fitted
-      items.push({ key: `${doc.id} ${each.page.id}`, ...each, x: (width - box.width) / 2, y, width: box.width, height: box.height + CAPTION })
-      y += box.height + CAPTION + GAP
+    for (const row of rows) {
+      const high = Math.max(...row.pages.map((p) => p.fitted.box.height))
+      let x = (width - row.wide) / 2 + (row.right ? (row.wide + GAP) / 2 : 0)
+      for (const each of row.pages) {
+        const { box } = each.fitted
+        items.push({ key: `${doc.id} ${each.page.id}`, ...each, x: onPixel(x), y: onPixel(y), width: box.width, height: box.height + CAPTION })
+        x += box.width + GAP
+      }
+      y += high + CAPTION + GAP
     }
   }
   const height = y + 8
+  const crops = JSON.stringify(items.map((i) => i.page?.crop)), cropped = useRef(crops)
+  useEffect(() => { cropped.current = crops })
   const latest = useRef(items)
   useEffect(() => { latest.current = items })
 
@@ -259,6 +365,12 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
     const pages = latest.current.filter((i) => i.page), middle = pages.findLast((i) => i.y <= scrollTop + clientHeight / 2) ?? pages[0]
     if (middle) onFitted(Math.round(middle.zoom!))
   }
+  // (and which page that is, and where exactly: for what's beside it, and to be there again)
+  const see = () => {
+    const { scrollTop, clientHeight } = area.current!.element, pages = latest.current.filter((i) => i.page), at = pages.findLast((i) => i.y <= scrollTop + clientHeight * 0.4) ?? pages[0], row = at && pages.find((i) => i.y === at.y), first = pages.findLast((i) => i.y <= scrollTop + 10) ?? pages[0] /* (gone to, it's there but for a fraction of a pixel) */, top = first && pages.find((i) => i.y === first.y)
+    setSight(row && top ? { pageId: row.page!.id, top: { pageId: top.page!.id, down: Math.max(0, Math.min(1, (scrollTop + 8 - top.y) / top.fitted!.box.height)) } } : null)
+  }
+  useEffect(() => { see() })
   const latestTell = useRef(tell)
   useEffect(() => {
     latestTell.current = tell
@@ -267,6 +379,7 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
   useEffect(() => {
     const { element } = area.current!
     const listen = () => {
+      see()
       aside.current = element.scrollLeft - (element.scrollWidth - element.clientWidth) / 2
       latestTell.current()
     }
@@ -275,44 +388,60 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
   }, [])
 
   // Changed to another fit, all of it grows or shrinks to that, from the page at the top, which stays there
-  const before = useRef({ fitTo, items })
+  const before = useRef({ fitTo, shelf, viewHeight, items })
   useLayoutEffect(() => {
     const was = before.current
-    before.current = { fitTo, items }
-    if (was.fitTo === fitTo || fitTo === 'free') return
+    before.current = { fitTo, shelf: was.viewHeight === viewHeight ? was.shelf : shelf, viewHeight, items }
+    // (or fitted to the height, which is another once there's a tool's line over them)
+    const other = fitTo === 'height' && was.viewHeight !== viewHeight && was.shelf !== shelf
+    if ((was.fitTo === fitTo && !other) || fitTo === 'free') return
     const { element } = area.current!
     const top = was.items.findLast((i) => i.page && i.y <= element.scrollTop + 8) ?? was.items.find((i) => i.page)
     const now = top && items.find((i) => i.key === top.key)
-    if (!now || now.width === top.width) return
+    if (!now || now.width === top.width || (other && JSON.stringify(now.page!.crop) !== JSON.stringify(top.page!.crop))) return // (cropped, each goes there by itself)
     element.scrollTo({ left: (width - panelWidth) / 2, top: now.y + ((element.scrollTop - top.y) / top.height) * now.height, behavior: 'instant' })
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const transformOrigin = `${element.scrollLeft + panelWidth / 2}px ${element.scrollTop}px`
     element.querySelector('ul')!.animate(
       [{ transform: `scale(${top.width / now.width})`, transformOrigin }, { transform: 'none', transformOrigin }],
-      { duration: 320, easing: `cubic-bezier(${easeOutSoft})` },
+      other ? { duration: 280, easing: `cubic-bezier(${transitions.panel.ease})` } : { duration: 320, easing: `cubic-bezier(${easeOutSoft})` }, // (along with that line)
     )
   })
 
   // With a page wider than the panel among them, the others are in the middle of that: what's in sight stays the middle of
   // the whole when its width changes (a page turned on its side, say), and the page at the top stays there
-  const aside = useRef(0)
+  const aside = useRef(0), list = useRef<GlideListHandle>(null)
   const widths = useRef({ width, panelWidth, fitTo, items })
   useLayoutEffect(() => {
     const was = widths.current, { element } = area.current!
     widths.current = { width, panelWidth, fitTo, items }
+    // (gone to at once, with the room for it still changing: it's there when that's done, too)
+    const there = reveal?.still && performance.now() - reveal.time < 900 && was.items !== items && items.find((i) => i.page?.id === reveal.pageId)
+    if (there) return void (element.scrollTop = there.y + (reveal.down ?? 0) * there.fitted!.box.height - 8)
     if (was.items === items || was.panelWidth !== panelWidth || was.fitTo !== fitTo || spot.current) return
     // (fitted, it's always the middle; at a zoom of one's own, as far from it as it was moved by hand)
     if (was.width !== width) element.scrollLeft = (width - panelWidth) / 2 + (fitTo === 'free' ? aside.current : 0)
     const top = was.items.findLast((i) => i.page && i.y <= element.scrollTop + 8), now = top && items.find((i) => i.key === top.key)
-    if (now && was.items.length === items.length && now.y !== top.y) element.scrollTop += now.y - top.y
+    if (now && was.items.length === items.length && now.y !== top.y) {
+      const from = element.scrollTop
+      element.scrollTop += now.y - top.y
+      list.current?.shift(element.scrollTop - from) // (and go on from where they're seen to be)
+    }
   })
 
   // Slides to the page asked for (there by now: what was clicked is selected, so shown)
   useEffect(() => {
     if (!reveal || performance.now() - reveal.time > 1000) return // (asked long ago: the panel was only folded since)
     const item = latest.current.find((i) => i.page?.id === reveal.pageId)
-    const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
-    if (item) area.current!.element.scrollTo({ top: item.y - 8 + (reveal.down ?? 0) * item.fitted!.box.height, behavior })
+    const behavior = reveal.still || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+    if (!item) return
+    const { element } = area.current!, at = item.y + (reveal.down ?? 0) * item.fitted!.box.height
+    // (in sight already, it stays where it is)
+    if (reveal.within && at > element.scrollTop + 70 && at < element.scrollTop + element.clientHeight - 60) return
+    const top = Math.max(0, Math.min(element.scrollHeight - element.clientHeight, reveal.within ? at - element.clientHeight * 0.35 : at - 8)), far = top - element.scrollTop, near = element.clientHeight * 0.8
+    // (from far away only the last of the way is slid: all of it takes the browser more than a second)
+    if (behavior === 'smooth' && Math.abs(far) > near * 2) element.scrollTo({ top: top - Math.sign(far) * near, behavior: 'instant' })
+    element.scrollTo({ top, behavior })
   }, [reveal])
 
   // Zoomed with the wheel, the spot under the pointer stays there
@@ -332,8 +461,49 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
   }, [zoom, fitTo])
 
   // Dragged from its text, that's selected
+  // With the space bar held, they're moved by hand, up and down and sideways, whatever the tool is
+  const [hand, setHand] = useState<'ready' | 'held' | null>(null), moved = useRef(false)
+  useEffect(() => {
+    const listening = new AbortController(), on = { signal: listening.signal, capture: true }
+    let tabbed = false // (gone to by the keyboard, a button is pressed by it; clicked before, it isn't again)
+    window.addEventListener('pointerdown', () => { tabbed = false }, on)
+    window.addEventListener('keydown', (e) => {
+      const target = e.target as Element
+      if (e.key === 'Tab') tabbed = true
+      if (e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey || (isTyping(target) && !target.matches('[type=range]')) || target.closest?.('[role=dialog], [role=menu]') || (tabbed && target.closest?.('button, a, [role=checkbox]'))) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) setHand((now) => now ?? 'ready')
+    }, on)
+    // (let go of, a button the pointer was used on last isn't pressed by it)
+    window.addEventListener('keyup', (e) => {
+      if (e.code !== 'Space') return
+      setHand((now) => {
+        if (now) e.preventDefault()
+        return null
+      })
+    }, on)
+    window.addEventListener('blur', () => setHand(null), on)
+    return () => listening.abort()
+  }, [])
+  useEffect(() => { if (!hand) endPress.current?.() }, [hand])
+  function grab(e: PointerEvent) {
+    moved.current = false
+    if (!hand || e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const { element } = area.current!, from = { left: element.scrollLeft, top: element.scrollTop }
+    endPress.current?.()
+    endPress.current = press(e, {
+      slack: 1, start: () => { moved.current = true; setHand('held') },
+      move: ({ x, y }) => element.scrollTo({ left: from.left + e.clientX - x, top: from.top + e.clientY - y, behavior: 'instant' }),
+      end: () => setHand((now) => now && 'ready'),
+    })
+  }
+
   function down(e: PointerEvent) {
-    if (e.button !== 0) return
+    if (e.button !== 0 || up.bandFrom(e)) return
+    up.unpick()
     const { element } = area.current!
     endPress.current?.()
     if ((e.target as Element).closest('[data-text] span, [data-link]')) {
@@ -345,12 +515,13 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
   }
 
   return (
-    <div ref={frame} data-own-keys className="flex min-h-0 flex-1">
+    <div ref={frame} data-own-keys className="relative flex min-h-0 flex-1">
       {menu(
-        <div className="h-full select-none" onPointerDown={down}>
-          <ScrollArea ref={area} label={t('preview')} sideways bar={!mapped} settle={items.map((i) => i.key).join()} className="h-full">
+        <div className="h-full select-none" data-hand={hand ?? undefined} onPointerDownCapture={grab} onClickCapture={(e) => { if (hand || moved.current) { moved.current = false; e.stopPropagation(); e.preventDefault() } }} onPointerDown={down}>
+          <ScrollArea ref={area} label={t('preview')} sideways bar={!mapped} settle={about ? undefined : items.map((i) => i.key).join()} className="h-full">
             <GlideList
-              items={items} width={width} height={height} jump={`${panelWidth} ${viewHeight} ${fitTo} ${fitTo === 'free' ? zoom : ''}`}
+              ref={list} glide={crops !== cropped.current ? CROPS : undefined}
+              items={items} width={width} height={height} jump={`${about} ${panelWidth} ${viewHeight} ${fitTo} ${fitTo === 'free' ? zoom : ''}`}
               item={({ page }) => (page ? { 'data-preview': page.id } : {})}
             >
               {({ heading, page, number, counted, fitted }) => {
@@ -359,16 +530,20 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
                 return (
                   <figure className="flex flex-col items-center gap-1.5">
                     <div className="relative">
-                      <FittedPage page={page} source={source} fitted={fitted} counted={counted} spinner reading>
+                      <LooksForMarks source={source} index={page.index} />
+                      <FittedPage page={page} source={source} fitted={fitted} counted={counted} markup={cropping ? { markups: [] } : up.layer(page)} onFill={filling ? (name, value) => onFill(page.id, name, value) : undefined} spinner reading>
                         {!cropping && (
                           <>
+                            <FoundLayer {...finding.on(page.id)} />
+                            <FlashLayer parts={reveal?.pageId === page.id ? reveal.flash : undefined} time={reveal?.time} />
                             <TextLayer source={source} index={page.index} width={wide} />
                             {over && <TextLayer source={over} index={page.over!.index} width={wide} />}
                             <LinkLayer source={source} index={page.index} onFollow={(link, at) => links.onFollow(link, page, source, at)} onPeek={(link, at) => links.onPeek(link, page, source, at)} />
+                            <SpotLayer spots={spots.filter((p) => p.pageId === page.id)} onRemove={onSpotGone} />
                           </>
                         )}
                       </FittedPage>
-                      {frameOn(page)}
+                      <AnimatePresence>{frameOn(page)}</AnimatePresence>
                     </div>
                     <figcaption className="text-muted-foreground text-xs leading-4 tabular-nums">{number}</figcaption>
                   </figure>
@@ -378,7 +553,7 @@ function Pages({ groups, named, panelWidth: whole, fitTo, zoom, reveal, onZoom, 
           </ScrollArea>
         </div>,
       )}
-      {mapped && viewHeight > 0 && <Minimap area={area} items={items} width={width} height={height} viewHeight={viewHeight} />}
+      {mapped && viewHeight > 0 && <Minimap area={area} found={items.flatMap((i) => (i.page && i.fitted ? finding.on(i.page.id).matches.map((m) => { const c = turnedOn(i.page!.crop ?? { left: 0, top: 0, width: 1, height: 1 }, i.page!.rotation), b = turnedOn(m.parts[0]!, i.page!.rotation); return { key: m.key, at: i.y + ((b.top + b.height / 2 - c.top) / c.height) * i.fitted!.box.height } }) : []))} items={items} width={width} height={height} viewHeight={viewHeight} />}
     </div>
   )
 }

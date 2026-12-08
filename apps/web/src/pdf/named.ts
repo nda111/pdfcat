@@ -29,8 +29,62 @@ function along({ text }: TextPiece, at: number) {
   return pen.measureText(text.slice(0, at)).width / (pen.measureText(text).width || 1)
 }
 
+// Addresses written on the page without a link: those too are followed, in the colour they have
+const ADDRESS = /(?:https?:\/\/|www\.|(?:dx\.)?doi\.org\/|doi:\s?(?=10\.))[^\s<>"“”]+/gi
+const addressOf = (text: string) => (/^https?:/i.test(text) ? text : /^doi:/i.test(text) ? `https://doi.org/${text.replace(/^doi:\s?/i, '')}` : `https://${text}`)
+/** Without what ends the sentence it's in, or the brackets it's in */
+function trimmed(text: string) {
+  let end = text.replace(/[.,;:!?'’”"*]+$/, '')
+  for (const [open, close] of ['()', '[]', '{}']) while (end.endsWith(close!) && end.split(open!).length < end.split(close!).length) end = end.slice(0, -1).replace(/[.,;:]+$/, '')
+  return end
+}
+async function written(source: Source, index: number, links: PageLink[]): Promise<SeenLink[]> {
+  const pieces = (await pageText(source, index)).filter((p) => p.text && Math.abs(p.angle) < 1), { width, height } = source.sizes[index]!, lines: TextPiece[][] = []
+  for (const p of pieces) {
+    const line = lines.at(-1), last = line?.at(-1)
+    if (last && Math.abs(last.y - p.y) < p.size * 0.35 && p.x - last.x - last.width < p.size * 1.5 && p.x > last.x - 1) line!.push(p)
+    else lines.push([p])
+  }
+  const read = lines.map((line) => {
+    let text = ''
+    const at = line.map((p, i) => {
+      const before = line[i - 1]
+      if (before && p.x - before.x - before.width > p.size * 0.12 && !/\s$/.test(text)) text += ' '
+      text += p.text
+      return text.length - p.text.length
+    })
+    return { line, text, at }
+  })
+  const partsOf = ({ line, at }: (typeof read)[number], from: number, to: number): Part[] => {
+    const some = line.flatMap((p, i) => { const a = Math.max(0, from - at[i]!), b = Math.min(p.text.length, to - at[i]!); return b > a ? [{ p, x0: p.x + p.width * along(p, a), x1: p.x + p.width * along(p, b) }] : [] })
+    if (!some.length) return []
+    const x0 = Math.min(...some.map((s) => s.x0)), x1 = Math.max(...some.map((s) => s.x1)), { y, size } = some[0]!.p
+    return [{ left: x0 / width, width: (x1 - x0) / width, top: (y - size * 0.8) / height, height: size / height }]
+  }
+  const taken = (p: Part) => links.some((l) => l.parts.some((o) => Math.min(o.left + o.width, p.left + p.width) - Math.max(o.left, p.left) > 0.2 * Math.min(p.width, o.width) && Math.abs(o.top + o.height / 2 - p.top - p.height / 2) < p.height * 0.7))
+  return read.flatMap((line, i) => [...line.text.matchAll(ADDRESS)].flatMap((found): SeenLink[] => {
+    let text = found[0], parts = partsOf(line, found.index, found.index + text.length)
+    // (broken at the line's end, it goes on in the next one: where what it ends with can't be its end)
+    const next = read[i + 1], more = next && found.index + text.length >= line.text.trimEnd().length && /[/\-_=?&%.]$/.test(text) && next.line[0]!.y > line.line[0]!.y && next.line[0]!.y - line.line[0]!.y < 2 * line.line[0]!.size ? /^\s*([^\s<>"“”]+)/.exec(next.text) : null
+    if (more && /[\d/_\-=]|\.\w/.test(more[1]!)) {
+      const rest = trimmed(more[1]!)
+      parts = [...parts, ...partsOf(next!, more[0].length - more[1]!.length, more[0].length - more[1]!.length + rest.length)]
+      text += rest
+    } else {
+      text = trimmed(text)
+      parts = partsOf(line, found.index, found.index + text.length)
+    }
+    const url = addressOf(text)
+    return parts.length && !parts.some(taken) && URL.canParse(url) && /\.\w/.test(new URL(url).hostname) ? [{ url, parts, ink: [] }] : []
+  }))
+}
+
 async function find(source: Source, index: number): Promise<SeenLink[]> {
   const links = await pageLinks(source, index)
+  return [...(await withWords(source, index, links)), ...(await written(source, index, links).catch((e) => { console.error(e); return [] }))]
+}
+
+async function withWords(source: Source, index: number, links: PageLink[]): Promise<SeenLink[]> {
   if (!links.some((l) => !l.url)) return links.map((l) => ({ ...l, ink: l.parts }))
   const pieces = (await pageText(source, index)).filter((p) => p.text && Math.abs(p.angle) < 1), { width, height } = source.sizes[index]!
   const boxOf = (p: TextPiece, from: number, to: number): Part => {
@@ -61,9 +115,11 @@ async function find(source: Source, index: number): Promise<SeenLink[]> {
       const before = pieces[from - 1]!, next = pieces[from]!, sameLine = Math.abs(before.y - next.y) < next.size * 0.4
       if (sameLine ? next.x - before.x - before.width > next.size * 1.2 || next.x < before.x : next.y - before.y > next.size * 2.2 || next.y < before.y) break
       from--
-      const gap = sameLine && next.x - before.x - before.width < next.size * 0.12 ? '' : ' '
-      text = before.text + gap + text
-      ends.unshift({ i: from, length: before.text.length + gap.length })
+      // (a word divided at the line's end is one: "Tab-" and "le 5")
+      const divided = !sameLine && /\p{L}[-\u00ad\u2010]\s*$/u.test(before.text) && /^\p{Ll}/u.test(text), gap = divided || (sameLine && next.x - before.x - before.width < next.size * 0.12) ? '' : ' '
+      const said = divided ? before.text.trimEnd().slice(0, -1) : before.text
+      text = said + gap + text
+      ends.unshift({ i: from, length: said.length + gap.length })
     }
     const word = BEFORE.exec(text)
     if (!word) return { ...link, ink: link.parts }

@@ -261,18 +261,6 @@ function Tiles<T extends string>({ label, tiles, value, onChoose }: { label: str
   )
 }
 
-export type MakeFrom = 'word' | 'powerpoint' | 'excel' | 'images' | 'markdown' | 'html'
-
-/** What to make a PDF of */
-export function MakeDialog({ open, onClose, onChoose }: { open: boolean; onClose: () => void; onChoose: (from: MakeFrom) => void }) {
-  return (
-    <Frame open={open} title={t('makePdf')} text={t('makeText')} onClose={onClose}>
-      <Tiles label={t('makePdf')} tiles={[{ value: 'word', label: 'Word', icon: DocxIcon }, { value: 'powerpoint', label: 'PowerPoint', icon: PptxIcon }, { value: 'excel', label: 'Excel', icon: XlsxIcon }, { value: 'images', label: t('fromImages'), icon: Images }, { value: 'markdown', label: 'Markdown', icon: MarkdownIcon }, { value: 'html', label: 'HTML', icon: HtmlIcon }]} onChoose={onChoose} />
-      <DialogFooter><Button variant="outline" onClick={onClose}>{t('cancel')}</Button></DialogFooter>
-    </Frame>
-  )
-}
-
 type ExportProps = {
   /** the documents shown, and the pages picked of them */
   docs: OpenDocument[] | null
@@ -296,7 +284,7 @@ function ExportForm({ docs, picked, onClose, onExport }: Omit<ExportProps, 'docs
   const [only, setOnly] = useState<'all' | 'picked'>(picked.size ? 'picked' : 'all')
   const [as, setAs] = useState<Export['as']>('image/png')
   const [dpi, setDpi] = useState(150)
-  const [editable, setEditable] = useState(true)
+  const [editable, setEditable] = useState(true), [tables, setTables] = useState(true)
   const image = as === 'image/png' || as === 'image/jpeg'
   const from: Picked = docs
     .map((doc) => ({ doc, pages: doc.pages.map((page, i) => ({ page, number: i + 1 })).filter(({ page }) => only === 'all' || picked.has(page.id)) }))
@@ -304,8 +292,15 @@ function ExportForm({ docs, picked, onClose, onExport }: Omit<ExportProps, 'docs
   const all = docs.reduce((sum, d) => sum + d.pages.length, 0)
   const submit = () => {
     if (!from.length) return
-    onExport(image ? { as: as as ImageType, dpi, from } : as === 'pptx' ? { as, editable, from } : { as: as as Exclude<Export['as'], ImageType | 'pptx'>, from })
+    onExport(image ? { as: as as ImageType, dpi, from } : as === 'pptx' ? { as, editable, tables, from } : as === 'docx' ? { as, tables, from } : { as: as as Exclude<Export['as'], ImageType | 'pptx' | 'docx'>, from })
   }
+  // (with whole pages as pictures, tables are too)
+  const without = as === 'pptx' && !editable
+  const tableChoice = (
+    <label className={cn('flex cursor-pointer items-center gap-2 leading-4 transition-opacity duration-200', without && 'pointer-events-none opacity-50')}>
+      <Checkbox checked={!tables || without} disabled={without} onCheckedChange={(on) => setTables(on !== true)} /> <span>{t('exportTables')}</span>
+    </label>
+  )
   return (
     <form className="flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
       <Tiles
@@ -326,9 +321,15 @@ function ExportForm({ docs, picked, onClose, onExport }: Omit<ExportProps, 'docs
         ) : as === 'pptx' ? (
           <>
             <label className="flex cursor-pointer items-center gap-2 leading-4"><Checkbox checked={editable} onCheckedChange={(on) => setEditable(on === true)} /> <span>{t('editable')}</span></label>
+            {tableChoice}
             <p className="text-muted-foreground text-xs">{t('editableText')}</p>
           </>
-        ) : <p className="text-muted-foreground text-xs">{t(as === 'xlsx' ? 'exportCells' : as === 'docx' ? 'exportWord' : 'exportLayout')}</p>}
+        ) : as === 'docx' ? (
+          <>
+            {tableChoice}
+            <p className="text-muted-foreground text-xs">{t('exportWord')}</p>
+          </>
+        ) : <p className="text-muted-foreground text-xs">{t(as === 'xlsx' ? 'exportCells' : 'exportLayout')}</p>}
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button>

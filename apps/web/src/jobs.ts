@@ -1,8 +1,8 @@
 // What's going on in the background: files being opened, text being read. Shown by Jobs.tsx.
 import type { TextKey } from './i18n'
 
-export type JobKind = 'open' | 'ocr' | 'make' | 'export'
-export const JOB_NAMES: Record<JobKind, TextKey> = { open: 'jobOpen', ocr: 'jobOcr', make: 'jobMake', export: 'jobExport' }
+export type JobKind = 'open' | 'ocr' | 'make' | 'export' | 'references'
+export const JOB_NAMES: Record<JobKind, TextKey> = { open: 'jobOpen', ocr: 'jobOcr', make: 'jobMake', export: 'jobExport', references: 'jobReferences' }
 export type Job = { id: string; kind: JobKind; name: string; /** 0 to 1 */ progress: number; cancel: () => void }
 
 let jobs: Job[] = []

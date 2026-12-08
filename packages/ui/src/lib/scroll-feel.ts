@@ -17,8 +17,8 @@ export type ScrollFeel = {
   destroy(): void
 }
 
-/** `el` scrolls; its parent clips it, and holds `thumb`. `keys`: the scrolling keys are handled here too. */
-export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true } = {}): ScrollFeel {
+/** `el` scrolls; its parent clips it, and holds `thumb`. `keys`: the scrolling keys are handled here too. `under`: px at its top that the scrollbar stays below. */
+export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, under = 0 } = {}): ScrollFeel {
   const gone = new AbortController()
   const { signal } = gone
   const still = matchMedia('(prefers-reduced-motion: reduce)')
@@ -31,10 +31,18 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true } 
   const rub = (r: number) => Math.sign(r) * MAX * (1 - Math.exp((-Math.abs(r) * GIVE) / MAX))
   const unrub = (p: number) => (Math.sign(p) * -Math.log(1 - Math.min(0.99, Math.abs(p) / MAX)) * MAX) / GIVE
 
+  // What's stuck to its top (`data-stays`) stays there, while the rest is pulled: what's in the list is moved then, not the list (which would cut it off)
+  let stuck: HTMLElement[] = [], moves = el
   function show(p: number) {
+    if (!pull && p) {
+      const { top } = el.getBoundingClientRect()
+      stuck = [...el.querySelectorAll<HTMLElement>('[data-stays]')].filter((e) => Math.abs(e.getBoundingClientRect().top - top) < 1)
+      moves = stuck.length ? (el.firstElementChild as HTMLElement) : el
+    }
     pull = p
     const y = Math.round(p * 10) / 10
-    el.style.translate = y ? `0 ${y}px` : ''
+    moves.style.translate = y ? `0 ${y}px` : ''
+    for (const e of stuck) e.style.translate = y ? `0 ${-y}px` : ''
     paint()
   }
   // the spring back to rest, from where it is at the speed it has
@@ -228,7 +236,8 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true } 
       resized.disconnect()
       for (const frame of [raf, gliding]) cancelAnimationFrame(frame)
       for (const timer of [releaseTimer, sleepTimer]) clearTimeout(timer)
-      el.style.translate = ''
+      moves.style.translate = ''
+      for (const e of stuck) e.style.translate = ''
     },
   }
 
@@ -246,10 +255,10 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true } 
   // The scrollbar: shown while the pointer is over the list or it scrolls; pulled past an end, it shrinks against it
   let hover = false, awake = false, sleepTimer = 0
   function paint() {
-    const height = el.clientHeight, range = room(), gap = 2
+    const height = el.clientHeight - under, range = room(), gap = 2
     thumb.hidden = range <= 1
     if (thumb.hidden) return
-    let size = Math.max(32, (height * height) / (range + height)), y = Math.min(1, el.scrollTop / range) * (height - size)
+    let size = Math.max(32, (height * height) / (range + el.clientHeight)), y = Math.min(1, el.scrollTop / range) * (height - size)
     // (by which end the list is at, not which way it's pulled: springing back, it goes a little the other way)
     const bottom = el.scrollTop > range / 2
     // (a little, in proportion: a short one mustn't all but vanish)
@@ -260,7 +269,7 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true } 
       size *= 1 - (0.25 * pull) / MAX
       y = 0
     }
-    thumb.style.top = `${y + gap}px`
+    thumb.style.top = `${under + y + gap}px`
     thumb.style.height = `${size - 2 * gap}px`
   }
   const showBar = () => { thumb.dataset.shown = String(hover || awake || held) }
@@ -291,7 +300,7 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true } 
     thumb.setPointerCapture(e.pointerId)
     held = true
     thumb.dataset.held = 'true'
-    const y0 = e.clientY, top0 = el.scrollTop, per = room() / Math.max(1, el.clientHeight - thumb.offsetHeight)
+    const y0 = e.clientY, top0 = el.scrollTop, per = room() / Math.max(1, el.clientHeight - under - thumb.offsetHeight)
     const drag = new AbortController()
     thumb.addEventListener('pointermove', (m) => el.scrollTo({ top: top0 + (m.clientY - y0) * per, behavior: 'instant' }), { signal: drag.signal })
     const up = () => {

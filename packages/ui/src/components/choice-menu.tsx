@@ -1,32 +1,76 @@
 import { Check } from 'lucide-react'
+import { motion, AnimatePresence } from 'motion/react'
 import { DropdownMenu } from 'radix-ui'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { fade } from '../motion'
 
-type Props<T extends string> = { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void; /** the button that opens it */ children: ReactNode }
+/** Something to know about one of them: a sign at its end, with more beside the menu while the pointer is on it, or once it's clicked */
+type Aside = { icon: ComponentType<{ className?: string }>; label: string; content: ReactNode }
+type Props<T extends string> = { label: string; value: T; options: { value: T; label: string; aside?: Aside }[]; onChange: (value: T) => void; /** the button that opens it */ children: ReactNode }
 
+const WIDTH = 320, GAP = 8
 /** One of several, in a menu a button opens */
 export function ChoiceMenu<T extends string>({ label, value, options, onChange, children }: Props<T>) {
+  const [told, setTold] = useState<{ aside: Aside; at: DOMRect; stays: boolean } | null>(null), list = useRef<HTMLDivElement>(null), gone = useRef(0)
+  useEffect(() => () => clearTimeout(gone.current), [])
+  const tell = (aside: Aside, stays: boolean) => {
+    clearTimeout(gone.current)
+    setTold((now) => ({ aside, at: list.current!.getBoundingClientRect(), stays: stays || (!!now?.stays && now.aside.label === aside.label) }))
+  }
+  // (a moment to get over to it)
+  const leave = () => {
+    clearTimeout(gone.current)
+    gone.current = window.setTimeout(() => setTold((now) => (now?.stays ? now : null)), 160)
+  }
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root onOpenChange={(open) => { if (!open) setTold(null) }}>
       <DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          side="top" align="start" sideOffset={6} collisionPadding={8} aria-label={label}
+          ref={list} side="top" align="start" sideOffset={6} collisionPadding={8} aria-label={label} onInteractOutside={(e) => { if ((e.detail.originalEvent.target as Element).closest('[data-told]')) e.preventDefault() }}
           className="bg-popover text-popover-foreground data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 z-50 min-w-36 origin-(--radix-dropdown-menu-content-transform-origin) rounded-md border p-1 shadow-md"
         >
           <DropdownMenu.RadioGroup value={value} onValueChange={(to) => onChange(to as T)}>
-            {options.map((o) => (
+            {options.map(({ value: each, label: name, aside }) => (
               <DropdownMenu.RadioItem
-                key={o.value} value={o.value}
-                className="focus:bg-accent data-[state=checked]:text-primary flex cursor-default items-center justify-between gap-4 rounded-sm px-2 py-1.5 text-sm outline-none select-none data-[state=checked]:font-medium"
+                key={each} value={each}
+                className="focus:bg-accent data-[state=checked]:text-primary flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none select-none data-[state=checked]:font-medium"
               >
-                {o.label}
+                <span className="flex-1 pr-2">{name}</span>
                 <DropdownMenu.ItemIndicator><Check className="size-4" /></DropdownMenu.ItemIndicator>
+                {aside && (
+                  <span
+                    role="img" aria-label={aside.label} data-aside className="text-muted-foreground hover:text-primary -my-1 -mr-1 grid size-7 shrink-0 cursor-help place-items-center rounded-sm transition-colors duration-200"
+                    onPointerEnter={() => tell(aside, false)} onPointerLeave={leave} onPointerUp={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      // (it isn't chosen by that)
+                      e.preventDefault()
+                      e.stopPropagation()
+                      tell(aside, true)
+                    }}
+                  >
+                    <aside.icon className="size-4" />
+                  </span>
+                )}
               </DropdownMenu.RadioItem>
             ))}
           </DropdownMenu.RadioGroup>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
+      {createPortal(
+        <AnimatePresence>
+          {told && (
+            <motion.div
+              key={told.aside.label} data-told role="note" variants={fade} initial="hidden" animate="shown" exit="gone" onPointerEnter={() => clearTimeout(gone.current)} onPointerLeave={leave}
+              className="bg-popover text-popover-foreground pointer-events-auto fixed z-[60] max-h-[70vh] overflow-y-auto rounded-lg border p-4 text-sm shadow-xl"
+              style={{ width: Math.min(WIDTH, innerWidth - 16), left: told.at.right + GAP + WIDTH < innerWidth ? told.at.right + GAP : Math.max(8, told.at.left - GAP - WIDTH), ...(told.at.top < innerHeight / 2 ? { top: Math.max(8, told.at.top) } : { bottom: Math.max(8, innerHeight - told.at.bottom) }) }}
+            >
+              {told.aside.content}
+            </motion.div>
+          )}
+        </AnimatePresence>, document.body,
+      )}
     </DropdownMenu.Root>
   )
 }

@@ -3,7 +3,8 @@
 import { CAPTION, gutterOf, linesOf, type Line } from './layout'
 import { regionsOf } from './regions'
 import { shapesOf, type Box } from './shapes'
-import { destination, getPage, pageText, type Source } from './source'
+import { whereTo } from './lost'
+import { getPage, pageText, type Source } from './source'
 
 /** A part of a page (0 to 1) */
 export type Place = { index: number; left: number; top: number; width: number; height: number }
@@ -23,7 +24,7 @@ const beside = (a: Box, b: Box) => Math.min(a.x1, b.x1) > Math.max(a.x0, b.x0)
 const across = (a: Box, b: Box) => Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)
 
 async function find(source: Source, dest: unknown): Promise<Place | null> {
-  const to = await destination(source, dest)
+  const to = await whereTo(source, dest)
   if (!to) return null
   const { index } = to, size = source.sizes[index]!, pieces = await pageText(source, index)
   const { shapes, images, others } = await shapesOf(await getPage(source, index), 0)

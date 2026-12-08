@@ -2,6 +2,8 @@
 
 여러 PDF를 열어 두고 정리하고 변환하는 편집기. 서버 없이 브라우저 안에서만 동작하며, 웹 페이지(GitHub Pages)와 Chrome 확장으로 이루어진다.
 
+파일은 브라우저 밖으로 나가지 않는다. 참고문헌 검증만 예외로, 사용자가 시작했을 때 고른 항목의 제목, 첫 저자, DOI, arXiv 번호를 Crossref, DataCite, Semantic Scholar에 보낸다.
+
 ## 개발
 
 [uv](https://docs.astral.sh/uv/)만 있으면 된다. Node.js와 npm도 `.venv`에 설치된다.
@@ -21,14 +23,16 @@ npm run typecheck
 
 ```sh
 playwright install chromium                      # 처음 한 번
-python tests/test_editor.py                      # 편집기
-python tests/test_convert.py                     # OCR, 내보내기
-npm run build:test -w @pdfcat/extension && python tests/test_extension.py   # 확장
+npm run build:test -w @pdfcat/extension          # 확장 테스트에 필요
+python tests/run.py                              # 전부, 동시에 4개까지
+python tests/run.py pages view                   # 고친 곳만: pages, view, documents, tools, protect, files, viewer, convert, references, extension
 ```
 
 ## 확장 (`apps/extension`)
 
-보고 있는 PDF(버튼이나 `Alt+Shift+P`)나 PDF 링크(우클릭)를 편집기로 연다. 모든 사이트를 읽는 권한 없이, 누른 탭 안에서 파일을 읽어 넘긴다.
+PDF 페이지, PDF 링크, 툴바 버튼의 우클릭 메뉴에서 뷰어(새 창)나 편집기로 연다. 툴바 버튼을 누르면 설정 화면이 열린다. 모든 사이트를 읽는 권한 없이, 누른 탭 안에서 파일을 읽어 넘긴다.
+
+"PDF를 항상 pdfcat으로 열기"(`entrypoints/setup`, `always.ts`)를 켜면 그때 모든 사이트의 권한을 묻고, PDF 페이지마다 브라우저의 뷰어 대신 pdfcat 뷰어를 그 자리에 보인다(`replace.ts`). 주소는 원래 PDF의 것 그대로다. 페이지가 막으면 그 탭이 뷰어로 바뀐다.
 
 개발 서버(`localhost:5173`)와 함께 써 보려면 `npm run build:local -w @pdfcat/extension` 뒤에 `chrome://extensions`에서 개발자 모드를 켜고
 `apps/extension/.output/chrome-mv3-localhost` 폴더를 "압축해제된 확장 프로그램을 로드합니다"로 연다.
@@ -52,6 +56,7 @@ npm run build:test -w @pdfcat/extension && python tests/test_extension.py   # �
   - `components/action-menu`: 우클릭 메뉴. 항목에 적힌 단축키는 메뉴가 열려 있을 때도 동작한다
   - `components/slider`, `components/choice-menu`: 가는 선 모양의 슬라이더, 버튼을 누르면 뜨는 선택 메뉴
   - `components/changing-text`: 숫자가 바뀌는 글자. 남는 숫자는 미끄러지고 생기고 사라지는 숫자는 fade된다
+  - `components/color-picker`: 색 하나를 고르는 팔레트 (직접 입력, 브라우저의 색 선택기)
   - `components/copy-box`: 오른쪽 위에 복사 버튼이 있는 글 상자 (주소, 코드)
   - `components/selection-frame`: 무언가의 한 부분을 고르는 틀 (자르기. 마크업과 서명도 이것을 쓸 예정)
   - `lib/smoothly`: 화면의 많은 부분이 한꺼번에 바뀔 때 cross-fade (언어 변경. View Transitions)
@@ -65,12 +70,35 @@ npm run build:test -w @pdfcat/extension && python tests/test_extension.py   # �
 ## 편집기 (`apps/web/src`)
 
 - `documents.ts`: 열린 문서와 모든 편집(실행 취소, tree). 화면과 무관한 순수 함수다.
+- `windows.ts`: 편집기와 뷰어. 같은 앱이고 주소(`#edit`, `#view/이름`)로 나뉜다. 편집기는 여러 문서를 모든 탭에서 함께 쓰고, 뷰어는 창마다 파일 하나만 가지며 보관도 따로 한다(`SPACE`). 서로에게는 요청할 때만 파일을 그때의 상태로 넘긴다
+- `reading.ts`: 뷰어에서만 쓰는 것. 보는 방법, 지금 보이는 자리, 파일 내용의 해시로 기억하는 읽던 자리
+- `OutlinePanel.tsx`, `pdf/outline.ts`: 뷰어의 목차와 페이지 축소판. 파일에 목차가 없으면 본문의 제목에서 찾는다
+- `ReadingBars.tsx`: 뷰어의 문서 이름, 쪽 이동, 두 쪽 보기, 종이 색, 보기만 회전
+- `install.ts`, `offline.js`, `public/app.webmanifest`: 설치형 앱. 인터넷 없이도 열리고(서비스 워커는 빌드할 때 `vite.config.ts`가 만든다) PDF 연결 프로그램으로 고를 수 있다
 - `commands.ts`: 명령과 단축키 표. 도구, 우클릭 메뉴, 키보드가 함께 쓴다. 새 도구는 여기에 더한다.
 - `store.ts`: 현재 상태. 여러 탭에서 열면 편집 동작을 주고받아 모든 탭이 같은 문서를 갖게 한다. 선택과 보고 있는 문서는 탭마다 다르다.
 - `session.ts`: 열린 문서와 파일 사본을 브라우저(IndexedDB)에 보관하고 다음에 복원한다. 닫은 문서는 `Ctrl+Z`로 되돌릴 수 있게 최근 10번까지 두고, 다음에 열 때 사본을 지운다.
 - `i18n.ts`: 화면의 모든 글 (영어, 한국어). 언어는 브라우저를 따르고, 도구 패널 아래에서 바꾸면 이 브라우저에 보관한다.
 - `crop.ts`, `Cropping.tsx`: 자르기. 페이지 보기에서 틀로 정하고, 저장할 때 PDF의 CropBox로 쓴다(잘린 내용은 파일에 남는다).
-- `marks.ts`, `Marking.tsx`, `MarksLayer.tsx`: 워터마크와 페이지 번호. 페이지에는 모양만 두고 번호는 문서 속 자리에서 계산한다. 화면과 저장한 PDF가 같은 글꼴을 쓴다.
+- `marks.ts`, `Marking.tsx`, `MarksLayer.tsx`: 워터마크(글, 이미지)와 페이지 번호. 이미지는 PNG와 JPEG로 넣고 SVG 등은 크게 그려서 넣는다. 페이지에는 모양만 두고 번호는 문서 속 자리에서 계산한다. 화면과 저장한 PDF가 같은 글꼴을 쓴다.
+- `markup.ts`, `MarkingUp.tsx`, `MarkupLayer.tsx`, `Writers.tsx`: 마크업(형광펜, 밑줄, 취소선, 펜, 메모, 글상자, 선, 화살표, 도형). 자리는 페이지의 비율로 두어 회전과 자르기를 따라가고, 한 번 그릴 때마다 실행 취소 한 단계가 된다. 파일에 이미 있던 주석도 같은 방법으로 고친다
+- `shapes.ts`: 도형. 모두 베지어 패스이고 점과 핸들로 고친다. 합치기, 빼기, 교차, 제외는 `path-bool`(MIT)이 계산한다
+- `earlier.ts`: 이전 버전이 브라우저에 보관한 것을 지금 형식으로 바꾼다
+- `tool-steps.ts`: 도구 안에서만 쓰는 실행 취소. 도구를 끝내면 사라진다
+- `Properties.tsx`, `pdf/properties.ts`: 문서 속성. 보기, 제목과 작성자 등 고치기, 모두 지우기
+- `Finding.tsx`, `pdf/find.ts`: 글자 찾기. 보이지 않는 페이지와 OCR로 읽은 글자까지 찾는다
+- `form.ts`, `FieldLayer.tsx`, `pdf/fields.ts`, `pdf/fill.ts`: 양식 채우기. 값은 페이지와 함께 두고 저장할 때 파일의 양식 칸에 쓴다
+- `Locks.tsx`: 암호가 있는 파일 열기, 보호해서 저장(암호, 인증서 서명, 또는 둘 다), 서명이 무효가 된다는 경고. 암호와 인증서는 보관하지 않는다
+- `CompareView.tsx`, `pdf/compare.ts`: 두 문서의 글자 비교. 문서 전체의 낱말을 맞추므로 쪽이 밀려도 된다. 뷰어에서도 쓸 수 있게 문서의 이름과 페이지만 받는다
+- `pdf/lost.ts`: 문서 안 링크가 가리키는 곳. 파일에 쪽만 남아 있으면 이름과 링크에 적힌 글로 자리를 찾는다
+- `pdf/diff.ts`: 비교한 것을 한 PDF로. 이후 문서에 추가된 글을 칠하고, 빠진 글은 넓힌 여백에 적는다
+- `references/ReportMenu.tsx`, `references/report*.ts`: 보고서 내보내기 (참고문헌 검증, 숨은 프롬프트)
+- `HiddenDialog.tsx`, `pdf/hidden.ts`: 숨은 프롬프트 찾기. 그려 본 페이지에서 글자 자리에 보이는 것이 있는지 보고, AI에게 지시하는 문구를 규칙으로 찾는다
+- `pdf/form-fields.ts`: 양식의 글자 칸을 넣고 고치고 빼기 (마크업의 `field`)
+- `Signing.tsx`: 그리기, 글자, 이미지로 서명 만들기. 마크업의 `picture`로 페이지에 넣는다
+- `pdf/protect.ts`, `pdf/certificate.ts`: 잠그고 서명하기, 잠금 풀기. `pdf/wrapped.ts`: ML-KEM으로 잠근 파일(pdfcat에서만 열린다). `pdf/signs.ts`: 파일에 있는 서명이 그 뒤로 바뀌지 않았는지 보기(신원은 확인하지 않는다)
+- `About.tsx`: 정보. 개인정보 안내는 `privacy.html`과 `privacy.ts`
+- `turns.ts`: 회전한 페이지 위의 자리 계산. 저장하는 worker도 쓰므로 `window`를 쓰는 파일을 가져오지 않는다.
 - `Controls.tsx`: 실행 취소, 저장 버튼과, 좁을 때 무엇부터 숨길지
 - `files.ts`: 파일 열기와 끌어다 놓기. 디스크의 위치도 받아 두어 저장 창이 그곳에서 열린다.
 - `jobs.ts`: 백그라운드 작업(열기, OCR, 내보내기)과 진행 상황
@@ -85,10 +113,29 @@ npm run build:test -w @pdfcat/extension && python tests/test_extension.py   # �
 - `pdf/office.ts`, `pdf/xlsx.ts`, `pdf/charts.ts`: 그 배치에서 Word와 PowerPoint, Excel, Excel의 차트를 맡는다
 - `pdf/fonts.ts`, `pdf/dress.ts`, `pdf/letters.ts`, `pdf/real-text.ts`: 벡터 글자. 앱에 든 글꼴에서 쓰인 글자만 잘라 내(HarfBuzz), 그 글꼴로 배치하고, 글자마다 자리를 재어, PDF에 쓴다. 글꼴은 필요한 것만 받는다. Carlito(Calibri 대신), Caladea(Cambria), Arimo(Arial), Tinos(Times New Roman), Cousine(Courier New), Noto Sans KR, 나눔명조, Noto Sans Symbols 2이고 모두 SIL Open Font License 1.1이다. 라이선스 전문은 글꼴과 함께 `fonts/`에 배포된다
 - `pdf/references.ts`, `pdf/cited.ts`: 인용이 가리키는 참고문헌 찾기, 저자·제목·학회 나누기
+- `references/`: 참고문헌 검증
+  - `list.ts`: 문서의 참고문헌 목록 전체와 항목마다의 제목, 저자, 연도, 번호, 종류
+  - `lookup.ts`: 서지 데이터 조회. 곳마다 하나씩 차례로, 허용하는 속도로 묻는다. 페이지가 연결할 수 있는 주소는 `vite.config.ts`의 CSP에 있다
+  - `compare.ts`, `check.ts`: 찾은 문헌이 적힌 문헌인지 제목, 저자, 연도를 직접 비교해 판정한다. 답을 못 받은 것은 "찾지 못함"이 아니라 "확인할 수 없음"이다
+  - `store.ts`, `ReferencesDialog.tsx`, `QuickCheck.tsx`: 문서마다의 결과, 검증 창, 본문의 인용을 눌렀을 때의 확인
+  - `report.ts`, `report-*.ts`: 보고서. 내용은 하나이고 Word, Excel, PDF, HTML, Markdown은 저마다 그 형식에 맞게 쓴다
 - `pdf/place.ts`, `LinkPopup.tsx`: 링크가 가리키는 그림, 표, 수식을 찾아 링크 옆에 보여 준다
+- `pdf/annotate.ts`: 마크업을 PDF 주석으로 쓴다. 다른 프로그램에서도 고칠 수 있고, 모양(AP)도 함께 넣는다. 파일에 있던 주석을 고치면 작성자와 답글을 남긴 채 그 주석을 바꾼다
+- `pdf/annotations.ts`, `pdf/marked.ts`: 파일에 있는 주석을 마크업으로 읽는다(워커에서, 주석이 있는 파일만). 그대로 그릴 수 없는 것(도장, 구름 테두리 등)은 지우기만 된다
+- `pdf/frames.ts`, `pdf/encode.ts`: 창이 숨겨져 있어도 작업이 계속되게 한다 (화면 갱신을 기다리지 않고 그리기, worker에서 이미지 파일 만들기)
 - `pdf/named.ts`: "Fig. 4"처럼 숫자 앞의 이름까지 링크로 묶는다. 색은 숫자에만 넣는다
 - `pdf/tint.ts`: 페이지 보기에서 링크 글자를 테마색으로 (저장하거나 내보낸 파일에는 들어가지 않는다)
 - `pdf/unread.ts`: 아직 선택할 수 없는 글자가 있을 만한 페이지인지 (OCR 메뉴를 보일지)
 - `TurnAgain.tsx`: 메뉴로 회전한 뒤 포인터 자리에 뜨는 회전 버튼
 - `pdf/images.ts`, `zip.ts`: 이미지로 PDF 만들기, 이미지 여러 개를 ZIP으로 묶기
 - `pdf/arrange.ts`: 저장할 PDF를 만든다(순서, 회전, 삭제, 여러 파일의 페이지 합치기).
+
+## 라이선스
+
+© 2026 Yu Geunhyeok. [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
+
+누구나 쓰고, 고치고, 배포할 수 있다. 고친 것을 배포하거나 네트워크로 서비스하면 그 소스도 같은 라이선스로 공개해야 한다. pdfcat으로 만든 PDF에는 아무 조건도 붙지 않는다.
+
+pdfcat이라는 이름과 로고는 이 라이선스로 주지 않는다. 고친 것을 배포할 때는 다른 이름과 로고를 쓴다.
+
+사용한 라이브러리, 글꼴, 데이터의 라이선스는 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)에 있다. 빌드할 때 저절로 갱신되고(`vite.config.ts`), 같은 내용이 사이트에 `licenses.txt`로 배포된다.

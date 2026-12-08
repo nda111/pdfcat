@@ -31,6 +31,25 @@ def article():
     out = io.BytesIO(); w.write(out); return out.getvalue()
 
 
+def tables():
+    """Names side by side; a table with a line down beside its first column, a double one across, a cell over two columns, and underscores drawn as lines; a figure right over its caption"""
+    w = PdfWriter(); pg = w.add_blank_page(600, 800); c = DecodedStreamObject(); ops = []
+    def text(x, y, t, size=10, font='R'): ops.append(f'BT 0 g /{font} {size} Tf {x} {y} Td ({t}) Tj ET')
+    def line(*a): ops.append('0.4 w 0.2 0.2 0.8 RG {} {} m {} {} l S'.format(*a))
+    for i, n in enumerate(('Ann Cat', 'Ben Dog', 'Cleo Bird')): text(120 + 130 * i, 740, n)
+    for i, row in enumerate((('model', 'first', 'second'), ('cat x', '28.07', '9.33'), ('dog', '24.27', '7.38'), ('bird', '28.54', '10.02'))):
+        for x, t in zip((110, 210, 290), row): text(x, 600 - 16 * i, t, font='B' if i == 3 and x > 110 else 'R')
+    text(215, 616, 'top error, in per cent')
+    for y in (628, 594, 562, 560, 546): line(100, y, 340, y)
+    line(190, 628, 190, 546); line(190, 611, 340, 611); line(125.2, 584, 127.8, 584)
+    ops.append('1 0 0 rg 120 400 m 200 470 l 280 400 l h f 0 0 1 rg 300 430 m 340 470 380 470 420 430 c h f'); text(230, 392, 'a label', 7)
+    for i, t in enumerate(('Figure 1. The caption is right under its figure, so close that they', 'all but touch, and it goes on for another line or two as they often', 'do in papers, to be told from what is only a label.')): text(100, 382.5 - 12 * i, t)
+    for i in range(12): text(100, 320 - 12 * i, 'Writing that goes on across the page for a while, so that it is seen to be that.')
+    for i, x in enumerate((112, 100, 100, 112, 100, 100)): text(x, 160 - 12 * i, 'As long as all the others, it ends a sentence and what is after it is new.' if i % 3 == 2 else 'Two paragraphs are told apart by the first line of each being set in only')
+    pg[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject(f'/{n}'): DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject(f)}) for n, f in (('R', '/Helvetica'), ('B', '/Helvetica-Bold'))})})
+    c.set_data('\n'.join(ops).encode()); pg[NameObject('/Contents')] = w._add_object(c); out = io.BytesIO(); w.write(out); return out.getvalue()
+
+
 def file(name, data, mime='application/pdf'): return {'name': name, 'mimeType': mime, 'buffer': data}
 
 
@@ -75,6 +94,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
 
     name, word = export('Word'); assert name == '논문.docx'
     with zipfile.ZipFile(io.BytesIO(word)) as z: body = z.read('word/document.xml').decode(); assert z.testzip() is None and 'w:val="Heading1"' in body and 'A Study of Sleeping Cats' in body and body.count('<w:numId w:val="1"/>') == 2, body[:600]
+    # (there's room to spare below what's on a page, past the page number: one line more in Word doesn't push the rest on)
+    low = {abs(int(v)) for v in re.findall(r'<w:pgMar [^>]*w:bottom="(-?\d+)"', body)}; assert low and max(low) <= 440, low
     name, sheets = export('Excel'); assert name == '논문.xlsx'
     with zipfile.ZipFile(io.BytesIO(sheets)) as z: first = z.read('xl/worksheets/sheet1.xml').decode(); assert z.testzip() is None and 'r="B' in first and 'Right column starts' in first, first[:600]
 
@@ -125,7 +146,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         if abs(tall - 36 * min(5, shown)) <= 2: break
         page.wait_for_timeout(100)
     else: raise AssertionError((tall, shown))
-    for c in jobs.locator('ul [data-job=ocr]').filter(has_text=re.compile(r'^OCR\d\.pdf')).get_by_role('button').all()[::-1]: c.click()
+    jobs.locator('ul [data-job=ocr]').filter(has_text=re.compile(r'^OCR\d\.pdf')).get_by_role('button').evaluate_all('all => all.reverse().forEach(b => b.click())')  # (at once: they move up as others end)
     expect(page.locator('[data-tab]', has_text='스캔.pdf')).to_have_count(1, timeout=120000); expect(jobs).to_have_count(0, timeout=120000)
     assert page.locator('[data-section]').first.get_attribute('aria-label') == '논문.pdf'  # (what was looked at still is)
     page.locator('[data-name]', has_text='스캔.pdf').click(); page.wait_for_timeout(800); _, made = download(lambda: button('저장').click()); got = words(made); print(got)
@@ -157,5 +178,19 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     _, read = download(lambda: button('저장').click()); assert 'banana' in words(read) and 'Accuracy' in words(read), words(read); expect(page.locator('[data-text] span', has_text='banana').first).to_be_visible()
     name, md = export('Markdown'); assert 'apple' in md.decode()
     page.keyboard.press('Control+z'); page.wait_for_timeout(500); _, undone = download(lambda: button('저장').click()); assert not words(undone).strip()
+
+    # ---- tables, as they were drawn, or as pictures if that's asked for
+    picker.set_input_files([file('표.pdf', tables())]); expect(page.locator('[data-tab]', has_text='표.pdf')).to_have_count(1); page.wait_for_timeout(600)
+    def parts(data, path):
+        with zipfile.ZipFile(io.BytesIO(data)) as z: assert z.testzip() is None; return z.read(path).decode()
+    body = parts(export('Word')[1], 'word/document.xml'); names, table = re.findall(r'<w:tbl>.*?</w:tbl>', body, re.S); cells = [re.sub('<[^>]+>', '', c) for c in re.findall(r'<w:tc>.*?</w:tc>', table, re.S)]
+    assert 'Ben Dog' in names and 'insideV w:val="none"' in names and not re.search(r'w:val="(single|double)" w:sz', names), names
+    assert 'cat_x' in cells and 'top error, in per cent' in cells and '10.02' in cells and '<w:gridSpan w:val="2"/>' in table, cells
+    assert 'w:val="double"' in table and re.search(r'<w:right w:val="single" w:sz="4" w:space="0" w:color="3333cc"/>', table) and body.count('<pic:pic>') == 1, table[:900]
+    ones = [re.sub('<[^>]+>', '', p) for p in re.findall(r'<w:p>.*?</w:p>', body, re.S) if 'Two paragraphs' in p]; assert len(ones) == 2 and all(o.endswith('is new.') for o in ones), ones
+    off = lambda: dialog.get_by_role('checkbox', name='표를 그림으로').click()
+    body = parts(export('Word', off)[1], 'word/document.xml'); assert body.count('<w:tbl>') == 1 and body.count('<pic:pic>') == 2 and '10.02' not in body  # (the names are no table)
+    one = parts(export('PowerPoint')[1], 'ppt/slides/slide1.xml'); assert one.count('<a:tbl>') == 1 and 'gridSpan="2"' in one and 'Ben Dog' in one and '10.02' in one, one[:900]
+    one = parts(export('PowerPoint', off)[1], 'ppt/slides/slide1.xml'); assert '<a:tbl>' not in one and '10.02' not in one and '<p:pic>' in one
     ctx.close(); assert not problems, problems
 print('all passed')

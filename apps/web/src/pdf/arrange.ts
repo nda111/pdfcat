@@ -8,11 +8,17 @@ import {
   PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNull, PDFNumber, PDFRawStream, PDFRef, PDFStream, PDFString,
   type PDFContext, type PDFObject,
 } from '@cantoo/pdf-lib'
-import type { Written } from '../marks'
+import type { Info } from '../documents'
+import type { FieldValue } from '../form'
+import type { Rule, Written } from '../marks'
+import type { Markup } from '../markup'
+import { annotate, forgetNames, nameAnnotations } from './annotate'
+import { fillIn } from './fill'
+import { dropWidgets } from './form-fields'
 import { textWriter } from './real-text'
 
 /** A page of the result: of which file, which one it was, and how far it's turned from how it was (clockwise, in 90° steps) */
-export type ArrangedPage = { source: number; index: number; rotation: number; /** what's left of it, in parts of it as it was shown before that turn */ crop?: { left: number; top: number; width: number; height: number }; /** a page of another of the files laid over it, the same size */ over?: { source: number; index: number } }
+export type ArrangedPage = { source: number; index: number; rotation: number; /** what's left of it, in parts of it as it was shown before that turn */ crop?: { left: number; top: number; width: number; height: number }; /** in the same parts */ markups?: Markup[]; /** annotations it has that are among those, or taken away */ without?: string[]; /** what's filled into its file's form */ fields?: Record<string, FieldValue>; /** a page of another of the files laid over it, the same size */ over?: { source: number; index: number }; /** how much wider it is than it was, at its right as it's shown (pt) */ margin?: number }
 export type Arrangement = {
   pages: ArrangedPage[]
   base: number
@@ -20,13 +26,15 @@ export type Arrangement = {
   derived: boolean
   /** its title, if not the base's */
   title?: string
+  /** what's told about it, where that's another */
+  info?: Info
   /** what's to be written on each of the pages */
   written?: Written | null
 }
 
 const N = (name: string) => PDFName.of(name)
 
-export async function arrange(files: ArrayBuffer[], { pages, base, derived, title, written }: Arrangement): Promise<Uint8Array> {
+export async function arrange(files: ArrayBuffer[], { pages, base, derived, title, info, written }: Arrangement): Promise<Uint8Array> {
   const load = (file: number) => PDFDocument.load(files[file]!, { updateMetadata: false })
   const used = (file: number) => new Set(pages.filter((p) => p.source === file).map((p) => p.index))
   const doc = await load(base)
@@ -34,6 +42,17 @@ export async function arrange(files: ArrayBuffer[], { pages, base, derived, titl
   const count = doc.getPageCount()
   // (page labels, "i, ii, 1, 2", are given by position)
   if (pages.length !== count || pages.some((p, i) => p.source !== base || p.index !== i)) catalog.delete(N('PageLabels'))
+
+  // (by what they're called in their own file: they're numbered anew, or copied, later)
+  const name = (from: PDFDocument, file: number) => {
+    for (const p of pages) if (p.source === file && p.without?.length) nameAnnotations(from.context, from.getPage(p.index).node, new Set(pages.flatMap((o) => (o.source === file && o.index === p.index ? (o.without ?? []) : []))))
+  }
+  const fill = (from: PDFDocument, file: number) => {
+    const values = Object.assign({}, ...pages.flatMap((p) => (p.source === file && p.fields ? [p.fields] : []))) as Record<string, FieldValue>
+    if (Object.keys(values).length && written) fillIn(from, values, written)
+  }
+  name(doc, base)
+  fill(doc, base)
 
   const overlays = new Map<string, PDFRef>()
   for (const { over } of pages) {
@@ -49,13 +68,17 @@ export async function arrange(files: ArrayBuffer[], { pages, base, derived, titl
   for (const file of new Set(pages.map((p) => p.source))) {
     if (file === base) continue
     const other = await load(file)
+    name(other, file)
+    fill(other, file)
     refs.set(file, graft(doc, other, tidy(other, used(file))))
   }
 
   const root = catalog.get(N('Pages')) as PDFRef
   const placed = new Map<PDFRef, { was: number; own: [string, PDFObject | undefined][] }>() // the pages in, how they were turned in their file, and what else of them is changed here
   const writer = written && textWriter(doc, written.fonts)
-  const kids = pages.map(({ source, index, rotation, crop, over }, at) => {
+  const images = await Promise.all((written?.images ?? []).map(async (blob) => { const bytes = await blob.arrayBuffer(), made = await (blob.type === 'image/jpeg' ? doc.embedJpg(bytes) : doc.embedPng(bytes)); await made.embed(); return made.ref }))
+  const marking: (() => void)[] = [], entered: Record<string, FieldValue> = {} // (what's in fields put there or changed)
+  const kids = pages.map(({ source, index, rotation, crop, markups, without, fields, over, margin }, at) => {
     let ref = refs.get(source)!.get(index)!
     const page = context.lookup(ref, PDFDict)
     const before = page.lookup(N('Rotate'))
@@ -67,11 +90,21 @@ export async function arrange(files: ArrayBuffer[], { pages, base, derived, titl
     now.set(N('Parent'), root)
     for (const [key, value] of first.own) if (value) now.set(N(key), value); else now.delete(N(key))
     if (over) layOver(context, now, overlays.get(`${over.source} ${over.index}`)!)
-    if (crop) cropTo(context, now, was, crop)
-    const lines = written?.lines[at]
-    if (lines?.length) writeOn(context, now, lines, written!.fonts, writer!)
+    const place = placeOn(now, was)
+    if (crop) cropTo(context, now, place.at, crop)
+    const lines = written?.lines[at] ?? [], pictures = written?.pictures[at] ?? []
+    if (lines.length || pictures.length || written?.rules?.[at]?.length) writeOn(context, now, lines, written!.fonts, writer!, pictures, images, written!.rules?.[at])
+    if (margin) widen(context, now, margin)
+    // (once all pages are there: one that's in twice is copied without them)
+    if (markups?.length || without?.length) marking.push(() => {
+      const made = annotate(context, catalog, now, markups ?? [], without ?? [], { ...place, rotate: was, ref }, written!, writer!, images)
+      for (const { name, field } of made) entered[name] = fields?.[field.name] ?? field.value
+    })
     return ref
   })
+  for (const mark of marking) mark()
+  if (Object.keys(entered).length) fillIn(doc, entered, written!)
+  if (pages.some((p) => p.without?.length)) forgetNames(context)
   writer?.end()
   const tree = context.lookup(root, PDFDict)
   tree.set(N('Kids'), context.obj(kids))
@@ -87,12 +120,31 @@ export async function arrange(files: ArrayBuffer[], { pages, base, derived, titl
     context.trailerInfo.Info = undefined
     doc.setTitle(title)
   }
+  if (info) {
+    // (the same is told in the XMP too, where there's one: that goes, or the two would differ)
+    catalog.delete(N('Metadata'))
+    const there = context.trailerInfo.Info && context.lookup(context.trailerInfo.Info), told = there instanceof PDFDict && !info.bare ? there : context.obj({})
+    const say = (key: string, text?: string) => { if (text) told.set(N(key), PDFHexString.fromText(text)); else if (text === '') told.delete(N(key)) }
+    if (info.bare && there instanceof PDFDict) for (const key of ['Title', 'Author', 'Subject', 'Keywords']) { const value = there.get(N(key)); if (value) told.set(N(key), value) }
+    say('Title', info.title)
+    say('Author', info.author)
+    say('Subject', info.subject)
+    say('Keywords', info.keywords)
+    if (!info.bare) told.set(N('ModDate'), PDFString.fromDate(new Date()))
+    context.trailerInfo.Info = told.keys().length ? context.register(told) : undefined
+  }
   sweep(context)
   return doc.save({ addDefaultPage: false, updateFieldAppearances: false })
 }
 
 /** Has only part of a page shown: what's drawn elsewhere stays in the file, as with any other editor's cropping */
-function cropTo(context: PDFContext, page: PDFDict, rotate: number, { left, top, width, height }: NonNullable<ArrangedPage['crop']>) {
+function cropTo(context: PDFContext, page: PDFDict, at: ReturnType<typeof placeOn>['at'], { left, top, width, height }: NonNullable<ArrangedPage['crop']>) {
+  const [ax, ay] = at(left, top), [bx, by] = at(left + width, top + height), round = (n: number) => Math.round(n * 1000) / 1000
+  page.set(N('CropBox'), context.obj([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)].map(round)))
+}
+
+/** Where things are on a page: from parts of it as it's shown, turned by `rotate`, to its own units; and how big that is */
+export function placeOn(page: PDFDict, rotate: number) {
   const read = (key: string) => {
     const box = page.lookup(N(key))
     if (!(box instanceof PDFArray) || box.size() !== 4) return null
@@ -108,12 +160,12 @@ function cropTo(context: PDFContext, page: PDFDict, rotate: number, { left, top,
     const [x, y] = ({ 0: [u, 1 - v], 90: [v, u], 180: [1 - u, v], 270: [1 - v, 1 - u] } as Record<number, [number, number]>)[((rotate % 360) + 360) % 360]!
     return [x0 + x * (x1 - x0), y0 + y * (y1 - y0)] as const
   }
-  const [ax, ay] = at(left, top), [bx, by] = at(left + width, top + height), round = (n: number) => Math.round(n * 1000) / 1000
-  page.set(N('CropBox'), context.obj([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)].map(round)))
+  const unit = page.lookup(N('UserUnit')), by = unit instanceof PDFNumber ? unit.asNumber() : 1, side = rotate % 180 !== 0
+  return { at, size: { width: (side ? y1 - y0 : x1 - x0) * by, height: (side ? x1 - x0 : y1 - y0) * by } }
 }
 
 /** Writes lines on a page: over what's there, or under it. They're upright as the page is shown, whichever way it's turned. */
-function writeOn(context: PDFContext, page: PDFDict, lines: Written['lines'][number], fonts: Written['fonts'], writer: ReturnType<typeof textWriter>) {
+function writeOn(context: PDFContext, page: PDFDict, lines: Written['lines'][number], fonts: Written['fonts'], writer: ReturnType<typeof textWriter>, pictures: Written['pictures'][number], images: PDFRef[], rules: Rule[] = []) {
   const resources = page.lookup(N('Resources'))
   // (its own lists of what's used, not those shared with other pages)
   const own = PDFDict.fromMapWithContext(new Map(resources instanceof PDFDict ? resources.entries() : []), context)
@@ -127,7 +179,7 @@ function writeOn(context: PDFContext, page: PDFDict, lines: Written['lines'][num
       return `/${start}${n}`
     }
   }
-  const fontName = list('Font'), shadeName = list('ExtGState')
+  const fontName = list('Font'), shadeName = list('ExtGState'), imageName = list('XObject'), shades = new Map<number, string>(), names = new Map<number, string>()
   page.set(N('Resources'), own)
   const box = [0, 1, 2, 3].map((i) => ((page.lookup(N('CropBox')) ?? page.lookup(N('MediaBox'))) as PDFArray).lookup(i, PDFNumber).asNumber())
   const [x0, y0, x1, y1] = [Math.min(box[0]!, box[2]!), Math.min(box[1]!, box[3]!), Math.max(box[0]!, box[2]!), Math.max(box[1]!, box[3]!)]
@@ -149,13 +201,33 @@ function writeOn(context: PDFContext, page: PDFDict, lines: Written['lines'][num
   })
   const add = (code: string) => context.register(context.flateStream(code))
   const drawn = (under: boolean) => {
-    const some = runs.filter((r) => r.under === under).map((r) => r.run)
-    if (!some.length) return []
+    const some = runs.filter((r) => r.under === under).map((r) => r.run), n = (v: number) => String(Math.round(v * 10000) / 10000)
+    const drawnPictures = pictures.filter((p) => p.under === under).map((p) => {
+      if (!shades.has(p.opacity)) shades.set(p.opacity, shadeName('PdfcatShade', context.obj({ Type: 'ExtGState', ca: p.opacity })))
+      if (!names.has(p.image)) names.set(p.image, imageName('PdfcatImage', images[p.image]!))
+      // (from its middle, turned; upwards)
+      const a = (-p.turn * Math.PI) / 180, [cos, sin] = [Math.cos(a), Math.sin(a)], x = p.x, y = height - p.y
+      return `q ${shades.get(p.opacity)} gs ${[cos * p.width, sin * p.width, -sin * p.height, cos * p.height, x - (cos * p.width - sin * p.height) / 2, y - (sin * p.width + cos * p.height) / 2].map(n).join(' ')} cm ${names.get(p.image)} Do Q`
+    }).join('\n')
+    const drawnRules = under ? '' : rules.map((l) => `${[1, 3, 5].map((i) => n(parseInt(l.color.slice(i, i + 2), 16) / 255)).join(' ')} RG ${n(l.width)} w ${n(l.x0)} ${n(height - l.y0)} m ${n(l.x1)} ${n(height - l.y1)} l S`).join('\n')
+    if (!some.length && !drawnPictures && !drawnRules) return []
     const code = writer.code(some, height, { font: (ref) => fontName('PdfcatFont', ref), shade: (ca) => shadeName('PdfcatShade', context.obj({ Type: 'ExtGState', ca })) })
-    return [add(`/Artifact BMC q ${matrix.join(' ')} cm\n${code}\nQ EMC\n`)]
+    return [add(`/Artifact BMC q ${matrix.join(' ')} cm\n${drawnPictures}\n${drawnRules}\n${code}\nQ EMC\n`)]
   }
   const there = page.lookup(N('Contents')), raw = page.get(N('Contents')), before = there instanceof PDFArray ? there.asArray() : raw ? [raw] : []
   page.set(N('Contents'), context.obj([...drawn(true), add('q\n'), ...before, add('\nQ\n'), ...drawn(false)]))
+}
+
+/** Makes a page wider, at its right as it's shown */
+function widen(context: PDFContext, page: PDFDict, by: number) {
+  const unit = page.lookup(N('UserUnit')), more = by / (unit instanceof PDFNumber ? unit.asNumber() : 1), turned = page.lookup(N('Rotate'), PDFNumber).asNumber()
+  const of = (key: string) => { const box = page.lookup(N(key)); if (!(box instanceof PDFArray)) return null; const [a, b, c, d] = [0, 1, 2, 3].map((i) => box.lookup(i, PDFNumber).asNumber()) as [number, number, number, number]; return [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)] as [number, number, number, number] }
+  const media = of('MediaBox') ?? [0, 0, 612, 792], box = of('CropBox') ?? [...media], side = ({ 0: 2, 90: 3, 180: 0, 270: 1 } as Record<number, number>)[turned]!
+  box[side]! += side > 1 ? more : -more
+  media[side] = side > 1 ? Math.max(media[side]!, box[side]!) : Math.min(media[side]!, box[side]!)
+  page.set(N('MediaBox'), context.obj(media))
+  page.set(N('CropBox'), context.obj(box))
+  for (const key of ['BleedBox', 'TrimBox', 'ArtBox']) page.delete(N(key))
 }
 
 /** Draws another page over this one, as a whole. (What it shares with others, its list of resources say, is copied first.) */
@@ -366,32 +438,7 @@ const refsIn = (array: PDFObject | undefined) =>
 function dropFields(context: PDFContext, catalog: PDFDict, gone: Set<PDFRef>) {
   const widgets = new Set<PDFRef>()
   for (const ref of gone) for (const a of refsIn(context.lookup(ref, PDFDict).lookup(N('Annots')))) widgets.add(a)
-
-  const seen = new Set<PDFRef>()
-  const prune = (holder: PDFDict, key: string): number => {
-    const fields = holder.lookup(N(key))
-    if (!(fields instanceof PDFArray)) return 0
-    const left = fields.asArray().filter((ref) => {
-      if (!(ref instanceof PDFRef)) return true
-      if (widgets.has(ref)) return false
-      if (seen.has(ref)) return true
-      seen.add(ref)
-      const field = context.lookup(ref)
-      if (!(field instanceof PDFDict)) return false
-      const had = field.lookup(N('Kids'))
-      const stays = !(had instanceof PDFArray && had.size()) || prune(field, 'Kids') > 0
-      if (!stays) widgets.add(ref)
-      return stays
-    })
-    holder.set(N(key), context.obj(left))
-    return left.length
-  }
-  const form = catalog.lookup(N('AcroForm'))
-  if (!(form instanceof PDFDict)) return
-  prune(form, 'Fields')
-  // (the order fields are calculated in)
-  const order = form.lookup(N('CO'))
-  if (order instanceof PDFArray) form.set(N('CO'), context.obj(refsIn(order).filter((r) => !widgets.has(r) && seen.has(r))))
+  dropWidgets(context, catalog, widgets)
 }
 
 /** Takes out the bookmarks to deleted pages (one with others under it that stay is kept, leading nowhere) */

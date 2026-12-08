@@ -21,3 +21,18 @@
   &[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
   &[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
 }
+
+/* Marks on pages: changed from elsewhere (not while they're dragged), they go from how they were to how they are */
+.morphs { transition: transform .22s var(--ease-out-soft), width .22s var(--ease-out-soft), height .22s var(--ease-out-soft), x .22s var(--ease-out-soft), y .22s var(--ease-out-soft), opacity .22s, color .2s, stroke-opacity .2s; }
+[data-still] .morphs { transition: none; }
+@media (prefers-reduced-motion: reduce) { .morphs { transition: none; } }
+/* Space held: the page view is moved by hand */
+[data-hand], [data-hand] * { cursor: grab !important; }
+[data-hand=held], [data-hand=held] * { cursor: grabbing !important; }
+
+/* The viewer's paper: what's on a page is turned dark as a whole, with what's marked on it, its colours staying what they are (pictures turn too) */
+[data-paper=dark] :is([data-preview], [data-minimap], [data-small], [data-peek]) :is([data-sheet], .bg-white) { filter: invert(.89) hue-rotate(180deg); }
+[data-paper=sepia] :is([data-preview], [data-minimap], [data-small], [data-peek]) :is([data-sheet], .bg-white) { filter: sepia(.42) brightness(.97); }
+
+/* What scrolls without a ScrollArea (a box with a little too much in it): as slim, and in the same colour */
+@layer base { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted-foreground) 40%, transparent) transparent; } }

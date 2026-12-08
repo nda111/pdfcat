@@ -1,7 +1,7 @@
 import { cn } from 'cn'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { isFolding, useFolding } from '../lib/folding'
+import { dragEnds, dragStarts, isFolding, useFolding } from '../lib/folding'
 import { press } from '../lib/press'
 import { transitions } from '../motion'
 
@@ -24,15 +24,19 @@ type Props = {
   text: { resize: string }
   /** at the end of its head */
   actions?: (width: number) => ReactNode
+  /** what lies over its head and whatever is beside that, in the box they're in (given its width when it isn't `full`; `glides`: it's on its way) */
+  over?: (width: number, glides: boolean) => ReactNode
   /** its head throws a shadow on what's below */
   raised?: boolean
+  /** what's in it is as wide as it is at each moment, also on its way (for what can be laid out that often) */
+  fluid?: boolean
   className?: string
   /** given the width there is */
   children: (width: number) => ReactNode
 }
 
 /** A panel beside the main part, its inner edge dragged to resize it (double click: as it was) */
-export function SidePanel({ id, side, title, heading = title, head = heading, width: { initial, min, max }, open = true, full, text, actions, raised, className, children }: Props) {
+export function SidePanel({ id, side, title, heading = title, head = heading, width: { initial, min, max }, open = true, full, text, actions, over, raised, fluid, className, children }: Props) {
   const key = `pdfcat:side:${id}`
   const clamp = (w: number) => Math.round(Math.max(min, Math.min(max, w)))
   // (only what was set by hand: null is as it is by itself)
@@ -76,8 +80,9 @@ export function SidePanel({ id, side, title, heading = title, head = heading, wi
   const outward = side === 'right' ? -1 : 1
 
   return (
+    <>
     <motion.aside
-      ref={panel} aria-label={title} initial={false} animate={{ width: held ?? (open ? width : 0) }} transition={moving && !resizing ? transitions.base : { duration: 0 }}
+      ref={panel} aria-label={title} initial={false} animate={{ width: held ?? (open ? width : 0) }} transition={moving && !resizing ? transitions.panel : { duration: 0 }}
       onAnimationComplete={() => { if (held === null) setMoving(false) }}
       className={cn('relative flex shrink-0 flex-col', !open && !moving && 'overflow-hidden', (open || moving) && full === undefined && (side === 'right' ? 'border-l' : 'border-r'), className)}
     >
@@ -88,9 +93,9 @@ export function SidePanel({ id, side, title, heading = title, head = heading, wi
             className="min-h-0 flex-1 overflow-hidden bg-inherit *:bg-inherit"
           >
             {/* (at its full width while the panel folds, rather than squeezed) */}
-            <div className="flex h-full flex-col" style={{ width: inside }}>
+            <div className="flex h-full flex-col" style={{ width: fluid && open ? '100%' : inside }}>
               {/* (over what's scrolled under it) */}
-              <div className={cn('relative z-10 flex h-11 shrink-0 items-center gap-2 bg-inherit px-1.5', raised && 'shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]')}>
+              <div className={cn('relative z-10 flex h-12 shrink-0 items-center gap-2 bg-inherit px-1.5', raised && 'shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]')}>
                 <h2 title={heading} className="text-muted-foreground flex-1 truncate px-1.5 text-xs font-medium">{head}</h2>
                 {actions?.(inside)}
               </div>
@@ -122,13 +127,21 @@ export function SidePanel({ id, side, title, heading = title, head = heading, wi
             const from = e.clientX
             stop.current = press(e, {
               slack: 1,
-              start: () => setResizing(true),
+              start: () => {
+                setResizing(true)
+                dragStarts(id)
+              },
               move: ({ x }) => resize(own + (x - from) * outward),
-              end: () => setResizing(false),
+              end: () => {
+                setResizing(false)
+                requestAnimationFrame(() => { if (panel.current) dragEnds(panel.current) })
+              },
             })
           }}
         />
       )}
     </motion.aside>
+    {over?.(own, moving && !resizing)}
+    </>
   )
 }

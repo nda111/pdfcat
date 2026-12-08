@@ -1,4 +1,6 @@
 import { Button } from '@pdfcat/ui/components/button'
+import { ScrollArea } from '@pdfcat/ui/components/scroll-area'
+import { Sizes } from '@pdfcat/ui/components/sizes'
 import { fade, pop } from '@pdfcat/ui/motion'
 import { ExternalLink, ListTree, Search } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -8,16 +10,16 @@ import { PageCanvas } from './PageView'
 import type { Place } from './pdf/place'
 import { parseReference } from './pdf/references'
 import type { Source } from './pdf/source'
+import { QuickCheck, Work } from './references/QuickCheck'
 
 /** What a link in the text leads to: an entry of the list of references as it's written there, or a place (a figure, a formula) */
-export type Target = { at: DOMRect; /** the page view's pages: it stays within them */ within: DOMRect; go: () => void } & ({ text: string } | { source: Source; place: Place })
+export type Target = { at: DOMRect; /** the page view's pages: it stays within them */ within: DOMRect; go: () => void } & ({ text: string; /** the link it's from, if that's one to the work itself */ url?: string } | { doi: string; url: string } | { source: Source; place: Place; /** px for a point, as the page the link is on is shown now */ scale: number })
 
 const GAP = 8, EDGE = 12, PAD = 8
-const REAL = 96 / 72 // (px for a point: as big as on paper)
 
 /**
  * What a link leads to, by that link: while the pointer is on it. An entry stays once it's clicked (`open`), with what can be done with it; to a place, it's gone. It's
- * looked up elsewhere only when asked to: nothing of the document is sent anywhere to show this.
+ * looked up elsewhere only when that's allowed (see QuickCheck): nothing of the document is sent anywhere to show this.
  */
 export function LinkPopup({ target, open, onClose }: { target: Target | null; open: boolean; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null)
@@ -46,7 +48,7 @@ export function LinkPopup({ target, open, onClose }: { target: Target | null; op
   }
   return (
     <AnimatePresence>
-      {target && ('text' in target ? (open ? reference(target) : (
+      {target && ('doi' in target ? work(target) : 'text' in target ? (open ? reference(target) : (
         <motion.div
           key={`peek ${target.text}`} role="tooltip" data-peek variants={fade} initial="hidden" animate="shown" exit="gone" style={placed(Math.min(340, innerWidth - 2 * EDGE), 90)}
           className="bg-popover pointer-events-none fixed z-40 rounded-[7px] border px-2.5 py-2 text-xs leading-relaxed break-words shadow-[0_4px_14px_rgb(0_0_0/.14)]"
@@ -57,10 +59,10 @@ export function LinkPopup({ target, open, onClose }: { target: Target | null; op
     </AnimatePresence>
   )
 
-  /** As big as on paper; smaller only if the page view isn't that big */
-  function place({ source, place: { index, left, top, width, height }, at, within }: Extract<Target, { place: Place }>) {
+  /** As big as it is on its page now; smaller only if the page view isn't that big */
+  function place({ source, place: { index, left, top, width, height }, scale: now, at, within }: Extract<Target, { place: Place }>) {
     const page = source.sizes[index]!, w = width * page.width, h = height * page.height, frame = 2 * PAD + 2
-    const scale = Math.min(REAL, (within.width - 2 * GAP - frame) / w, (within.height - 2 * GAP - frame) / h)
+    const scale = Math.min(now, (within.width - 2 * GAP - frame) / w, (within.height - 2 * GAP - frame) / h)
     const view = { width: w * scale, height: h * scale }, box = { width: view.width + frame, height: view.height + frame }
     const clamp = (n: number, from: number, to: number) => Math.max(from, Math.min(to, n))
     // (below the link or above it; where neither has the room, on the side that has more, over the link if need be)
@@ -84,7 +86,21 @@ export function LinkPopup({ target, open, onClose }: { target: Target | null; op
     )
   }
 
-  function reference({ text, go }: Extract<Target, { text: string }>) {
+  /** One with nothing written about it but its DOI */
+  function work({ doi, url }: Extract<Target, { doi: string }>) {
+    return (
+      <motion.div
+        key={doi} ref={box} role="dialog" aria-label={t('reference')} data-reference variants={pop} initial="hidden" animate="shown" exit="gone"
+        className="bg-popover fixed z-40 flex flex-col gap-3 rounded-lg border p-4 shadow-xl" style={placed(Math.min(400, innerWidth - 2 * EDGE), 220)}
+      >
+        <Sizes><Work key={doi} doi={doi} /></Sizes>
+        <p className="text-muted-foreground text-xs break-all select-text">{url}</p>
+        <div className="flex"><Button size="sm" onClick={() => { onClose(); window.open(url, '_blank', 'noopener,noreferrer') }}><ExternalLink /> {t('openLinkItem')}</Button></div>
+      </motion.div>
+    )
+  }
+
+  function reference({ text, url, go }: Extract<Target, { text: string }>) {
     const doi = /\b10\.\d{4,9}\/[^\s"<>]+[^\s"<>.,;)]/.exec(text)?.[0], cited = parseReference(text)
     const plain = bare(text).replace(/https?:\S+|\bdoi:?\s*\S+/gi, '').trim().slice(0, 240)
     const sought = cited ? `"${cited.title}" ${cited.authors.replace(/ et al\.$/, '')}` : plain
@@ -95,19 +111,20 @@ export function LinkPopup({ target, open, onClose }: { target: Target | null; op
     return (
       <motion.div
         key={text} ref={box} role="dialog" aria-label={t('reference')} data-reference variants={pop} initial="hidden" animate="shown" exit="gone"
-        className="bg-popover fixed z-40 flex flex-col gap-3 rounded-lg border p-4 shadow-xl" style={placed(Math.min(400, innerWidth - 2 * EDGE), 230)}
+        className="bg-popover fixed z-40 flex flex-col gap-3 rounded-lg border p-4 shadow-xl" style={placed(Math.min(400, innerWidth - 2 * EDGE), 320)}
       >
         {cited ? (
           <div className="flex flex-col gap-1 select-text">
             <p className="leading-snug font-semibold text-balance break-words">{cited.title}</p>
             <p className="text-primary text-xs font-medium">{[cited.authors, [cited.venue, cited.year].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}</p>
-            <p className="text-muted-foreground mt-1 max-h-24 overflow-y-auto text-xs leading-relaxed break-words">{text}</p>
+            <ScrollArea slim className="mt-1 max-h-24"><p className="text-muted-foreground pr-2.5 text-xs leading-relaxed break-words">{text}</p></ScrollArea>
           </div>
-        ) : <p className="max-h-40 overflow-y-auto text-sm leading-relaxed break-words select-text">{text}</p>}
+        ) : <ScrollArea slim className="max-h-40"><p className="pr-2.5 text-sm leading-relaxed break-words select-text">{text}</p></ScrollArea>}
+        <Sizes><QuickCheck key={text} text={text} /></Sizes>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => visit(`https://scholar.google.com/scholar?q=${encodeURIComponent(sought)}`)}><Search /> {t('scholar')}</Button>
-          {doi && <Button size="sm" variant="outline" onClick={() => visit(`https://doi.org/${doi}`)}><ExternalLink /> DOI</Button>}
-          <Button size="sm" variant="ghost" onClick={() => { onClose(); go() }}><ListTree /> {t('toList')}</Button>
+          {(url || doi) && <Button size="sm" variant="outline" title={url} onClick={() => visit(url ?? `https://doi.org/${doi}`)}><ExternalLink /> {url && !/doi\.org/i.test(url) ? 'arXiv' : 'DOI'}</Button>}
+          {!url && <Button size="sm" variant="ghost" onClick={() => { onClose(); go() }}><ListTree /> {t('toList')}</Button>}
         </div>
       </motion.div>
     )

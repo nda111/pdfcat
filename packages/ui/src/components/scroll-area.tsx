@@ -24,20 +24,24 @@ type Props = {
   settle?: string
   /** false: no scrollbar (something else shows where it is) */
   bar?: boolean
+  /** px at its top, where something stays, that the scrollbar is below */
+  under?: number
+  /** its scrollbar is thinner, for a narrow list */
+  slim?: boolean
   children: ReactNode
 }
 
 /** A list that scrolls up and down (as high as its box, or with only a most given, as what's in it), with give at its ends and a slim scrollbar over it (see lib/scroll-feel.ts) */
-export function ScrollArea({ ref, className, label, sideways, settle, bar = true, children }: Props) {
+export function ScrollArea({ ref, className, label, sideways, settle, bar = true, under = 0, slim, children }: Props) {
   const element = useRef<HTMLDivElement>(null)
   const thumb = useRef<HTMLDivElement>(null)
   const feel = useRef<ScrollFeel>(null)
   const keys = label !== undefined
 
   useEffect(() => {
-    feel.current = scrollFeel(element.current!, thumb.current!, { keys })
+    feel.current = scrollFeel(element.current!, thumb.current!, { keys, under })
     return () => feel.current?.destroy()
-  }, [keys])
+  }, [keys, under])
   useImperativeHandle(ref, () => ({ element: element.current!, get feel() { return feel.current! } }), [])
 
   const scrolled = useRef(0)
@@ -89,7 +93,7 @@ export function ScrollArea({ ref, className, label, sideways, settle, bar = true
         ref={thumb} hidden data-scroll-thumb
         className={cn(!bar && 'invisible', 'group pointer-events-none absolute right-0 z-10 flex w-3 touch-none justify-end px-[3px] opacity-0 transition-opacity duration-300 data-[shown=true]:pointer-events-auto data-[shown=true]:opacity-100 data-[shown=true]:duration-150 [&[hidden]]:hidden')}
       >
-        <div className="bg-muted-foreground/40 ease-out-soft group-hover:bg-primary/60 group-data-held:bg-primary/60 h-full w-1 rounded-full transition-all duration-200 group-hover:w-1.5 group-data-held:w-1.5" />
+        <div className={cn('bg-muted-foreground/40 ease-out-soft group-hover:bg-primary/60 group-data-held:bg-primary/60 h-full rounded-full transition-all duration-200', slim ? 'w-0.5 group-hover:w-1 group-data-held:w-1' : 'w-1 group-hover:w-1.5 group-data-held:w-1.5')} />
       </div>
     </div>
   )

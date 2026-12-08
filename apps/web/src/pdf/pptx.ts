@@ -1,14 +1,16 @@
 // Pages as PowerPoint slides that can be worked on: paragraphs in text boxes, lines and shapes as shapes, and only what's
-// neither (photographs, shadings) as a picture behind them. Or each page as one picture, just as it looks.
+// neither (photographs, shadings) as a picture behind them; tables as tables, or pictures. Or each page as one picture, just as it looks.
 import type { Page } from '../documents'
 import { alignOf, blocksOf, type Align, type Line, type Run } from './layout'
 import { fontFor, inks, widthIn } from './look'
+import { pieceBox, regionsOf, underscored, waysIn, type Bracketed, type Cell, type Edge, type Table } from './regions'
 import { drawPage, getPage, getSource, pageText, type TextPiece } from './source'
-import { shapesOf, type Shape } from './shapes'
+import { shapesOf, type Box, type Shape } from './shapes'
 
 const DPI = 150
 
-export async function toPptx(pages: Page[], editable: boolean, progress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
+/** `tables`: they're tables, not pictures of them */
+export async function toPptx(pages: Page[], editable: boolean, tables: boolean, progress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
   const { default: PptxGenJS } = await import('pptxgenjs')
   const deck = new PptxGenJS()
   const shown = (page: Page) => {
@@ -32,12 +34,26 @@ export async function toPptx(pages: Page[], editable: boolean, progress: (done: 
     const slide = deck.addSlide()
 
     const pieces = editable ? await pageText(source, page.index, page.rotation) : []
-    const { shapes, steps, rest } = editable ? await shapesOf(await getPage(source, page.index), page.rotation) : { shapes: [], steps: new Set<number>(), rest: true }
+    const { shapes: all, steps, rest, long, images, others } = editable ? await shapesOf(await getPage(source, page.index), page.rotation) : { shapes: [], steps: new Set<number>(), rest: true, long: [], images: [], others: [] }
+    // (what's in a table goes there, or into its picture)
+    const found = editable ? regionsOf(underscored(pieces, long).map((p) => { const font = fontFor(p.font, p.text); return { ...p, look: { key: font, font, size: p.size, color: '', underline: false } } }), long, images, size, others).regions.filter((r): r is Table => r.kind === 'table' && !r.plain) : []
+    const inTable = (b: Box) => found.some(({ box }) => (b.x0 + b.x1) / 2 > box.x0 - 2 && (b.x0 + b.x1) / 2 < box.x1 + 2 && (b.y0 + b.y1) / 2 > box.y0 - 2 && (b.y0 + b.y1) / 2 < box.y1 + 3)
+    const shapes = all.filter((s) => !inTable(s.box)), free = pieces.filter((p) => !inTable(pieceBox(p)))
     if (rest || !editable) slide.addImage({ data: (await draw(editable ? steps : undefined))!.toDataURL('image/png'), ...place(0, 0, size.width, size.height) })
     const drawn = new Set(shapes), boxes: { box: TextBox; ink: string }[] = []
     if (pieces.some((p) => p.text.trim())) {
-      const inkOf = inks((await draw())!, (await draw('text'))!, scale)
-      for (const box of textBoxes(pieces, size, shapes)) {
+      const whole = (await draw())!, inkOf = inks(whole, (await draw('text'))!, scale)
+      for (const table of found) {
+        if (tables) addTable(slide, table, place, fit, inkOf)
+        else {
+          const x = table.box.x0 - 1, y = table.box.y0 - 1, w = table.box.x1 - x + 1, h = table.box.y1 - y + 1, canvas = document.createElement('canvas')
+          canvas.width = Math.ceil(w * scale)
+          canvas.height = Math.ceil(h * scale)
+          canvas.getContext('2d')!.drawImage(whole, -x * scale, -y * scale)
+          slide.addImage({ data: canvas.toDataURL('image/png'), ...place(x, y, canvas.width / scale, canvas.height / scale) })
+        }
+      }
+      for (const box of textBoxes(free, size, shapes)) {
         let ink = inkOf(box.tight)
         if (ink === null) {
           // Text that isn't seen: what is, is its letters drawn as shapes (as drawing programs do), which it takes the place of; or
@@ -84,6 +100,49 @@ function addShape(slide: Slide, { steps, box, fill, fillAlpha, stroke, strokeAlp
     ...(fill ? { fill: { color: fill.slice(1), transparency: Math.round((1 - fillAlpha) * 100) } } : {}),
     ...(stroke ? { line: { color: stroke.slice(1), width: Math.max(0.25, Math.round(lineWidth * fit * 72 * 100) / 100), transparency: Math.round((1 - strokeAlpha) * 100), dashType: dashed ? 'dash' : 'solid' } } : {}),
   })
+}
+
+function addTable(slide: Slide, table: Table, place: Place, fit: number, inkOf: ReturnType<typeof inks>) {
+  const pt = (v: number) => Math.round(v * fit * 72 * 10) / 10, setAs = waysIn(table), { box } = table
+  const edge = (e?: Edge) => (e ? { type: 'solid' as const, pt: Math.max(0.25, Math.round(e.width * fit * 72 * 100) / 100), color: e.color.slice(1) } : { type: 'none' as const })
+  const cellOf = (c: Cell, at: number, x: number) => {
+    const { way, left, right } = setAs(c, at, x), room = table.widths.slice(at, at + c.span).reduce((a, b) => a + b, 0), lines = c.math ? drawnLines(c.math) : c.lines
+    const runs = lines.flatMap((l, i) => {
+      const faceOf = (r?: Run) => r?.look?.font ?? 'Times New Roman', face = faceOf(l.runs.find((r) => r.look)), ink = inkOf({ x: l.x, y: l.y - l.size * 0.8, w: l.right - l.x, h: l.size }) ?? '000000', size = l.size * Math.min(1, (room - 1) / Math.max(1, widthIn(face, l.size, l.text, l)))
+      return l.runs.map((r, j) => ({ text: r.text, options: { bold: r.bold, italic: r.italic, superscript: r.shift === 1, subscript: r.shift === -1, softBreakBefore: i > 0 && !j, fontFace: r.look ? faceOf(r) : face, fontSize: Math.max(1, Math.floor(pt(size) * 2) / 2), color: ink } }))
+    })
+    return {
+      text: runs.length ? runs : '', options: {
+        colspan: c.span, rowspan: c.down, align: way, valign: 'middle' as const, border: [edge(c.top), edge(c.right), edge(c.bottom), edge(c.left)] as never, ...(c.fill ? { fill: { color: c.fill.slice(1) } } : {}),
+        margin: [0, way === 'right' ? Math.max(0, right * fit) : 0, 0, way === 'left' ? Math.max(0, left * fit) : 0] as [number, number, number, number], fontSize: Math.max(1, pt(lines[0]?.size ?? 5)), lineSpacing: Math.max(1, pt(Math.max(4, ...lines.map((l) => l.size)) * 1.1)),
+      },
+    }
+  }
+  slide.addTable(table.rows.map(({ cells }) => {
+    let at = 0, x = box.x0
+    return cells.flatMap((c) => {
+      const made = c.merged ? [] : [cellOf(c, at, x)]
+      for (let i = 0; i < c.span; i++) x += table.widths[at++]!
+      return made
+    })
+  }), { ...place(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0), colW: table.widths.map((w) => w * fit), rowH: table.rows.map((r) => r.height * fit) })
+}
+
+const SIDES: Record<string, string> = { '(': '⎛⎜⎝', ')': '⎞⎟⎠', '[': '⎡⎢⎣', ']': '⎤⎥⎦', '{': '⎧⎨⎩', '}': '⎫⎬⎭', '|': '│││' }
+/** Lines in big brackets as lines that have a bit of each; all as wide, so that they stay under each other */
+function drawnLines(parts: Bracketed[]): Line[] {
+  const high = Math.max(...parts.map((p) => ('line' in p ? 1 : p.lines.length))), first = parts.flatMap((p) => ('line' in p ? p.line : p.lines))[0]!, space = widthIn('Times New Roman', 1, '\u00a0')
+  const wide = (runs: Run[]) => runs.reduce((n, r) => n + widthIn('Times New Roman', 1, r.text, r), 0), gap = (by: number): Run => ({ text: '\u00a0'.repeat(Math.max(0, Math.round(by / space))), bold: false, italic: false })
+  const rows: Run[][] = Array.from({ length: high }, () => [])
+  for (const p of parts) {
+    const lines = 'line' in p ? [p.line] : p.lines, from = Math.floor((high - lines.length + 1) / 2), most = Math.max(...lines.map((l) => wide(l.runs)))
+    rows.forEach((row, i) => {
+      const runs = lines[i - from]?.runs ?? [], by = most - wide(runs), bit = (which: string): Run => ({ text: SIDES[which]?.[i === from ? 0 : i === from + lines.length - 1 ? 2 : 1] ?? which, bold: false, italic: false })
+      const set = [gap(by / 2), ...runs, gap(by / 2)]
+      row.push(...('line' in p ? set : i >= from && i < from + lines.length ? [bit(p.open), ...set, bit(p.close)] : [gap(most + 2 * wide([bit(p.open)]))]))
+    })
+  }
+  return rows.map((runs) => ({ ...first, runs: runs.filter((r) => r.text), text: runs.map((r) => r.text).join('') }))
 }
 
 type TextBox = { x: number; y: number; w: number; h: number; lines: Line[]; /** from one baseline to the next */ leading: number; align: Align; turn: number; font: string; /** just around the letters */ tight: { x: number; y: number; w: number; h: number } }

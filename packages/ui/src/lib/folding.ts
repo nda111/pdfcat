@@ -29,11 +29,13 @@ export function useFold(panel: RefObject<HTMLElement | null>, go: (open: boolean
     })
     return () => cancelAnimationFrame(frame)
   }, [next, preparing])
-  return (open: boolean, width: number) => {
+  const fold = (open: boolean, width: number) => {
     panels.set(panel.current!, width)
     setNext(open)
     prepare(() => measurers.forEach((measure) => measure()))
   }
+  /** what it'll be, from when it's asked to */
+  return { fold, next }
 }
 
 /** A panel that's gliding to `width`; null: it isn't */
@@ -53,3 +55,14 @@ export function roomToCome(inside?: Element | null) {
   return room
 }
 export const isFolding = () => panels.size > 0
+
+// A panel whose edge is dragged: what's beside it may wait until it's let go of, and glide to its new size then
+let dragged: string | null = null
+export const draggedPanel = () => dragged
+export const dragStarts = (id: string) => { dragged = id }
+export function dragEnds(panel: HTMLElement) {
+  dragged = null
+  panels.set(panel, panel.getBoundingClientRect().width)
+  measurers.forEach((measure) => measure())
+  setTimeout(() => panels.delete(panel), 60)
+}

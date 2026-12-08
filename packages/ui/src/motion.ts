@@ -10,6 +10,8 @@ export const transitions = {
   fast: { duration: 0.16, ease: 'easeOut' },
   /** things coming in */
   base: { duration: 0.32, ease: easeOutSoft },
+  /** panels: off gently, as they're wide, and what's beside them goes along */
+  panel: { duration: 0.34, ease: [0.35, 0.1, 0.15, 1] },
   /** things changing places (pages, tabs) */
   move: { type: 'spring', stiffness: 520, damping: 42 },
 } satisfies Record<string, Transition>

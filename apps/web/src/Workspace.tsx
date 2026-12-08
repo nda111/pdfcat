@@ -13,7 +13,7 @@ import { fade, slide, transitions } from '@pdfcat/ui/motion'
 import { cn } from 'cn'
 import { AnimatePresence, motion } from 'motion/react'
 import { FileX } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { commandItems, type Actions, type CommandId } from './commands'
 import { controlsWidth, levelFor, widthOf, type Level } from './Controls'
 import { copyPages, shownDocs, type Action, type OpenDocument, type State } from './documents'
@@ -52,8 +52,8 @@ type Props = {
   zoom: number
   /** what can be done to some pages */
   actionsFor: (picked: ReadonlySet<string>) => Actions
-  /** at the top right, over the documents' names */
-  controls: (level: Level) => ReactNode
+  /** how much there's room for beside the documents' names (see Controls: they lie over the top right) */
+  onLevel: (level: Level) => void
   dispatch: Dispatch<Action>
   /** a page asked to be shown in the preview */
   onReveal: (pageId: string) => void
@@ -64,7 +64,7 @@ type Props = {
 }
 
 /** The pages of the documents shown, each document a section under its name */
-export function Workspace({ state, hidden, zoom, actionsFor, controls, dispatch, onReveal, onWouldEmpty, onClose, onZoom }: Props) {
+export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, onReveal, onWouldEmpty, onClose, onZoom }: Props) {
   const area = useRef<ScrollAreaHandle>(null)
   const content = useRef<HTMLDivElement>(null)
   const line = useRef(dropLine('bg-primary/60 w-[3px] rounded-full'))
@@ -102,13 +102,13 @@ export function Workspace({ state, hidden, zoom, actionsFor, controls, dispatch,
   const size = (PAGE_SIZE * zoom) / 100
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
-    const measure = () => {
+    const measure = (first?: unknown) => {
       const to = Math.round(content.current!.getBoundingClientRect().width + roomToCome()) // (as it'll be, with a panel on its way)
-      if (to > 120) setWidth(to) // (pushed out of sight by the page view: it stays as it is meanwhile)
+      if (to > 120) (first === true ? (set: () => void) => set() : startTransition)(() => setWidth(to)) // (pushed out of sight by the page view: it stays as it is meanwhile)
     }
     const resized = new ResizeObserver(measure)
     resized.observe(content.current!)
-    measure()
+    measure(true)
     const stop = onFolding(measure)
     return () => {
       stop()
@@ -120,6 +120,7 @@ export function Workspace({ state, hidden, zoom, actionsFor, controls, dispatch,
   const nameWidth = (d: OpenDocument) => Math.min(160, widthOf(d.name, '600 16px') + 14)
   const counted = Math.max(0, ...docs.map((d) => widthOf(t('pageCount', { n: String(d.pages.length) }), '12px') + 12))
   const level = width ? levelFor(width, docs.length, Math.max(0, ...docs.map(nameWidth)), counted, 24 + 24 + 16) : 0
+  useLayoutEffect(() => onLevel(level), [level])
 
   /** A document's grid, and where it is on the screen now */
   function gridOf(docId: string) {
@@ -317,11 +318,6 @@ export function Workspace({ state, hidden, zoom, actionsFor, controls, dispatch,
     if (!doc || !area.current) return
     const { element, feel } = area.current
     const now = pages.findIndex((p) => p.id === state.cursor)
-    if (e.key === ' ') {
-      if (now < 0 || target.closest('button')) return
-      e.preventDefault()
-      return dispatch({ type: 'select', pageId: pages[now]!.id, mode: 'toggle' })
-    }
     const g = gridOf(doc.id), rows = Math.max(1, Math.floor(element.clientHeight / g.height))
     const by = {
       ArrowLeft: -1, ArrowRight: 1, ArrowUp: -g.columns, ArrowDown: g.columns,
@@ -376,9 +372,9 @@ export function Workspace({ state, hidden, zoom, actionsFor, controls, dispatch,
 
   return (
     <div ref={frame} className="relative min-h-0 flex-1" onPointerDown={down}>
-      <ActionMenu groups={[['rotateLeft', 'rotateRight'], ['crop', 'watermark', 'numbering'], ['copyImage', 'saveAsFile', 'exportAs'], ['ocr'], ['extract', 'split'], ['selectAll'], ['remove']].map((ids) => commandItems(ids as CommandId[], actions, ['copyImage', 'ocr']))} onOpenChange={(open) => { if (!open) setPointed(null) }}>
+      <ActionMenu groups={[['rotateLeft', 'rotateRight'], ['markup', 'crop', 'watermark', 'numbering'], ['copyImage', 'saveAsFile', 'exportAs'], ['ocr'], ['extract', 'split'], ['selectAll'], ['remove']].map((ids) => commandItems(ids as CommandId[], actions, ['copyImage', 'ocr']))} onOpenChange={(open) => { if (!open) setPointed(null) }}>
         <div className="h-full" onContextMenuCapture={menu} onPointerOver={(e) => { const id = (e.target as Element).closest<HTMLElement>('[data-page]')?.dataset.page; if (id && !e.buttons) askUnread(pages.filter((p) => p.id === id)) }}>
-          <ScrollArea ref={area} settle={sections.map((d) => `${d.id} ${d.pages.length}`).join()} className="h-full">
+          <ScrollArea ref={area} under={HEADER} settle={sections.map((d) => `${d.id} ${d.pages.length}`).join()} className="h-full">
             <div ref={content} className="relative flex-1">
               <AnimatePresence initial={false} mode="popLayout" custom={way.current}>
                 {sections.map((doc, i) => (
@@ -393,7 +389,7 @@ export function Workspace({ state, hidden, zoom, actionsFor, controls, dispatch,
                     {doc.missing ? <Missing doc={doc} onClose={() => onClose(doc)} /> : (
                       <>
                         {/* (kept at the top while its pages are in sight; the next document's pushes it out) */}
-                        <header className="bg-background sticky top-0 z-[5] flex items-center gap-3 overflow-hidden pl-6" style={{ height: HEADER, paddingRight: controlsWidth(level, docs.length) + 40 }}>
+                        <header data-stays className="bg-background sticky top-0 z-[5] flex items-center gap-3 overflow-hidden pl-3" style={{ height: HEADER, paddingRight: controlsWidth(level, docs.length) + 28 }}>
                           <EditableText
                             value={doc.name} label={t('rename')} onCommit={(name) => dispatch({ type: 'rename', id: doc.id, name })}
                             className={cn('-ml-[7px] min-w-0 text-base font-semibold', level === 5 && 'invisible opacity-0')}
@@ -419,8 +415,6 @@ export function Workspace({ state, hidden, zoom, actionsFor, controls, dispatch,
           </ScrollArea>
         </div>
       </ActionMenu>
-      {/* (as far from the right as the names are from the left) */}
-      <div className="absolute top-0 right-6 z-[6] flex items-center" style={{ height: HEADER }}>{controls(level)}</div>
       {/* (on the pages, which go under the names) */}
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-[4] shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]" style={{ height: HEADER }} />
       <div ref={badge} className="bg-primary text-primary-foreground pointer-events-none fixed z-50 hidden rounded-md px-2 py-1 text-xs font-medium shadow-lg" />

@@ -1,8 +1,8 @@
 // A press of the pointer that may become a drag: what dragging pages, tabs, a selection or a panel's edge have in
 // common. Moved a little, it's a drag; let go before that, a click. Escape calls a drag off; held near the top or
 // bottom edge of `scroller`, that scrolls.
-/** `ctrl`: held with Ctrl (or Command) */
-type Point = { x: number; y: number; ctrl: boolean }
+/** `ctrl`, `shift`, `alt`: what's held with it (ctrl: or Command) */
+type Point = { x: number; y: number; ctrl: boolean; shift: boolean; alt: boolean }
 
 type Handlers = {
   scroller?: HTMLElement | null
@@ -24,7 +24,7 @@ export function press(down: Down, { scroller, slack = 6, click, start, move, dro
   if (down.button !== 0) return () => {}
   const listening = new AbortController()
   const on = { signal: listening.signal }
-  const at = { x: down.clientX, y: down.clientY, ctrl: false }
+  const at = { x: down.clientX, y: down.clientY, ctrl: false, shift: false, alt: false }
   let dragging = false
   let frame = 0
 
@@ -47,6 +47,8 @@ export function press(down: Down, { scroller, slack = 6, click, start, move, dro
     at.x = e.clientX
     at.y = e.clientY
     at.ctrl = e.ctrlKey || e.metaKey
+    at.shift = e.shiftKey
+    at.alt = e.altKey
   }
   window.addEventListener('pointermove', (e) => {
     follow(e)

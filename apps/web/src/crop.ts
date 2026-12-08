@@ -2,8 +2,10 @@
 // as it is in its file.
 import type { Crop, Page } from './documents'
 import { drawPage, type Source } from './pdf/source'
+import { isWhole, toShown, WHOLE } from './turns'
 
-export const WHOLE: Crop = { left: 0, top: 0, width: 1, height: 1 }
+export * from './turns'
+
 type Size = { width: number; height: number }
 /** What other pages take from the one a frame is drawn on, if they're of another size: its margins, its size, or its proportions */
 export type Basis = 'edges' | 'size' | 'parts'
@@ -20,15 +22,6 @@ export function shownSize({ index, rotation }: Page, source: Source): Size {
   return rotation % 180 ? { width: height, height: width } : { width, height }
 }
 
-const quarters = (rotation: number) => (((rotation / 90) % 4) + 4) % 4
-function turned(crop: Crop, times: number): Crop {
-  for (let i = 0; i < times; i++) crop = { left: 1 - crop.top - crop.height, top: crop.left, width: crop.height, height: crop.width }
-  return crop
-}
-/** In parts of the page as it's shown, and back */
-export const toShown = (crop: Crop | null | undefined, rotation: number) => turned(crop ?? WHOLE, quarters(rotation))
-export const fromShown = (shown: Crop, rotation: number): Crop | null => (isWhole(shown) ? null : turned(shown, (4 - quarters(rotation)) % 4))
-export const isWhole = (c: Crop) => c.width > 0.999 && c.height > 0.999
 export const leastOf = (size: Size) => ({ width: Math.min(1, LEAST / size.width), height: Math.min(1, LEAST / size.height) })
 
 /** A frame on one page as it would be on another (both in parts of them as shown); null: that's too small for it */

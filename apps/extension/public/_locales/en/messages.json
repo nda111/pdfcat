@@ -1,11 +1,53 @@
 {
   "extDescription": {
-    "message": "Open the PDF you’re looking at in the pdfcat editor: organize, convert and search it. Your files stay on your computer."
+    "message": "Read, mark up, organize and convert PDFs with pdfcat. Files never leave your computer."
   },
-  "openPage": {
-    "message": "Open this PDF in pdfcat"
+  "openView": {
+    "message": "Read this PDF"
   },
-  "openLink": {
-    "message": "Open the linked PDF in pdfcat"
+  "openEdit": {
+    "message": "Edit this PDF"
+  },
+  "openLinkView": {
+    "message": "Read the linked PDF"
+  },
+  "openLinkEdit": {
+    "message": "Edit the linked PDF"
+  },
+  "always": {
+    "message": "Always open PDFs in pdfcat"
+  },
+  "setupTitle": {
+    "message": "Open PDFs in pdfcat"
+  },
+  "setupText": {
+    "message": "PDFs opened in this browser come up in pdfcat’s viewer, links and file paths typed into the address bar too."
+  },
+  "setupSites": {
+    "message": "PDFs on the web"
+  },
+  "setupSitesText": {
+    "message": "To tell PDFs and read them, it needs access to all sites. Pages that aren’t PDFs aren’t read."
+  },
+  "setupFiles": {
+    "message": "PDFs on this computer"
+  },
+  "setupFilesText": {
+    "message": "Switch on “Allow access to file URLs” on the page that opens."
+  },
+  "setupAllow": {
+    "message": "Allow"
+  },
+  "setupOpen": {
+    "message": "Open settings"
+  },
+  "setupOn": {
+    "message": "On"
+  },
+  "setupFoot": {
+    "message": "You can switch it off here at any time. Files never leave your computer."
+  },
+  "settings": {
+    "message": "pdfcat settings"
   }
 }

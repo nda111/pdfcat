@@ -1,5 +1,7 @@
 // The open documents and everything done to them: plain data and a reducer, so each step can be undone.
 import type { Marks } from './marks'
+import type { FieldValue } from './form'
+import { isForm, type Markup } from './markup'
 import { formatRanges } from './ranges'
 
 /** What's left of a page, in parts of it as it is in its file (0 to 1) */
@@ -12,11 +14,18 @@ export type Page = Marks & {
   /** a page of another file laid over it: its text, read by OCR */
   over?: { sourceId: string; index: number }
   crop?: Crop
+  /** annotations its file has on it that are changed, and among its markups then, or taken away */
+  without?: string[]
+  /** what's filled into its file's form, by the fields' names (the same on all the pages of that file) */
+  fields?: Record<string, FieldValue>
   rotation: number // degrees clockwise from how it was; goes past 360 rather than back to 0, so it turns on smoothly
 }
 
+/** What's told about a document, where that's not as its file has it (empty: it's taken out). `bare`: without its programs and dates too. */
+export type Info = { title?: string; author?: string; subject?: string; keywords?: string; bare?: boolean }
+
 /** What of a document can be changed, and undone */
-type Content = { name: string; pages: Page[] }
+type Content = { name: string; pages: Page[]; info?: Info }
 /** `step`: which change led away from it (one made to several documents at once has the same in each) */
 type Past = Content & { step: number }
 
@@ -34,6 +43,9 @@ export type OpenDocument = Content & {
   /** its pages as in the file opened; null for one made here */
   original: Page[] | null
   saved: Page[] | null
+  /** as it was saved: what was told about it, and how big the file is */
+  savedInfo?: Info
+  savedSize?: number
   past: Past[]
   future: Past[]
   selected: ReadonlySet<string>
@@ -86,7 +98,8 @@ export type Action =
   | { type: 'show'; id: string; mode: 'only' | 'toggle' | 'range' }
   | { type: 'moveDocs'; parentId: string | null; ids: ReadonlySet<string>; to: number } // to a place among those under that parent
   | { type: 'rename'; id: string; name: string }
-  | { type: 'saved'; id: string; pages: Page[] }
+  | { type: 'describe'; id: string; info: Info }
+  | { type: 'saved'; id: string; pages: Page[]; info?: Info; size: number }
   // pages of the documents shown:
   | { type: 'select'; pageId: string; mode: SelectMode }
   | { type: 'selectThese'; ids: ReadonlySet<string> }
@@ -96,20 +109,24 @@ export type Action =
   | { type: 'lay'; over: ReadonlyMap<string, NonNullable<Page['over']>> } // text over pages, by their ids
   | { type: 'crop'; crops: ReadonlyMap<string, Crop | null> } // by pages' ids; null: as they were
   | { type: 'mark'; ids: ReadonlySet<string>; marks: Marks } // (undefined: taken away; a key that isn't there: as it is)
+  | { type: 'markup'; pageId: string; markups: Markup[]; /** its file's own that are changed or taken away (see Page) */ without?: string[] }
+  | { type: 'fill'; pageId: string; name: string; value: FieldValue } // (in all the pages of the same file that are in that document)
+  | { type: 'clearMarks'; /** by pages' ids: the files' own that were left */ without: ReadonlyMap<string, string[]> }
   | { type: 'remove'; ids: ReadonlySet<string> }
   | { type: 'move'; docId: string; to: number } // its selected pages, to before the page at `to` (the count: to the end)
   | { type: 'send'; ids: ReadonlySet<string>; docId: string; to: number; copies?: Page[] } // pages, into that document (copies: those, instead)
 
-export const isDirty = (doc: OpenDocument) => doc.pages !== doc.saved
+export const isDirty = (doc: OpenDocument) => doc.pages !== doc.saved || doc.info !== doc.savedInfo
 /** The documents in the workspace whose pages are there */
 export const shownDocs = (state: State) => state.docs.filter((d) => state.shown.has(d.id) && !d.missing)
 
-type Origin = Partial<Pick<OpenDocument, 'parentId' | 'mergedFrom' | 'original' | 'saved'>>
+type Origin = Partial<Pick<OpenDocument, 'info' | 'parentId' | 'mergedFrom' | 'original' | 'saved'>>
 const document = (name: string, baseId: string, pages: Page[], more: Origin): OpenDocument => ({
   id: crypto.randomUUID(), name, baseId, pages, parentId: null, folded: false, mergedFrom: null, missing: false,
   original: null, saved: null, past: [], future: [], selected: new Set(), ...more,
 })
-export const copyPages = (pages: Page[]) => pages.map((p) => ({ ...p, id: crypto.randomUUID() }))
+/** (what's marked up on them is copied too: each is changed by itself from then on) */
+export const copyPages = (pages: Page[]) => pages.map((p) => ({ ...p, id: crypto.randomUUID(), ...(p.markups && { markups: p.markups.map((m) => ({ ...m, id: crypto.randomUUID() })) }) }))
 
 /** A file opened (or made just now, and not `saved` yet) */
 export function newDocument(name: string, sourceId: string, pageCount: number, saved = true): OpenDocument {
@@ -119,7 +136,7 @@ export function newDocument(name: string, sourceId: string, pageCount: number, s
 /** Some of a document's pages (numbered from 1) as one of their own, under it */
 export function partOf(doc: OpenDocument, numbers: number[]): OpenDocument {
   const name = `${doc.name.replace(/\.pdf$/i, '')} (${formatRanges(numbers)})`
-  return document(name, doc.baseId, copyPages(numbers.map((n) => doc.pages[n - 1]!)), { parentId: doc.id })
+  return document(name, doc.baseId, copyPages(numbers.map((n) => doc.pages[n - 1]!)), { parentId: doc.id, info: doc.info })
 }
 export const merge = (docs: OpenDocument[], name: string) =>
   document(name, docs[0]!.baseId, copyPages(docs.flatMap((d) => d.pages)), { mergedFrom: docs.map((d) => d.name) })
@@ -191,7 +208,7 @@ export function reduce(state: State, action: Action): State {
       const content = change(d)
       if (!content) return d
       any = true
-      return { ...d, ...content, past: [...d.past, { name: d.name, pages: d.pages, step }], future: [] }
+      return { ...d, ...content, past: [...d.past, { name: d.name, pages: d.pages, info: d.info, step }], future: [] }
     })
     if (!any) return state
     const changed = new Set(next.filter((d, i) => d !== docs[i]).map((d) => d.id))
@@ -245,8 +262,10 @@ export function reduce(state: State, action: Action): State {
     }
     case 'rename':
       return edit((d) => (d.id === action.id && d.name !== action.name ? { name: action.name } : null))
+    case 'describe':
+      return edit((d) => (d.id === action.id ? { info: action.info } : null))
     case 'saved':
-      return { ...state, docs: docs.map((d) => (d.id === action.id ? { ...d, saved: action.pages } : d)) }
+      return { ...state, docs: docs.map((d) => (d.id === action.id ? { ...d, saved: action.pages, savedInfo: action.info, savedSize: action.size } : d)) }
 
     case 'select': {
       const { pageId: id, mode } = action
@@ -274,6 +293,26 @@ export function reduce(state: State, action: Action): State {
       return edit((d) => (d.pages.some((p) => action.crops.has(p.id)) ? { pages: d.pages.map((p) => (action.crops.has(p.id) ? { ...p, crop: action.crops.get(p.id) ?? undefined } : p)) } : null))
     case 'mark':
       return edit((d) => (d.pages.some((p) => action.ids.has(p.id)) ? { pages: d.pages.map((p) => (action.ids.has(p.id) ? { ...p, ...action.marks } : p)) } : null))
+    case 'markup':
+      return edit((d) => {
+        const page = d.pages.find((p) => p.id === action.pageId)
+        if (!page) return null
+        // (a field called something else now: what's filled into it stays in it)
+        const renamed = action.markups.flatMap((m) => {
+          if (m.kind !== 'field') return []
+          const before = page.markups?.find((b) => b.id === m.id), was = before?.kind === 'field' ? before.name : m.was
+          return was && was !== m.name && page.fields && was in page.fields ? [[was, m.name] as const] : []
+        })
+        const fields = renamed.length ? { ...page.fields, ...Object.fromEntries(renamed.map(([was, name]) => [name, page.fields![was]!])) } : null
+        return { pages: d.pages.map((p) => { const q = fields && p.sourceId === page.sourceId ? { ...p, fields } : p; return p.id === action.pageId ? { ...q, markups: action.markups, without: action.without ?? p.without } : q }) }
+      })
+    case 'fill':
+      return edit((d) => {
+        const page = d.pages.find((p) => p.id === action.pageId)
+        return page ? { pages: d.pages.map((p) => (p.sourceId === page.sourceId ? { ...p, fields: { ...p.fields, [action.name]: action.value } } : p)) } : null
+      })
+    case 'clearMarks':
+      return edit((d) => (d.pages.some((p) => action.without.has(p.id) && (p.markups?.some((m) => !isForm(m)) || action.without.get(p.id)!.length)) ? { pages: d.pages.map((p) => (action.without.has(p.id) ? { ...p, markups: p.markups?.filter(isForm) ?? [], without: [...(p.without ?? []), ...action.without.get(p.id)!] } : p)) } : null))
     case 'remove': {
       const stays = (p: Page) => !action.ids.has(p.id)
       const all = visible.flatMap((d) => d.pages), first = all.findIndex((p) => !stays(p))
@@ -406,15 +445,15 @@ export function showSome(state: State, rather: string[] = [], at = 0): State {
 const selectionThere = (d: OpenDocument): OpenDocument =>
   (d.selected.size ? { ...d, selected: new Set(d.pages.filter((p) => d.selected.has(p.id)).map((p) => p.id)) } : d)
 
-function at(doc: OpenDocument, { name, pages }: Content): OpenDocument {
+function at(doc: OpenDocument, { name, pages, info }: Content): OpenDocument {
   const there = new Set(pages.map((p) => p.id))
-  return { ...doc, name, pages, selected: new Set([...doc.selected].filter((id) => there.has(id))) }
+  return { ...doc, name, pages, info, selected: new Set([...doc.selected].filter((id) => there.has(id))) }
 }
 function back(doc: OpenDocument): OpenDocument {
   const to = doc.past.at(-1)!
-  return { ...at(doc, to), past: doc.past.slice(0, -1), future: [{ name: doc.name, pages: doc.pages, step: to.step }, ...doc.future] }
+  return { ...at(doc, to), past: doc.past.slice(0, -1), future: [{ name: doc.name, pages: doc.pages, info: doc.info, step: to.step }, ...doc.future] }
 }
 function forth(doc: OpenDocument, step: number): OpenDocument {
   const to = doc.future[0]!
-  return { ...at(doc, to), past: [...doc.past, { name: doc.name, pages: doc.pages, step }], future: doc.future.slice(1) }
+  return { ...at(doc, to), past: [...doc.past, { name: doc.name, pages: doc.pages, info: doc.info, step }], future: doc.future.slice(1) }
 }

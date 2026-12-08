@@ -1,5 +1,7 @@
 // Files from outside: chosen or dragged in, with where they are on disk if the browser tells (so saving can start there)
+import { t } from './i18n'
 import type { FileHandle } from './pdf/source'
+import { FRAMED } from './windows'
 
 /** What's dragged over the page: files that can be opened, others, or what may be a folder (which is told only once dropped) */
 export type Dragged = 'usable' | 'other' | 'folder'
@@ -15,34 +17,52 @@ const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 const EXCEL = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 export const isOpenable = (type: string) => ['application/pdf', 'text/markdown', 'text/html', WORD, POWERPOINT, EXCEL, ...IMAGES].includes(type)
 
-const ACCEPT = {
-  any: {
-    description: 'PDF, images, Word, PowerPoint, Excel, Markdown, HTML',
-    accept: { 'application/pdf': ['.pdf'], 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.avif'], 'text/markdown': ['.md', '.markdown'], 'text/html': ['.html', '.htm'], [WORD]: ['.docx'], [POWERPOINT]: ['.pptx'], [EXCEL]: ['.xlsx'] },
-  },
-  word: { description: 'Word', accept: { [WORD]: ['.docx'] } },
-  powerpoint: { description: 'PowerPoint', accept: { [POWERPOINT]: ['.pptx'] } },
-  excel: { description: 'Excel', accept: { [EXCEL]: ['.xlsx'] } },
-  markdown: { description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown'] } },
-  html: { description: 'HTML', accept: { 'text/html': ['.html', '.htm'] } },
-  images: { description: 'Images', accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.avif'] } },
-}
+type Kind = { name: () => string; accept: Record<string, string[]> }
+const KINDS = {
+  pdf: { name: () => 'PDF', accept: { 'application/pdf': ['.pdf'] } },
+  word: { name: () => 'Word', accept: { [WORD]: ['.docx'] } },
+  powerpoint: { name: () => 'PowerPoint', accept: { [POWERPOINT]: ['.pptx'] } },
+  excel: { name: () => 'Excel', accept: { [EXCEL]: ['.xlsx'] } },
+  images: { name: () => t('fromImages'), accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.avif'] } },
+  markdown: { name: () => 'Markdown', accept: { 'text/markdown': ['.md', '.markdown'] } },
+  html: { name: () => 'HTML', accept: { 'text/html': ['.html', '.htm'] } },
+} satisfies Record<string, Kind>
+// What's asked for: to be opened, or made into a PDF. All of it to begin with, or one kind alone.
+const ASKED = { any: Object.values(KINDS), make: Object.values(KINDS).slice(1), images: [KINDS.images], pdf: [KINDS.pdf] }
+const typesOf = (kinds: Kind[]) => [...(kinds.length > 1 ? [{ description: t('allFormats'), accept: Object.assign({}, ...kinds.map((k) => k.accept)) as Kind['accept'] }] : []), ...kinds.map((k) => ({ description: k.name(), accept: k.accept }))]
 
 type Picker = { showOpenFilePicker?: (o: object) => Promise<FileHandle[]> }
 
 /** Asks for files; none if the user changed their mind. `input` is for browsers that can't ask by themselves. */
-export async function chooseFiles(what: keyof typeof ACCEPT, input: HTMLInputElement): Promise<Opened[]> {
-  const { showOpenFilePicker } = window as Picker
+export async function chooseFiles(what: keyof typeof ASKED, input: HTMLInputElement): Promise<Opened[]> {
+  const { showOpenFilePicker } = (FRAMED ? {} : window) as Picker
   if (!showOpenFilePicker) {
-    input.accept = Object.values(ACCEPT[what].accept).flat().join()
+    input.accept = ASKED[what].flatMap((k: Kind) => Object.values(k.accept).flat()).join()
     input.click() // (its change event brings them)
     return []
   }
   try {
-    const handles = await showOpenFilePicker.call(window, { id: 'pdfcat', multiple: true, types: [ACCEPT[what]] })
+    const handles = await showOpenFilePicker.call(window, { id: 'pdfcat', multiple: true, types: typesOf(ASKED[what]) })
     return await Promise.all(handles.map(async (handle) => ({ file: await handle.getFile(), handle })))
   } catch (e) {
     if (e instanceof DOMException && e.name === 'AbortError') return []
+    throw e
+  }
+}
+
+/** One file that isn't to be opened, but used for something. The dialog says which kinds it may be; `input` is for browsers that can't ask by themselves (its change event brings it). */
+export async function chooseOne(what: 'certificate', input: HTMLInputElement): Promise<File | null> {
+  const { showOpenFilePicker } = (FRAMED ? {} : window) as Picker, kind: Kind = { certificate: { name: () => t('certificateFiles'), accept: { 'application/x-pkcs12': ['.p12', '.pfx'] } } }[what]
+  if (!showOpenFilePicker) {
+    input.accept = Object.values(kind.accept).flat().join()
+    input.click()
+    return null
+  }
+  try {
+    const [handle] = await showOpenFilePicker.call(window, { id: `pdfcat-${what}`, types: [{ description: kind.name(), accept: kind.accept }], excludeAcceptAllOption: true })
+    return (await handle?.getFile()) ?? null
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') return null
     throw e
   }
 }
