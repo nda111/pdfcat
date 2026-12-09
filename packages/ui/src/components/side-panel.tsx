@@ -51,9 +51,11 @@ export function SidePanel({ id, side, title, heading = title, head = heading, wi
   const [resizing, setResizing] = useState(false)
   const [moving, setMoving] = useState(false) // folding, unfolding or going back: it glides; else it's at once as wide as it's to be
   const [held, setHeld] = useState<number | null>(null) // as wide as it was, until the one it goes along with starts (see useFold)
+  const [outward, setOutward] = useState(false) // going to or from all the room there is: what's in it is at its outer edge meanwhile, where it ends up, not left behind with nothing beside it
   const last = useRef({ open, width, full: full !== undefined })
   if (last.current.open !== open || last.current.width !== width) {
     const changed = last.current.open !== open || last.current.full !== (full !== undefined)
+    if (open && last.current.open && last.current.full !== (full !== undefined) && !outward) setOutward(true)
     // (another panel folding gives it more room or less: along with that)
     const along = !changed && open && isFolding(), glides = changed || along
     if (along && !moving) setHeld(last.current.width)
@@ -77,13 +79,13 @@ export function SidePanel({ id, side, title, heading = title, head = heading, wi
 
   const resize = (to: number) => set((now) => (now.width === clamp(to) ? now : { width: clamp(to) }))
   const inside = full ?? width - 1
-  const outward = side === 'right' ? -1 : 1
+  const away = side === 'right' ? -1 : 1
 
   return (
     <>
     <motion.aside
       ref={panel} aria-label={title} initial={false} animate={{ width: held ?? (open ? width : 0) }} transition={moving && !resizing ? transitions.panel : { duration: 0 }}
-      onAnimationComplete={() => { if (held === null) setMoving(false) }}
+      onAnimationComplete={() => { if (held === null) { setMoving(false); setOutward(false) } }}
       className={cn('relative flex shrink-0 flex-col', !open && !moving && 'overflow-hidden', (open || moving) && full === undefined && (side === 'right' ? 'border-l' : 'border-r'), className)}
     >
       <AnimatePresence initial={false}>
@@ -93,10 +95,10 @@ export function SidePanel({ id, side, title, heading = title, head = heading, wi
             className="min-h-0 flex-1 overflow-hidden bg-inherit *:bg-inherit"
           >
             {/* (at its full width while the panel folds, rather than squeezed) */}
-            <div className="flex h-full flex-col" style={{ width: fluid && open ? '100%' : inside }}>
+            <div className="flex h-full flex-col" style={{ width: fluid && open ? '100%' : inside, ...(outward && side === 'right' && { marginLeft: 'auto' }) }}>
               {/* (over what's scrolled under it) */}
               <div className={cn('relative z-10 flex h-12 shrink-0 items-center gap-2 bg-inherit px-1.5', raised && 'shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]')}>
-                <h2 title={heading} className="text-muted-foreground flex-1 truncate px-1.5 text-xs font-medium">{head}</h2>
+                <h2 title={heading} className={cn('text-muted-foreground flex-1 truncate px-1.5 text-xs font-medium transition-opacity duration-200', outward && 'opacity-0 duration-0')}>{head}</h2>
                 {actions?.(inside)}
               </div>
               {children(inside)}
@@ -120,7 +122,7 @@ export function SidePanel({ id, side, title, heading = title, head = heading, wi
             const way = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
             if (!way) return
             e.preventDefault()
-            resize(own + way * outward * 20)
+            resize(own + way * away * 20)
           }}
           onPointerDown={(e) => {
             e.preventDefault()
@@ -131,7 +133,7 @@ export function SidePanel({ id, side, title, heading = title, head = heading, wi
                 setResizing(true)
                 dragStarts(id)
               },
-              move: ({ x }) => resize(own + (x - from) * outward),
+              move: ({ x }) => resize(own + (x - from) * away),
               end: () => {
                 setResizing(false)
                 requestAnimationFrame(() => { if (panel.current) dragEnds(panel.current) })
