@@ -23,6 +23,9 @@ export function takeFromExtension(take: (message: Exclude<Message, { type: 'vers
 // (it tells which one it is when the editor is ready)
 let version: string | null = null
 const listeners = new Set<() => void>()
+/** Where the extension is to be had (the Chrome Web Store's page, once it's there) */
+export const EXTENSION_PAGE = 'https://github.com/nda111/pdfcat/releases/latest'
+
 export const useExtensionVersion = () => useSyncExternalStore((tell) => {
   listeners.add(tell)
   window.postMessage({ from: 'pdfcat-editor', type: 'version?' }, location.origin) // (installed since, or the page was there first)

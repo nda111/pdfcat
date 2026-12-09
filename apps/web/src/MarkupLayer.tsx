@@ -10,12 +10,14 @@ import { stepsOf, turnedBy } from './shapes'
 import type { Source } from './pdf/source'
 
 /** What's pressed of one: a side or corner of its frame (-1, 0 or 1 across and down), an end of a line, or of a shape a point, one of its handles, or the line itself; what it's turned by */
-export type Grip = { side: readonly [number, number] } | { end: 'from' | 'to' } | { c: number; i: number; which: 'at' | 'in' | 'out' } | 'line' | 'turn' | 'round'
+export type Grip = { side: readonly [number, number] } | { end: 'from' | 'to' } | { c: number; i: number; which: 'at' | 'in' | 'out' } | 'line' | 'turn' | 'round' | 'knob'
 export type MarkupEvents = {
   /** those picked: they have a frame; a single one also handles to change it by */
   picked: ReadonlySet<string>
   /** one whose points are being changed, and the point chosen */
-  path: { id: string; point: { c: number; i: number } | null } | null
+  path: { id: string; point: { c: number; i: number } | null; /** every point's handles shown, of the first so many points (a path being drawn) */ all?: number } | null
+  /** only shown: nothing in it is pressed */
+  still?: boolean
   onDown: (e: PointerEvent, markup: Markup, grip?: Grip) => void
 }
 type Props = {
@@ -75,7 +77,7 @@ export function MarkupLayer({ page, source, markups = page.markups ?? [], unit, 
         </svg>
       )}
       {events && (
-        <svg viewBox={`0 0 ${size.width} ${size.height}`} className="pointer-events-none absolute inset-0 size-full overflow-visible">
+        <svg viewBox={`0 0 ${size.width} ${size.height}`} className={`pointer-events-none absolute inset-0 size-full overflow-visible ${events.still ? '[&_*]:pointer-events-none!' : ''}`}>
           {/* (those picked last, over the others) */}
           {[...markups].sort((a, b) => Number(events.picked.has(a.id)) - Number(events.picked.has(b.id))).map((m) => <Held key={m.id} markup={m} size={size} unit={unit} rotation={page.rotation} {...events} />)}
         </svg>
@@ -201,20 +203,23 @@ function Held({ markup: m, size, unit, rotation, picked, path, onDown }: { marku
       <g data-path-edit>
         <path d={outline(m, size)} fill="none" stroke="var(--primary)" strokeWidth={px(1.25)} />
         <path data-path-line d={outline(m, size)} fill="none" stroke="transparent" strokeWidth={px(12)} style={{ pointerEvents: 'stroke' }} className="cursor-copy" onPointerDown={(e) => onDown(e, m, 'line')} />
-        {m.contours.flatMap((contour, c) => contour.nodes.map((n, i) => {
-          const chosen = point?.c === c && point.i === i, [x, y] = at(n.at), r = px(chosen ? 4.5 : 3.5)
+        {m.contours.flatMap((contour, c) => contour.nodes.slice(0, path.all).map((n, i) => {
+          const chosen = point?.c === c && point.i === i, shown = chosen || path.all !== undefined, [x, y] = at(n.at), r = px(chosen ? 4.5 : 3.5)
           return (
             <g key={`${c} ${i}`}>
-              {chosen && (['in', 'out'] as const).map((which) => {
+              {/* (held a little beyond what's seen of it, so it's not a point added beside it instead; its handles over it) */}
+              <circle cx={x} cy={y} r={px(9)} fill="transparent" className="pointer-events-auto cursor-pointer" onPointerDown={(e) => onDown(e, m, { c, i, which: 'at' })} />
+              <rect data-path-point={`${c} ${i}`} x={x - r} y={y - r} width={2 * r} height={2 * r} rx={n.smooth ? r : 0} fill={chosen ? 'var(--primary)' : '#fff'} stroke={chosen ? '#fff' : 'var(--primary)'} strokeWidth={px(1.5)} className="pointer-events-auto cursor-pointer" onPointerDown={(e) => onDown(e, m, { c, i, which: 'at' })} />
+              {shown && (['in', 'out'] as const).map((which) => {
                 const h = n[which] && at(n[which])
                 return h && (
                   <g key={which}>
                     <path d={`M${x} ${y}L${h.join(' ')}`} stroke="var(--primary)" strokeWidth={px(1)} />
+                    <circle cx={h[0]} cy={h[1]} r={px(9)} fill="transparent" className="pointer-events-auto cursor-pointer" onPointerDown={(e) => onDown(e, m, { c, i, which })} />
                     <circle data-path-handle={which} cx={h[0]} cy={h[1]} r={px(4)} fill="#fff" stroke="var(--primary)" strokeWidth={px(1.5)} className="pointer-events-auto cursor-pointer" onPointerDown={(e) => onDown(e, m, { c, i, which })} />
                   </g>
                 )
               })}
-              <rect data-path-point={`${c} ${i}`} x={x - r} y={y - r} width={2 * r} height={2 * r} rx={n.smooth ? r : 0} fill={chosen ? 'var(--primary)' : '#fff'} stroke={chosen ? '#fff' : 'var(--primary)'} strokeWidth={px(1.5)} className="pointer-events-auto cursor-pointer" onPointerDown={(e) => onDown(e, m, { c, i, which: 'at' })} />
             </g>
           )
         }))}
@@ -246,6 +251,11 @@ function Held({ markup: m, size, unit, rotation, picked, path, onDown }: { marku
         <g transform={turned}><circle data-handle="round" cx={around.x + Math.max(px(12), (m.round ?? 0.2) * Math.min(around.w, around.h))} cy={around.y + Math.max(px(12), (m.round ?? 0.2) * Math.min(around.w, around.h))} r={px(4.5)} fill="#fff" stroke="var(--primary)" strokeWidth={px(1.75)} className="pointer-events-auto cursor-nwse-resize" onPointerDown={(e) => onDown(e, m, 'round')}><title>{t('roundness')}</title></circle></g>
       )}
       {around && <g transform={turned}>{sides.map((side) => <circle key={side.join()} data-handle={side.join(' ')} cx={around.x + ((side[0] + 1) / 2) * around.w} cy={around.y + ((side[1] + 1) / 2) * around.h} r={px(side[0] && side[1] ? 5 : 4)} {...grip} className={`pointer-events-auto ${cursorOf(side, rotation)}`} onPointerDown={(e) => onDown(e, m, { side })} />)}</g>}
+      {/* (over the sides' handles: a triangle's top, across; a star's inner points, how far out; a bubble's tail, its end) */}
+      {single && m.kind === 'shape' && (m.shape === 'triangle' || m.shape === 'star' || m.shape === 'bubble') && around && Math.min(around.w, around.h) > px(30) && (() => {
+        const [x, y] = at(m.contours[0]!.nodes[m.shape === 'triangle' ? 0 : m.shape === 'star' ? 1 : 6]!.at)
+        return <g transform={turned}><path data-handle="knob" d={`M${x} ${y - px(5.5)}l${px(5.5)} ${px(5.5)}l${-px(5.5)} ${px(5.5)}l${-px(5.5)} ${-px(5.5)}z`} fill="#ffd83b" stroke="var(--primary)" strokeWidth={px(1.5)} className="pointer-events-auto cursor-move" onPointerDown={(e) => onDown(e, m, 'knob')}><title>{t(`knob_${m.shape}`)}</title></path></g>
+      })()}
     </g>
   )
 }

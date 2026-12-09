@@ -10,7 +10,7 @@ import { draggedPanel, onFolding, roomToCome } from '@pdfcat/ui/lib/folding'
 import { Spinner } from '@pdfcat/ui/components/spinner'
 import { changeSmoothly } from '@pdfcat/ui/lib/smoothly'
 import { fade, transitions } from '@pdfcat/ui/motion'
-import { AppWindow, ArrowRightToLine, Columns2, CopyX, FileUp, Info, LayoutGrid, Link2, MonitorDown, PencilRuler, Undo2, X } from 'lucide-react'
+import { AppWindow, ArrowRightToLine, Columns2, CopyX, FileUp, Info, LayoutGrid, Link2, PencilRuler, Undo2, X } from 'lucide-react'
 import { AnimatePresence, motion, type Variants } from 'motion/react'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
@@ -22,7 +22,6 @@ import { CloseDialog, CodeDialog, ExportDialog, ImagesDialog, LinkDialog, MergeD
 import { DocumentList } from './DocumentList'
 import { allDocs, isDirty, merge, newDocument, partOf, shownDocs, undoStep, usedSources, type OpenDocument } from './documents'
 import { DropTarget, useFileDrop } from './DropTarget'
-import { install, useInstallable } from './install'
 import { type Moved, moveOn, readPdf, readWeb, isDefault, setUpDefault, takeFromExtension, useExtensionVersion } from './extension'
 import { chooseFiles, isImage, isPdf, isWriting, type Opened } from './files'
 import { HiddenDialog } from './HiddenDialog'
@@ -54,6 +53,7 @@ import { WebDialog } from './WebDialog'
 import { CompressDialog } from './Compress'
 import { FixDialog, type Fixing } from './Fixing'
 import { OcrComing } from './ocr/Coming'
+import { ExtensionOffer } from './ExtensionOffer'
 import { fix, needsFixing, plansFor } from './fixing'
 import { FlattenDialog } from './Flatten'
 import type { Code } from './pdf/codes'
@@ -741,20 +741,16 @@ export function App() {
   }, [ready])
   useEffect(() => { if (ready && docs.length) noteViewer(unsaved) }, [ready, docs.length > 0, unsaved])
 
-  // In the viewer it's offered, once, to have PDFs come here: all of the browser's, which the extension does; without that, those on this computer, as an app
-  const withExtension = !!useExtensionVersion(), installable = useInstallable()
-  const installApp = async () => { if (await install().catch(() => false)) toast.success(t('installed'), { duration: 15_000 }) }
+  // In the viewer it's offered, once, to have all of the browser's PDFs come here, where the extension is (without it, the extension is: see ExtensionOffer.tsx)
+  const withExtension = !!useExtensionVersion()
   useEffect(() => {
-    const what = withExtension ? 'default' : 'install', key = `pdfcat:${what}-asked`
-    if (!ready || !reading || (!withExtension && !installable) || asked(key)) return
+    const key = 'pdfcat:default-asked'
+    if (!ready || !reading || !withExtension || asked(key)) return
     let gone = false
     const noted = () => { try { localStorage.setItem(key, '1') } catch { /* not allowed */ } }, offer = (text: string, label: string, act: () => void) => toast(text, { id: 'offer', duration: Infinity, onDismiss: noted, action: { label, onClick: () => { noted(); act() } }, cancel: { label: t('defaultNo'), onClick: noted } })
-    const timer = setTimeout(() => {
-      if (!withExtension) offer(t('installAsk'), t('install'), () => void installApp())
-      else void isDefault().then((on) => { if (!gone && !on) offer(t('defaultAsk'), t('defaultSet'), setUpDefault) })
-    }, withExtension ? 1500 : 4000) // (the extension may tell of itself yet)
+    const timer = setTimeout(() => void isDefault().then((on) => { if (!gone && !on) offer(t('defaultAsk'), t('defaultSet'), setUpDefault) }), 1500)
     return () => { gone = true; clearTimeout(timer) }
-  }, [ready, !!reading, withExtension, installable])
+  }, [ready, !!reading, withExtension])
 
   // Files opened with the installed app (see public/app.webmanifest): to be read
   useEffect(() => {
@@ -950,8 +946,7 @@ export function App() {
                     <Button size="lg" className="mt-3" onClick={() => choose(VIEWING ? 'pdf' : 'any')}><FileUp /> {t('open')}</Button>
                     {viewing && withExtension && <Button variant="outline" size="sm" onClick={more.address}><Link2 /> {t('address')}</Button>}
                     {/* (how else files get here: by the system, with the app; from the web, with the extension) */}
-                    {viewing && installable && <Button variant="outline" size="sm" onClick={() => void installApp()}><MonitorDown /> {t('install')}</Button>}
-                    {viewing && <p className="text-muted-foreground mt-4 text-xs leading-relaxed text-balance break-keep">{installable && `${t('installText')} `}{!withExtension && t('emptyViewWeb')}</p>}
+                    {viewing && <p className="text-muted-foreground mt-4 text-xs leading-relaxed text-balance break-keep">{!withExtension && t('emptyViewWeb')}</p>}
                     {closed && <Button variant="ghost" size="sm" title="Ctrl+Z" className="text-muted-foreground max-w-full" onClick={() => dispatch({ type: 'undo' })}><Undo2 /> <span className="truncate">{t('reopen', { name: closed.docs.map((d) => d.name).join(', ') })}</span></Button>}
                   </div>
                   <Jobs />
@@ -1004,6 +999,7 @@ export function App() {
       <BreaksDialog docs={asking?.what === 'breaks' ? docs.filter((d) => asking.ids.includes(d.id)) : null} onCancel={() => setAsking(null)} onSave={(which) => { setAsking(null); void save(which, true) }} />
       <ProtectDialog doc={(asking?.what === 'protect' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} />
       <OcrComing />
+      <ExtensionOffer ready={ready} />
       <FixDialog asked={toFix} onClose={() => setAsking(null)} onDo={(what) => void fixPages(what)} />
       <FlattenDialog doc={(asking?.what === 'flatten' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} />
       <CompressDialog doc={(asking?.what === 'compress' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} />

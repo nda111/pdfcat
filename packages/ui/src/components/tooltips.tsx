@@ -14,7 +14,7 @@ export function Tooltips() {
     const on = { signal: listening.signal, passive: true }
     const still = matchMedia('(prefers-reduced-motion: reduce)')
     let over: HTMLElement | null = null
-    let timer = 0, goneAt = -Infinity
+    let timer = 0, goneAt = -Infinity, pressing = false
 
     function hide() {
       clearTimeout(timer)
@@ -37,7 +37,7 @@ export function Tooltips() {
       ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: still.matches ? 0 : 110, easing: 'ease-in', fill: 'forwards' }).finished.then(gone, gone)
     }
     function show(el: HTMLElement) {
-      if (!el.isConnected || over !== el) return
+      if (!el.isConnected || over !== el || pressing || el.closest('[aria-expanded=true]')) return
       const [head, ...rest] = el.dataset.tip!.split('\n').filter((l) => l.trim())
       const line = (text: string, className: string) => Object.assign(document.createElement('div'), { textContent: text, className })
       tip.replaceChildren(line(head ?? '', 'font-semibold break-words'), ...rest.map((l) => line(l, 'text-muted-foreground mt-0.5 line-clamp-3 break-words')))
@@ -52,7 +52,8 @@ export function Tooltips() {
       const el = target instanceof Element ? target.closest<HTMLElement>('[title], [data-tip]') : null
       if (el === over) return
       hide()
-      if (!el?.title) return
+      // (not for what's pressed, or has its menu open: that's what's looked at then)
+      if (!el?.title || pressing || el.closest('[aria-expanded=true]')) return
       over = el
       el.dataset.tip = el.title // (put aside, so the browser's own never shows)
       el.removeAttribute('title')
@@ -62,6 +63,8 @@ export function Tooltips() {
     document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) hide() }, on)
     document.addEventListener('focusin', (e) => { if ((e.target as Element).matches(':focus-visible:not(input)')) point(e.target) }, on)
     for (const type of ['focusout', 'pointerdown', 'keydown', 'wheel', 'dragenter']) document.addEventListener(type, hide, { ...on, capture: true })
+    document.addEventListener('pointerdown', () => { pressing = true }, { ...on, capture: true })
+    for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { pressing = false }, { ...on, capture: true })
     return () => {
       hide()
       listening.abort()

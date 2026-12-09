@@ -74,6 +74,11 @@ with editor() as ed:
     tabs.nth(0).click(); tabs.nth(2).click(modifiers=['Control']); expect(picked).to_have_count(2); drag(0, 3); assert order() == '나가라마다', order(); expect(picked).to_have_count(2); g.v.wait_for_timeout(900); assert [round(c.bounding_box()['x'] - boxes[0]['x']) for c in cells.all()] == [0, 200, 400, 600, 800]
     g.v.mouse.click(700, 500); expect(picked).to_have_count(0); expect(tabs).to_have_count(5); tabs.nth(3).click(); g.v.keyboard.press('Alt+ArrowLeft'); assert order() == '나가마라다', order(); shot(g.v, 'viewer-tab-widths'); g.v.close()
 
+    # without the extension, it's offered: once a visit, until it's not to be any more (kept in this browser). Installing the app is in the tools, while it can be.
+    o = ctx.new_page(); o.add_init_script("if (!sessionStorage.getItem('offer')) { sessionStorage.setItem('offer', '1'); localStorage.removeItem('pdfcat:extension-asked') }"); o.goto(f'{home}#view'); offer = o.locator('[data-extension-offer]'); expect(offer).to_be_visible(timeout=8000); expect(offer.get_by_role('button', name='Chrome에 추가')).to_be_focused(); shot(o, 'extension-offer')
+    assert o.get_by_role('button', name='앱으로 설치').count() == 0 and o.get_by_role('button', name='앱으로 쓰기').count() == 0  # (not installable here)
+    offer.get_by_role('button', name='닫기').click(); expect(offer).to_have_count(0); o.reload(); expect(offer).to_be_visible(timeout=8000); offer.get_by_role('checkbox', name='다시 보지 않기').click(); offer.get_by_role('button', name='닫기').click(); assert o.evaluate("localStorage.getItem('pdfcat:extension-asked')") == '1'
+    o.reload(); o.wait_for_timeout(4000); expect(offer).to_have_count(0); o.close()
     # (what's in a file tells it, not its name)
     f = Viewer(ctx.new_page()); f.v.goto(f'{home}#view'); f.picker.set_input_files([file('이름이 다름.pdf', make_pdf(9))]); f.at(6); expect(f.v.get_by_text('6 페이지부터 이어서 봅니다')).to_be_visible()
 

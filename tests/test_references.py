@@ -33,6 +33,7 @@ with sync_playwright() as p:
 
     def start(name):
         ctx = browser.new_context(locale='ko-KR', viewport={'width': 1500, 'height': 900})
+        ctx.add_init_script("try { localStorage.setItem('pdfcat:extension-asked', '1') } catch {}")
         ctx.add_init_script('delete window.showSaveFilePicker; delete window.showOpenFilePicker')
         ctx.route(re.compile(r'https://.*'), answer)
         page = ctx.new_page()

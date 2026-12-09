@@ -20,7 +20,7 @@ const around = (count: number, inner?: number): Point[] => {
 }
 // Those with straight sides, by their corners, in a square of 1
 const STRAIGHT: Partial<Record<ShapeName, Point[]>> = {
-  rect: [[0, 0], [1, 0], [1, 1], [0, 1]], triangle: [[0.5, 0], [1, 1], [0, 1]], diamond: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]], pentagon: around(5), star: around(5, 0.42),
+  rect: [[0, 0], [1, 0], [1, 1], [0, 1]], triangle: [[0.5, 0], [1, 1], [0, 1]], diamond: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]], pentagon: around(5), star: around(5, 0.42) /* (STAR.first) */,
   hexagon: [[0.25, 0], [0.75, 0], [1, 0.5], [0.75, 1], [0.25, 1], [0, 0.5]], plus: [[0.33, 0], [0.67, 0], [0.67, 0.33], [1, 0.33], [1, 0.67], [0.67, 0.67], [0.67, 1], [0.33, 1], [0.33, 0.67], [0, 0.67], [0, 0.33], [0.33, 0.33]],
 }
 
@@ -33,15 +33,23 @@ function rounded(x: number, y: number, w: number, h: number, rx: number, ry: num
   ]
 }
 
+/** A bubble's tail as it's first drawn: where its end is across, and how high the body is */
+export const BUBBLE: Point = [0.22, 0.78]
+/** How far a star's inner points are out, at least and at most (beyond that, the box would be another) */
+export const STAR = { least: 0.15, most: 0.8, first: 0.42 }
+
 /** Those that aren't just stretched with their box: their corners stay as round, an arrow's head as pointed */
 export const KEEPS: readonly string[] = ['round', 'bubble', 'block']
 /** One that fills a box; `ratio`: how wide what it's in parts of is, for its height (round corners are as round across as down) */
-export function shapeIn(name: ShapeName, box: Box, ratio: number, /** its corners, for its shorter side */ round = 0.2): Contour[] {
-  const { left, top, width: w, height: h } = box, at = ([x, y]: Point): Point => [left + x * w, top + y * h], corners = STRAIGHT[name]
+export function shapeIn(name: ShapeName, box: Box, ratio: number, /** its corners, for its shorter side */ round = 0.2, /** what's been changed in it, in parts of its box: a triangle's top, across; a star's inner points, how far out; a bubble's tail, across and how high its body is */ knob?: Point): Contour[] {
+  const { left, top, width: w, height: h } = box, at = ([x, y]: Point): Point => [left + x * w, top + y * h]
+  const corners = knob && name === 'triangle' ? ([[knob[0], 0], [1, 1], [0, 1]] as Point[]) : knob && name === 'star' ? around(5, knob[0]) : STRAIGHT[name]
   if (corners) return [{ closed: true, nodes: corners.map((p) => ({ at: at(p) })) }]
   if (name === 'round' || name === 'bubble') {
-    const high = name === 'bubble' ? h * 0.78 : h, r = Math.min(w * ratio, high) * (name === 'round' ? round : 0.2)
-    return [{ closed: true, nodes: rounded(left, top, w, high, r / ratio, r, name === 'bubble' ? [at([0.5, 0.78]), at([0.22, 1]), at([0.28, 0.78])] : []) }]
+    const [tip, body] = knob ?? BUBBLE, high = name === 'bubble' ? h * body : h, r = Math.min(w * ratio, high) * (name === 'round' ? round : 0.2)
+    // (where the tail leaves the body: towards its end, between the round corners)
+    const corner = w > 1e-9 ? r / ratio / w : 0, c = Math.max(corner + 0.11, Math.min(1 - corner - 0.11, 0.5 + (tip - 0.5) * 0.4))
+    return [{ closed: true, nodes: rounded(left, top, w, high, r / ratio, r, name === 'bubble' ? [at([c + 0.11, body]), at([tip, 1]), at([c - 0.11, body])] : []) }]
   }
   if (name === 'block') {
     // (its head is as big as it's high: longer, only its body is)

@@ -60,7 +60,7 @@ def scans(pictures):
 
 
 # What text reading needs is asked about the first time: yes, unless the test itself is to answer (window.asksOcr)
-SAY_YES = """new MutationObserver(() => { if (window.asksOcr) return; const yes = [...document.querySelectorAll('[data-ocr-coming] button')].find((b) => b.textContent.startsWith('받기')); yes?.click() }).observe(document, { childList: true, subtree: true })"""
+SAY_YES = """try { if (!sessionStorage.getItem("offer")) localStorage.setItem("pdfcat:extension-asked", "1") } catch {} new MutationObserver(() => { if (window.asksOcr) return; const yes = [...document.querySelectorAll('[data-ocr-coming] button')].find((b) => b.textContent.startsWith('받기')); yes?.click() }).observe(document, { childList: true, subtree: true })"""
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
     """As a static site is served: also from a place in a file on (Range); the text reader's files as slowly as `slow` says (seconds for each 256 KB)"""

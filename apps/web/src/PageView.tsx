@@ -47,6 +47,7 @@ export const CROPS = { ...transitions.panel, duration: 0.4, delay: 0.05 }
 
 /** A page as a sheet of paper, turned as it is: the same in the workspace, the preview panel and the hover preview */
 export function PageView({ page, source, width, spinner, main, reading, counted, markup: { apart, ...markup } = {}, onFill, onSign, children, className, style, sizeFor }: Props) {
+  const comingUp = useRef<Animation>(undefined) // (the page's drawing, with all that's on it)
   const [off, setOff] = useState<readonly string[] | null>(null), fields = useFields(source, page.index, !!onFill || !!page.fields), hidden = [...new Set([...(page.without ?? []), ...(apart ?? []), ...(page.fields ? fields.flatMap((f) => (f.name in page.fields! ? f.id : [])) : [])])]
   // (those of the file that are as they are in it, and those put there or changed since)
   const made = (markup.markups ?? page.markups ?? []).flatMap((m) => (m.kind === 'field' && !(markup.own?.has(m) && (!off?.includes(m.annot!) || (!markup.marking && m.name in (page.fields ?? {})))) ? [{ ...asField(m, source.sizes[page.index]!), annot: m.annot }] : [])), all = [...fields.filter((f) => !page.without?.includes(f.id) && !apart?.includes(f.id) && !made.some((m) => m.annot === f.id)), ...made]
@@ -78,14 +79,14 @@ export function PageView({ page, source, width, spinner, main, reading, counted,
     >
       {/* (the whole page, of which the sheet shows what's left) */}
       <div ref={whole} data-whole className="absolute" style={placeOf(crop)}>
-        <PageCanvas source={source} index={page.index} width={width / w} spinner={spinner} main={main} reading={reading} hidden={hidden} onDrawn={setOff} along={onFill || page.fields ? () => fieldsOn(source, page.index) : undefined} />
+        <PageCanvas source={source} index={page.index} width={width / w} spinner={spinner} main={main} reading={reading} hidden={hidden} onDrawn={setOff} fades={(frames, how) => (comingUp.current = whole.current?.animate(frames, how))} along={onFill || page.fields ? () => fieldsOn(source, page.index) : undefined} />
         {children}
         {/* (what's on it comes with its drawing, not before) */}
         {off && <FieldLayer page={page} source={source} fields={all} onFill={onFill} onSign={onSign} />}
         {/* (one that's still in the drawing isn't drawn over it too) */}
         {off && <MarkupLayer page={page} source={source} unit={(source.sizes[page.index]!.width * w) / width} drawn={(id) => !off.includes(id)} {...markup} />}
       </div>
-      {off && <MarksLayer page={page} source={source} counted={counted} />}
+      {off && <MarksLayer page={page} source={source} counted={counted} coming={() => comingUp.current} />}
     </motion.div>
   )
 }
@@ -177,7 +178,7 @@ function madeSmaller(big: HTMLCanvasElement, width: number) {
 const inSight = (e: Element) => { const at = e.getBoundingClientRect(); return at.bottom > 0 && at.top < innerHeight }
 
 /** A page's drawing, filling what it's in */
-export function PageCanvas({ source, index, width, spinner, main, reading, hidden = [], onDrawn, along }: { source: Source; index: number; width: number; spinner?: boolean; main?: boolean; reading?: boolean; /** annotations left out of it */ hidden?: readonly string[]; /** it's there, without those */ onDrawn?: (hidden: readonly string[]) => void; /** what's to be there when it is */ along?: () => Promise<unknown> }) {
+export function PageCanvas({ source, index, width, spinner, main, reading, hidden = [], onDrawn, along, fades }: { source: Source; index: number; width: number; spinner?: boolean; main?: boolean; reading?: boolean; /** annotations left out of it */ hidden?: readonly string[]; /** it's there, without those */ onDrawn?: (hidden: readonly string[]) => void; /** what's to be there when it is */ along?: () => Promise<unknown>; /** how it first comes up, given to what's around it to come up with it all at once (what's on it too) */ fades?: (keyframes: Keyframe[], options: KeyframeAnimationOptions) => Animation | undefined }) {
   const holder = useRef<HTMLDivElement>(null)
   const pixelRatio = usePixels(), [empty, setEmpty] = useState(true), off = hidden.join(), last = useRef({ width, source, index })
   useEffect(() => {
@@ -227,7 +228,8 @@ export function PageCanvas({ source, index, width, spinner, main, reading, hidde
       if ((drawn.get(key)?.deref()?.width ?? 0) <= canvas.width || !drawn.get(key)?.deref()?.isConnected) drawn.set(key, new WeakRef(canvas)) // (the finest there is)
       const still = matchMedia('(prefers-reduced-motion: reduce)').matches
       const from = old.length ? { opacity: 0 } : { opacity: 0, transform: 'scale(.94)' }
-      const coming = canvas.animate([from, { opacity: 1, transform: 'none' }], { duration: still ? 0 : old.length ? 180 : 320, easing: `cubic-bezier(${easeOutSoft})` })
+      const frames = [from, { opacity: 1, transform: 'none' }], how = { duration: still ? 0 : old.length ? 180 : 320, easing: `cubic-bezier(${easeOutSoft})` }
+      const coming = (!old.length && fades?.(frames, how)) || canvas.animate(frames, how)
       const clear = () => old.forEach((o) => o.remove())
       coming.finished.then(clear, clear)
     }, !fresh && resized ? 150 : width < SMALL && !main ? 20 : 0) // (small ones ask after the others)

@@ -9,11 +9,12 @@ import { isTyping, keyOf } from '@pdfcat/ui/lib/keys'
 import { press } from '@pdfcat/ui/lib/press'
 import { easeOutSoft, fade } from '@pdfcat/ui/motion'
 import { cn } from 'cn'
-import { Copy, Magnet, Scissors, Eraser, Highlighter, MessageSquare, Minus, MousePointer2, MoveDiagonal, MoveHorizontal, MoveUpRight, PaintBucket, PenTool, Pencil, Signature, Spline, SquareSplitHorizontal, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Strikethrough, TextCursorInput, Trash2, Type, Underline, Waypoints, WrapText, CircleDot, ListChecks, PenLine, SquareCheck, SquareChevronDown } from 'lucide-react'
+import { Copy, Magnet, SplinePointer, Scissors, Eraser, Highlighter, MessageSquare, Minus, MousePointer2, MoveDiagonal, MoveHorizontal, MoveUpRight, PaintBucket, PenTool, Pencil, Signature, Spline, SquareSplitHorizontal, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Strikethrough, TextCursorInput, Trash2, Type, Underline, Waypoints, WrapText, CircleDot, ListChecks, PenLine, SquareCheck, SquareChevronDown } from 'lucide-react'
 import { animate, AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ComponentProps, type ComponentType, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
+import { sightNow } from './reading'
 import { commandFor } from './commands'
 import { undoStep, type Page } from './documents'
 import { t } from './i18n'
@@ -26,7 +27,7 @@ import { ALIGNS, around, boundsOf, boxBetween, canMove, frameOf, isForm, isOnTex
 import type { PageView } from './PageView'
 import { marksInFile, readMarks, signedIn, useMarksInFiles } from './pdf/marked'
 import { getSource } from './pdf/source'
-import { isWithin, joined, KEEPS, kindOf, placeWithin, shapeIn, SHAPES, stepsOf, turner, withKind, withNode, withoutNode, withPlace, type Joining, type NodeKind, type ShapeName } from './shapes'
+import { BUBBLE, isWithin, joined, KEEPS, STAR, kindOf, placeWithin, shapeIn, SHAPES, stepsOf, turner, withKind, withNode, withoutNode, withPlace, type Joining, type Node as PathNode, type NodeKind, type ShapeName } from './shapes'
 import type { Field } from './pdf/fields'
 import { ArrangeMenu } from './ArrangeMenu'
 import { aligned, boxIn, held, heldPoint, linesOf, stacked, type Aligning, type Guides, type Stacking } from './arranging'
@@ -37,17 +38,19 @@ import { selectedIn } from './text-selection'
 import { useToolSteps, useUndoKeys } from './tool-steps'
 import { NoteWriter, TextWriter } from './Writers'
 
-export type MarkupTool = 'select' | 'highlight' | 'underline' | 'strike' | 'ink' | 'note' | 'text' | 'line' | 'arrow' | 'shape' | 'picture' | 'field'
+export type MarkupTool = 'select' | 'pen' | 'highlight' | 'underline' | 'strike' | 'ink' | 'note' | 'text' | 'line' | 'arrow' | 'shape' | 'picture' | 'field'
 type Icon = ComponentType<{ className?: string }>
 const TOOLS: { value: MarkupTool; icon: Icon; key: string }[] = [
   { value: 'select', icon: MousePointer2, key: 'V' }, { value: 'highlight', icon: Highlighter, key: 'H' }, { value: 'underline', icon: Underline, key: 'U' }, { value: 'strike', icon: Strikethrough, key: 'S' }, { value: 'ink', icon: Pencil, key: 'P' },
-  { value: 'note', icon: MessageSquare, key: 'N' }, { value: 'text', icon: Type, key: 'T' }, { value: 'line', icon: Minus, key: 'L' }, { value: 'arrow', icon: MoveUpRight, key: 'A' }, { value: 'shape', icon: Pencil, key: 'R' }, { value: 'picture', icon: Signature, key: 'G' }, { value: 'field', icon: TextCursorInput, key: 'F' },
+  { value: 'note', icon: MessageSquare, key: 'N' }, { value: 'text', icon: Type, key: 'T' }, { value: 'line', icon: Minus, key: 'L' }, { value: 'arrow', icon: MoveUpRight, key: 'A' }, { value: 'pen', icon: PenTool, key: 'B' }, { value: 'shape', icon: Pencil, key: 'R' }, { value: 'picture', icon: Signature, key: 'G' }, { value: 'field', icon: TextCursorInput, key: 'F' },
 ]
 const JOININGS: { how: Joining | 'divide'; icon: Icon }[] = [{ how: 'unite', icon: SquaresUnite }, { how: 'subtract', icon: SquaresSubtract }, { how: 'intersect', icon: SquaresIntersect }, { how: 'exclude', icon: SquaresExclude }, { how: 'divide', icon: SquareSplitHorizontal }]
 
 /** Lines: drawn from end to end, or bent, point by point */
 const sign = (d: string) => function Sign({ className }: { className?: string }) { return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={className}><path d={d} /></svg> }
-const LINES = { straight: sign('M4 20 20 4'), bent: sign('M3 19 9 7l6 9 6-12') }, ARROWS = { straight: MoveUpRight, both: MoveDiagonal, bent: sign('M3 19 9 8l5 8 7-11M15 4.5l6 .5-.5 6') }
+const LINES = { straight: sign('M4 20 20 4'), bent: sign('M3 19 9 7l6 9 6-12') }
+/** Paths, Bézier curves: drawn with the pen, point by point; their points and handles moved, as they are with a white arrow */
+const PENS = { draw: PenTool, edit: SplinePointer }, ARROWS = { straight: MoveUpRight, both: MoveDiagonal, bent: sign('M3 19 9 8l5 8 7-11M15 4.5l6 .5-.5 6') }
 
 const FIELDS = { text: TextCursorInput, check: SquareCheck, radio: CircleDot, choice: SquareChevronDown, list: ListChecks, sign: PenLine }
 /** How big each is when it's only clicked (pt) */
@@ -82,13 +85,24 @@ type Writing = { n: number; pageId: string; markup: Extract<Markup, { kind: 'not
 /** Marking up in the page view: each mark is done to the page as it's made, and can be undone by itself */
 export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEnd }: Props) {
   useMarksInFiles()
-  const [tool, setTool] = useKept<MarkupTool>('markup-tool', 'highlight'), [shape, setShape] = useKept<ShapeName>('markup-shape', 'rect'), [lineKind, setLineKind] = useKept<keyof typeof LINES>('markup-line', 'straight'), [arrowKind, setArrowKind] = useKept<keyof typeof ARROWS>('markup-arrow', 'straight'), [fieldKind, setFieldKind] = useKept<keyof typeof FIELDS>('markup-field', 'text')
+  const [tool, setTool] = useKept<MarkupTool>('markup-tool', 'highlight'), [shape, setShape] = useKept<ShapeName>('markup-shape', 'rect'), [lineKind, setLineKind] = useKept<keyof typeof LINES>('markup-line', 'straight'), [arrowKind, setArrowKind] = useKept<keyof typeof ARROWS>('markup-arrow', 'straight'), [fieldKind, setFieldKind] = useKept<keyof typeof FIELDS>('markup-field', 'text'), [penKind, setPenKind] = useKept<keyof typeof PENS>('markup-pen', 'draw')
+  /** picking what's there, not drawing: with the arrow, or the pen's own one for points */
+  // (with the pen, Ctrl held: what's drawn so far changed, or other paths, as with its arrow; let go, it draws on)
+  const [ctrlHeld, setCtrlHeld] = useState(false)
+  useEffect(() => {
+    if (!on || tool !== 'pen') return setCtrlHeld(false)
+    const listening = new AbortController(), now = (e: globalThis.KeyboardEvent | globalThis.PointerEvent) => setCtrlHeld(e.ctrlKey || e.metaKey)
+    for (const type of ['keydown', 'keyup', 'pointermove', 'pointerdown'] as const) window.addEventListener(type, now, { signal: listening.signal, capture: true })
+    window.addEventListener('blur', () => setCtrlHeld(false), { signal: listening.signal })
+    return () => listening.abort()
+  }, [on, tool])
+  const picks = tool === 'select' || (tool === 'pen' && (penKind === 'edit' || ctrlHeld))
   const [styles, setStyles] = useState(keptStyles), [place, setPlace] = useState<Place | null>(null), lastGroup = useRef(''), [magnet, setMagnet] = useKept<'on' | 'off'>('markup-magnet', 'on'), [guides, setGuides] = useState<(Guides & { pageId: string }) | null>(null)
   const [picked, setPicked] = useState<Picked | null>(null)
   const [path, setPath] = useState<{ id: string; point: { c: number; i: number } | null } | null>(null) // (the one picked is changed point by point)
   const [draft, setDraft] = useState<{ pageId: string; markups: Markup[] } | null>(null) // (being drawn, moved or changed)
   const [writing, setWriting] = useState<Writing | null>(null), counted = useRef(0)
-  const [bending, setBending] = useState<{ pageId: string; points: Point[]; /** where the pointer is */ to: Point | null; markup: Shaped } | null>(null) // (a line, point by point)
+  const [bending, setBending] = useState<{ pageId: string; nodes: PathNode[]; /** where the pointer is */ to: Point | null; markup: Shaped; /** with the pen: its points pulled out into curves */ curved?: boolean } | null>(null) // (a line, point by point)
   const [stamp, setStamp] = useState<Picture | null>(null), [making, setMaking] = useState(false), [asked, setAsked] = useState(signing) // (the picture in hand, to be put somewhere)
   if (asked !== signing) {
     setAsked(signing)
@@ -218,13 +232,19 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     setPath(null)
   }
 
-  const bentBy = ({ markup, points }: NonNullable<typeof bending>): Shaped => ({ ...markup, contours: [{ closed: false, nodes: points.map((at) => ({ at })) }] })
-  /** The line is done, with the points it has (one alone is none) */
-  function endBending() {
+  /** A path being drawn, with more than a point or two, that's near where it began, on the screen (the magnet on) */
+  const closesAt = (b: NonNullable<typeof bending>, at: Point, page: Page, whole: Element, alt: boolean) => {
+    if (b.nodes.length < 2 || magnet === 'off' || alt) return false
+    const r = whole.getBoundingClientRect(), { width, height } = sizeOf(page), side = page.rotation % 180 !== 0, scale = r.width / (side ? height : width), [x, y] = b.nodes[0]!.at
+    return Math.hypot((at[0] - x) * width, (at[1] - y) * height) * scale < 10
+  }
+  const bentBy = ({ markup, nodes, to }: NonNullable<typeof bending>, closed = false): Shaped => ({ ...markup, contours: [{ closed, nodes: to && !closed ? [...nodes, { at: to }] : nodes }] })
+  /** The line is done, with the points it has (one alone is none); `closed`: back where it began, a shape */
+  function endBending(closed = false) {
     const b = bending, page = b && pageOf(b.pageId)
     setBending(null)
-    if (!b || !page || b.points.length < 2) return
-    const made = bentBy(b)
+    if (!b || !page || b.nodes.length < 2) return
+    const made = bentBy({ ...b, to: null }, closed && b.nodes.length > 1)
     put(page, [made])
     pick(page, made.id)
   }
@@ -233,9 +253,11 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
   useEffect(() => {
     whereNow.current = (e) => {
       const page = bending && pageOf(bending.pageId), whole = document.querySelector(`[data-preview="${bending?.pageId}"] [data-whole]`)
-      if (!page || !whole) return
+      if (!page || !whole || (e.buttons && bending.curved)) return // (pressed, the pen pulls a point's handles out)
+      if (bending.curved && (e.ctrlKey || e.metaKey)) return bending.to && setBending({ ...bending, to: null }) // (its points being changed: no line to the pointer)
       const at = placeIn(whole.getBoundingClientRect(), page)(e.clientX, e.clientY)
-      setBending({ ...bending, to: e.shiftKey ? even(bending.points.at(-1)!, at, page, true) : at })
+      if (bending.curved && closesAt(bending, at, page, whole, e.altKey)) return setBending({ ...bending, to: bending.nodes[0]!.at }) // (held by where it began: clicked, it's closed)
+      setBending({ ...bending, to: e.shiftKey ? even(bending.nodes.at(-1)!.at, at, page, true) : at })
     }
   })
   const isBending = !!bending
@@ -340,9 +362,17 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'BracketRight' || e.code === 'BracketLeft') && chosen.length) return done(() => stack(e.code === 'BracketRight' ? (e.shiftKey ? 'front' : 'forward') : e.shiftKey ? 'back' : 'backward'))
     // (copied, cut and pasted by the browser's own events, below: here it's only kept from being another command)
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (((key === 'c' || key === 'x') && chosen.length) || key === 'v')) return e.stopPropagation()
+    // (all on the page being worked on: the one something's picked on, or the one most in sight)
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key === 'a') return done(() => {
+      const page = pagePicked ?? pageOf(sightNow()?.pageId ?? '') ?? pages[0]
+      if (!page) return
+      settle()
+      setPath(null)
+      setPicked({ pageId: page.id, ids: new Set(marksOn(page).map((m) => m.id)) })
+    })
     if (e.ctrlKey || e.metaKey || e.altKey) return key === 'z' || key === 'y' || key === 's' ? settle() : undefined
-    if (bending && (key === 'enter' || key === 'escape')) return done(endBending)
-    if (bending && key === 'delete') return done(() => setBending(bending.points.length > 1 ? { ...bending, points: bending.points.slice(0, -1) } : null))
+    if (bending && (key === 'enter' || key === 'escape')) return done(() => endBending())
+    if (bending && key === 'delete') return done(() => setBending(bending.nodes.length > 1 ? { ...bending, nodes: bending.nodes.slice(0, -1) } : null))
     if (key === 'escape') return done(() => (path ? (point ? setPath({ ...path, point: null }) : setPath(null)) : chosen.length ? (settle(), setPicked(null)) : onEnd()))
     if (key === 'delete') return done(() => (point ? removePoint() : pagePicked && chosen.length ? remove(pagePicked, new Set(chosen.map((m) => m.id))) : undefined)) // (with none picked, no page either)
     if (key === 'enter' && chosen.length === 1 && !target.closest('button, a')) {
@@ -364,6 +394,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
       if (e.shiftKey && mine.value === 'shape') setShape(after(SHAPES, shape))
       if (e.shiftKey && mine.value === 'line') setLineKind(after(Object.keys(LINES) as (keyof typeof LINES)[], lineKind))
       if (e.shiftKey && mine.value === 'field') setFieldKind(after(Object.keys(FIELDS) as (keyof typeof FIELDS)[], fieldKind))
+      if (e.shiftKey && mine.value === 'pen') setPenKind(after(Object.keys(PENS) as (keyof typeof PENS)[], penKind))
       if (e.shiftKey && mine.value === 'arrow') setArrowKind(after(Object.keys(ARROWS) as (keyof typeof ARROWS)[], arrowKind))
       choose(mine.value === tool && !e.shiftKey ? 'select' : mine.value)
     })
@@ -487,14 +518,50 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     return [from[0] + (far * Math.cos(a)) / width, from[1] + (far * Math.sin(a)) / height]
   }
   /** A shape as it's read on the page turned as it is */
-  const shapeFor = (name: ShapeName, box: Box, page: Page, rotation = page.rotation, round?: number): Shaped['contours'] => {
+  const shapeFor = (name: ShapeName, box: Box, page: Page, rotation = page.rotation, round?: number, knob?: Point): Shaped['contours'] => {
     const { width, height } = sizeOf(page), side = rotation % 180 !== 0, turned = (p: Point) => pointFrom(p, rotation), over = boxBetween(...([[box.left, box.top], [box.left + box.width, box.top + box.height]].map((p) => pointFrom(p as Point, -rotation)) as [Point, Point]))
-    return shapeIn(name, over, side ? height / width : width / height, round).map((c) => ({ ...c, nodes: c.nodes.map((n) => ({ ...n, at: turned(n.at), ...(n.in && { in: turned(n.in) }), ...(n.out && { out: turned(n.out) }) })) }))
+    return shapeIn(name, over, side ? height / width : width / height, round, knob).map((c) => ({ ...c, nodes: c.nodes.map((n) => ({ ...n, at: turned(n.at), ...(n.in && { in: turned(n.in) }), ...(n.out && { out: turned(n.out) }) })) }))
+  }
+
+  /** A triangle's top, a star's points or a bubble's tail pulled to there (on the page, as if it weren't turned); `freely`: not held at a right or an even triangle */
+  const knobbed = (m: Shaped, frame: Box, to: Point, page: Page, freely: boolean): Shaped => {
+    const rotation = (m.way ?? 0) * 90, flat = (p: Point) => pointFrom(p, -rotation), over = boxBetween(flat([frame.left, frame.top]), flat([frame.left + frame.width, frame.top + frame.height]))
+    const [ux, uy] = flat(to), x = over.width > 1e-9 ? (ux - over.left) / over.width : 0.5, y = over.height > 1e-9 ? (uy - over.top) / over.height : 1, name = m.shape as ShapeName
+    const made = (box: Box, knob: Point): Shaped => ({ ...m, knob, contours: shapeFor(name, boxBetween(pointFrom([box.left, box.top], rotation), pointFrom([box.left + box.width, box.top + box.height], rotation)), page, rotation, m.round, knob) })
+    if (name === 'triangle') {
+      const across = Math.max(0, Math.min(1, x)), held = freely ? undefined : [0, 0.5, 1].find((v) => Math.abs(v - across) < 0.05)
+      return made(over, [held ?? across, 0])
+    }
+    if (name === 'star') {
+      // (in the star's own measure, from its middle, the way its first inner point is)
+      const sx = x * 1.902 - 0.951, sy = y * 1.809 - 1, inner = sx * Math.cos(-0.3 * Math.PI) + sy * Math.sin(-0.3 * Math.PI)
+      return made(over, [Math.max(STAR.least, Math.min(STAR.most, inner)), 0])
+    }
+    // (a bubble: its body stays, its tail's end goes there, the box as far down as that)
+    const body = over.top + over.height * (m.knob ?? BUBBLE)[1], bottom = Math.max(uy, body + over.height * 0.06), box = { ...over, height: bottom - over.top }
+    return made(box, [Math.max(0, Math.min(1, x)), (body - over.top) / box.height])
+  }
+
+  /** A point of the path being drawn, or a handle, moved (Ctrl held); with Alt, a handle apart from the other */
+  function reshapeBending(e: PointerEvent, page: Page, grip?: Grip) {
+    const b = bending
+    if (e.button !== 0 || !b || !grip || typeof grip !== 'object' || !('c' in grip)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const whole = wholeOf(e), place = (x: number, y: number) => placeIn(whole.getBoundingClientRect(), page)(x, y), { width, height } = sizeOf(page)
+    stop.current?.()
+    stop.current = press(e, {
+      slack: 1,
+      move: ({ x, y, alt }) => {
+        const contours = withPlace([{ closed: false, nodes: b.nodes }], 0, grip.i, grip.which, place(x, y), width / height, alt ? 'apart' : undefined)
+        setBending({ ...b, nodes: contours[0]!.nodes, to: null })
+      },
+    })
   }
 
   /** Drawing on a page */
   function down(e: PointerEvent, page: Page) {
-    if (e.button !== 0 || !on || tool === 'select' || isOnText(tool)) return
+    if (e.button !== 0 || !on || picks || isOnText(tool)) return
     e.preventDefault()
     e.stopPropagation()
     if (writing) return finish()
@@ -545,15 +612,36 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
       return
     }
     if (tool === 'note') return write(page, { ...base, kind: 'note', at: from, text: '' }, { x: e.clientX, y: e.clientY }, true)
+    if (tool === 'pen') {
+      // (the pen: clicked, a corner; dragged, a point with handles that far out, as smooth on both sides. Its first point clicked again, it's closed, a shape; its last, it ends)
+      const b = bending?.pageId === page.id && bending.curved ? bending : null, last = b?.nodes.at(-1)?.at, at = last && e.shiftKey ? even(last, from, page, true) : from
+      const near = (p?: Point) => !!p && Math.hypot((at[0] - p[0]) * sheet.width, (at[1] - p[1]) * sheet.height) < 5
+      if (b && b.nodes.length > 1 && (near(b.nodes[0]!.at) || closesAt(b, from, page, whole, e.altKey))) return endBending(true)
+      if (b && near(last)) return endBending()
+      if (!b) endBending()
+      const was = b ?? { pageId: page.id, nodes: [], to: null, curved: true, markup: { ...base, kind: 'shape' as const, shape: 'path' as const, contours: [], width, ...(fill && { fill }) } }
+      const now = { ...was, nodes: [...was.nodes, { at }], to: null }
+      setBending(now)
+      stop.current?.()
+      stop.current = press(e, {
+        slack: 2,
+        move: ({ x, y, shift }) => {
+          let out = place(x, y)
+          if (shift) out = even(at, out, page, true)
+          setBending({ ...now, nodes: [...was.nodes, { at, out, in: [2 * at[0] - out[0], 2 * at[1] - out[1]], smooth: true }] })
+        },
+      })
+      return
+    }
     if ((tool === 'line' && lineKind === 'bent') || (tool === 'arrow' && arrowKind === 'bent')) {
-      const b = bending?.pageId === page.id ? bending : null, last = b?.points.at(-1), at = last && e.shiftKey ? even(last, from, page, true) : from
+      const b = bending?.pageId === page.id && !bending.curved ? bending : null, last = b?.nodes.at(-1)?.at, at = last && e.shiftKey ? even(last, from, page, true) : from
       if (!b) {
         endBending()
-        return setBending({ pageId: page.id, points: [from], to: null, markup: { ...base, kind: 'shape', shape: 'path', contours: [], width, ...(tool === 'arrow' && { heads: 'end' as const }) } })
+        return setBending({ pageId: page.id, nodes: [{ at: from }], to: null, markup: { ...base, kind: 'shape', shape: 'path', contours: [], width, ...(tool === 'arrow' && { heads: 'end' as const }) } })
       }
       // (clicked twice, it ends there)
       if (Math.hypot((at[0] - last![0]) * sheet.width, (at[1] - last![1]) * sheet.height) < 3) return endBending()
-      return setBending({ ...b, points: [...b.points, at], to: null })
+      return setBending({ ...b, nodes: [...b.nodes, { at }], to: null })
     }
     const points: Point[] = [from], turn = quarters(page.rotation)
     let made: Markup | null = null
@@ -567,9 +655,9 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
         const shown = turn % 2 ? { width: sheet.height, height: sheet.width } : sheet, [x, y] = pointFrom(from, -page.rotation), wide = 4 / shown.width
         write(page, { ...base, kind: 'text', box: turnedBack({ left: x, top: y, width: wide, height: 0 }, page.rotation), text: '', size, align, turn, hugs: true, ...(fill && { fill }) }, undefined, true)
       },
-      move: ({ x, y, shift, ctrl }) => {
+      move: ({ x, y, shift, alt }) => {
         let to = place(x, y)
-        if (!shift && tool !== 'ink') to = holds.point(to, ctrl)
+        if (!shift && tool !== 'ink') to = holds.point(to, alt)
         if (shift && tool !== 'ink') to = even(from, to, page, tool === 'line' || tool === 'arrow')
         if (tool === 'ink') {
           const last = points.at(-1)!
@@ -623,6 +711,8 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     const ids = e.shiftKey && !grip ? new Set(same.has(m.id) ? [...same].filter((id) => id !== m.id) : [...same, m.id]) : same.has(m.id) ? same : new Set([m.id])
     if (!grip || path?.id !== m.id) setPath(null)
     setPicked(ids.size ? { pageId: page.id, ids } : null)
+    // (with the pen's arrow, a shape's points at once)
+    if (tool === 'pen' && !grip && !e.shiftKey && m.kind === 'shape' && path?.id !== m.id) editPath(m, page)
     const group = marksOn(page).filter((o) => ids.has(o.id) && canMove(o)), about = { x: e.clientX, y: e.clientY }
     let subject = m, next: Markup[] = [], at: { c: number; i: number; which: 'at' | 'in' | 'out' } | null = grip && typeof grip === 'object' && 'c' in grip ? grip : null
     if (grip === 'line' && m.kind === 'shape') {
@@ -636,6 +726,8 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     if (at) setPath({ id: m.id, point: { c: at.c, i: at.i } })
     const frame = frameOf(m), middle: Point = frame ? [frame.left + frame.width / 2, frame.top + frame.height / 2] : [0, 0], angle = m.kind === 'shape' || m.kind === 'text' || m.kind === 'picture' ? (m.turned ?? 0) : 0, pt = { width: w, height: h }
     const toward = ([x, y]: Point) => (Math.atan2((y - middle[1]) * h, (x - middle[0]) * w) * 180) / Math.PI, freely = (x: number, y: number) => { const r = whole.getBoundingClientRect(); return pointFrom([(x - r.left) / r.width, (y - r.top) / r.height], page.rotation) }
+    // (with Ctrl, what's dragged is copied there, as pages are; with Shift, only across or down; with Alt, the magnet lets go)
+    const copies = group.map(() => crypto.randomUUID()), copied = { now: false }
     const holds = holder(page, whole, ids), all = group.map((o) => boxIn(o, pt, textWidth)), box = all.length ? around(all.flatMap((b): Point[] => [[b.left, b.top], [b.left + b.width, b.top + b.height]])) : null
     stop.current?.()
     stop.current = press(e, {
@@ -661,7 +753,14 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
           if (shift) to = even(node.at, to, page, true)
           next = [{ ...subject, shape: 'path', contours: withPlace(subject.contours, at.c, at.i, pulls ? 'out' : at.which, to, ratio, pulls || alt ? 'alike' : ctrl ? 'apart' : undefined) }]
         } else if (grip === 'turn' && (m.kind === 'shape' || m.kind === 'text' || m.kind === 'picture')) next = [{ ...m, turned: turnOf(angle + toward(freely(x, y)) - toward(freely(e.clientX, e.clientY)), shift) }]
-        else if (grip === 'round' && m.kind === 'shape' && frame) {
+        else if (grip === 'knob' && m.kind === 'shape' && frame) {
+          // (turned, as if it weren't; and what isn't dragged stays where it's seen)
+          const made = knobbed(m, frame, angle ? turner(middle, -angle, pt)(to) : to, page, alt), over = frameOf(made)!
+          if (angle) {
+            const r = (m.way ?? 0) * 90, flat = (p: Point) => pointFrom(p, -r), o = boxBetween(flat([frame.left, frame.top]), flat([frame.left + frame.width, frame.top + frame.height])), corner = pointFrom([o.left, o.top], r), was = turner(middle, angle, pt)(corner), is = turner([over.left + over.width / 2, over.top + over.height / 2], angle, pt)(corner)
+            next = [moved(made, was[0] - is[0], was[1] - is[1]) as Shaped]
+          } else next = [made]
+        } else if (grip === 'round' && m.kind === 'shape' && frame) {
           // (from its corner inwards, as far as the pointer is)
           const [px, py] = angle ? turner(middle, -angle, pt)(to) : to, short = Math.min(frame.width * w, frame.height * h), round = Math.max(0, Math.min(0.5, ((px - frame.left) * w + (py - frame.top) * h) / 2 / short))
           next = [{ ...m, round, contours: shapeFor('round', frame, page, (m.way ?? 0) * 90, round) }]
@@ -669,15 +768,16 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
           let [dx, dy] = [to[0] - from[0], to[1] - from[1]]
           // (with Shift, only across or down)
           if (shift) { if (Math.abs(dx * w) > Math.abs(dy * h)) dy = 0; else dx = 0 }
-          if (box) { const [mx, my] = holds.box({ ...box, left: box.left + dx, top: box.top + dy }, ctrl); if (!shift || dx) dx += mx; if (!shift || dy) dy += my }
-          next = group.map((o) => moved(o, dx, dy))
+          if (box) { const [mx, my] = holds.box({ ...box, left: box.left + dx, top: box.top + dy }, alt); if (!shift || dx) dx += mx; if (!shift || dy) dy += my }
+          copied.now = ctrl
+          next = group.map((o, k) => (ctrl ? { ...moved(o, dx, dy), id: copies[k]!, annot: undefined } as Markup : moved(o, dx, dy)))
         } else if (typeof grip === 'object' && 'end' in grip && (m.kind === 'line' || m.kind === 'arrow')) {
           if (shift) to = even(m[grip.end === 'to' ? 'from' : 'to'], to, page, true)
-          else to = holds.point(to, ctrl)
+          else to = holds.point(to, alt)
           next = [{ ...m, [grip.end]: to }]
         } else if (typeof grip === 'object' && 'side' in grip && frame) {
           if (angle) to = turner(middle, -angle, pt)(to) // (as if it weren't turned)
-          else to = holds.point(to, ctrl, { x: !!grip.side[0], y: !!grip.side[1] })
+          else to = holds.point(to, alt, { x: !!grip.side[0], y: !!grip.side[1] })
           const [sx, sy] = grip.side, grown = m.kind === 'text' ? boundsOf(m, { width: w, height: h }, textWidth) : null
           const b = grown ? { left: grown.x / w, top: grown.y / h, width: grown.w / w, height: grown.h / h } : frame, fixed: Point = [sx > 0 ? b.left : b.left + b.width, sy > 0 ? b.top : b.top + b.height]
           // (a picture stays in proportion, unless it's not to)
@@ -686,7 +786,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
             to = [fixed[0] + (Math.sign(to[0] - fixed[0]) || sx) * by * b.width, fixed[1] + (Math.sign(to[1] - fixed[1]) || sy) * by * b.height]
           }
           const over = boxBetween([sx ? fixed[0] : b.left, sy ? fixed[1] : b.top], [sx ? to[0] : b.left + b.width, sy ? to[1] : b.top + b.height])
-          next = [m.kind === 'text' ? { ...m, hugs: undefined, box: atLeast(over, m, w, h, [sx, sy]) } : m.kind === 'shape' && KEEPS.includes(m.shape) ? { ...m, contours: shapeFor(m.shape as ShapeName, over, page, (m.way ?? 0) * 90, m.round) } : stretched(m, frame, over)]
+          next = [m.kind === 'text' ? { ...m, hugs: undefined, box: atLeast(over, m, w, h, [sx, sy]) } : m.kind === 'shape' && KEEPS.includes(m.shape) ? { ...m, contours: shapeFor(m.shape as ShapeName, over, page, (m.way ?? 0) * 90, m.round, m.knob) } : stretched(m, frame, over)]
           if (angle) {
             const over = frameOf(next[0]!)!
             // (and what isn't dragged stays where it's seen, though its middle is another now)
@@ -696,7 +796,11 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
         }
         if (next.length) setDraft({ pageId: page.id, markups: next })
       },
-      drop: () => { if (next.length) put(pageOf(page.id) ?? page, next) },
+      drop: () => {
+        if (!next.length) return
+        put(pageOf(page.id) ?? page, next)
+        if (copied.now) setPicked({ pageId: page.id, ids: new Set(copies) }) // (the copies are what's picked then)
+      },
       end: () => { setDraft(null); holds.end() },
     })
   }
@@ -706,13 +810,14 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     put(page, [{ ...m, shape: 'path', contours: withKind(m.contours, c, i, kindOf(n) === 'corner' ? 'smooth' : 'corner', ratioOf(page)) }])
   }
 
-  const label = (o: (typeof TOOLS)[number]) => t(o.value === 'shape' ? `shape_${shape}` : o.value === 'line' ? `line_${lineKind}` : o.value === 'arrow' ? `arrow_${arrowKind}` : `markup_${o.value}`)
-  const iconFor = (o: (typeof TOOLS)[number]) => (o.value === 'shape' ? (iconOf[shape] ?? iconOf.rect) : o.value === 'line' ? LINES[lineKind] : o.value === 'field' ? FIELDS[fieldKind] : o.value === 'arrow' ? ARROWS[arrowKind] : o.icon)
+  const label = (o: (typeof TOOLS)[number]) => t(o.value === 'shape' ? `shape_${shape}` : o.value === 'line' ? `line_${lineKind}` : o.value === 'arrow' ? `arrow_${arrowKind}` : o.value === 'pen' ? `pen_${penKind}` : `markup_${o.value}`)
+  const iconFor = (o: (typeof TOOLS)[number]) => (o.value === 'shape' ? (iconOf[shape] ?? iconOf.rect) : o.value === 'line' ? LINES[lineKind] : o.value === 'field' ? FIELDS[fieldKind] : o.value === 'arrow' ? ARROWS[arrowKind] : o.value === 'pen' ? PENS[penKind] : o.icon)
   const kindsOf = (which: MarkupTool): Kinds | undefined => {
     const list = <T extends string>(all: readonly T[], value: T, name: (v: T) => string, icon: (v: T) => Icon, across: number, set: (v: T) => void): Kinds => ({ label: t('kinds'), across, value, options: all.map((v) => ({ value: v, label: name(v), icon: icon(v) })), onChoose: (v) => { set(v as T); choose(which) } })
     return which === 'shape' ? list(SHAPES, shape, (v) => t(`shape_${v}`), (v) => iconOf[v], 4, setShape)
       : which === 'line' ? list(Object.keys(LINES) as (keyof typeof LINES)[], lineKind, (v) => t(`line_${v}`), (v) => LINES[v], 1, setLineKind)
       : which === 'arrow' ? list(Object.keys(ARROWS) as (keyof typeof ARROWS)[], arrowKind, (v) => t(`arrow_${v}`), (v) => ARROWS[v], 1, setArrowKind)
+      : which === 'pen' ? list(Object.keys(PENS) as (keyof typeof PENS)[], penKind, (v) => t(`pen_${v}`), (v) => PENS[v], 1, setPenKind)
       : which === 'field' ? list(Object.keys(FIELDS) as (keyof typeof FIELDS)[], fieldKind, (v) => t(`field_${v}`), (v) => FIELDS[v], 1, setFieldKind) : undefined
   }
   /** A field's name, or with a number after it if another one is called that (they'd be one field, as the buttons of a group are) */
@@ -735,7 +840,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
   /** In the select tool, dragged from where there's none: those it reaches are picked (on the page it starts on; with Shift, besides those that are) */
   function bandFrom(e: PointerEvent): boolean {
     const item = (e.target as Element).closest<HTMLElement>('[data-preview]'), pageId = item?.dataset.preview
-    if (!on || tool !== 'select' || writing || e.button !== 0) return false
+    if (!on || !picks || writing || e.button !== 0) return false
     const before = e.shiftKey && picked?.pageId === pageId ? picked!.ids : new Set<string>()
     e.preventDefault()
     getSelection()?.empty()
@@ -763,7 +868,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     })
     return true
   }
-  const lines = current === 'ink' || current === 'line' || current === 'arrow' || current === 'shape', letters = current === 'text', fills = current === 'shape' || current === 'text' || current === 'field', isField = current === 'field', one = chosen.length === 1 && chosen[0]!.kind === 'field' ? chosen[0] : null, sized = !/^(check|radio|sign)$/.test((one ? one.type : fieldKind) ?? '')
+  const lines = current === 'ink' || current === 'line' || current === 'arrow' || current === 'shape' || current === 'pen', letters = current === 'text', fills = current === 'shape' || current === 'pen' || current === 'text' || current === 'field', isField = current === 'field', one = chosen.length === 1 && chosen[0]!.kind === 'field' ? chosen[0] : null, sized = !/^(check|radio|sign)$/.test((one ? one.type : fieldKind) ?? '')
   const live = (part: 'ink' | 'fill') => (color: string | null) => { if (picked) for (const id of picked.ids) tryColor(`[data-preview] [data-mark="${CSS.escape(id)}"] [data-${part}]`, color) }
   const joinable = chosen.length > 1 && chosen.every((m) => m.kind === 'shape' && m.contours.every((c) => c.closed))
   const field = (name: string, label: string, control: ReactNode) => (
@@ -780,19 +885,20 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     },
     /** how the layer on a page is worked with */
     layer: (page: Page): NonNullable<ComponentProps<typeof PageView>['markup']> => {
-      const own = ownOf(page), there = [...own, ...(page.markups ?? [])], mine = draft?.pageId === page.id ? draft.markups : bending?.pageId === page.id ? [bentBy({ ...bending, points: bending.to ? [...bending.points, bending.to] : bending.points })].filter((m) => m.contours[0]!.nodes.length > 1) : [], here = writing?.pageId === page.id ? writing : null
+      const own = ownOf(page), there = [...own, ...(page.markups ?? [])], mine = draft?.pageId === page.id ? draft.markups : bending?.pageId === page.id ? [bentBy(bending)].filter((m) => m.contours[0]!.nodes.length > 1) : [], here = writing?.pageId === page.id ? writing : null
       const changed = there.map((m) => mine.find((d) => d.id === m.id) ?? m).concat(mine.filter((d) => !there.some((m) => m.id === d.id)))
       return {
         markups: here?.markup.kind === 'text' ? changed.filter((m) => m.id !== here.markup.id) : changed, own: new Set(own),
         apart: on ? own.flatMap((m) => (m.kind === 'other' ? [] : m.annot!)) : undefined,
-        events: on && tool === 'select' ? { picked: picked?.pageId === page.id ? picked.ids : new Set(), path: path && { ...path, point }, onDown: (e, m, grip) => hold(e, page, m, grip) } : undefined,
-        onNote: on && tool !== 'select' ? undefined : (m, at) => { if (m.kind === 'note') write(page, m, { x: at.left, y: at.bottom + 4 }) },
+        events: on && tool === 'pen' && bending?.curved && bending.pageId === page.id ? { picked: new Set([bending.markup.id]), path: { id: bending.markup.id, point: null, all: bending.nodes.length }, still: !ctrlHeld, onDown: (e, _, grip) => reshapeBending(e, page, grip) }
+          : on && picks ? { picked: picked?.pageId === page.id ? picked.ids : new Set(), path: path && { ...path, point }, onDown: (e, m, grip) => hold(e, page, m, grip) } : undefined,
+        onNote: on && !picks ? undefined : (m, at) => { if (m.kind === 'note') write(page, m, { x: at.left, y: at.bottom + 4 }) },
         marking: on, guides: guides?.pageId === page.id ? guides : undefined,
         writing: here?.markup.kind === 'text' && <TextWriter key={here.n} markup={here.markup} page={sizeOf(page)} onChange={(text) => setWriting({ ...here, markup: { ...(here.markup as TextBox), text } })} onDone={() => latest.current.finish()} />,
       }
     },
     /** what's drawn on, over a page */
-    surface: (page: Page) => on && !isOnText(tool) && tool !== 'select' && writing?.markup.kind !== 'text' && (
+    surface: (page: Page) => on && !isOnText(tool) && !picks && writing?.markup.kind !== 'text' && (
       <motion.div key="surface" data-surface variants={fade} initial="hidden" animate="shown" exit="gone" onPointerDown={(e) => down(e, page)} className={tool === 'text' ? 'absolute inset-0 cursor-text touch-none' : 'absolute inset-0 cursor-crosshair touch-none'} />
     ),
     /** (dragged from where there's no mark; whether it's for this) */

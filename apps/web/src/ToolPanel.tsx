@@ -4,14 +4,16 @@ import { ScrollArea } from '@pdfcat/ui/components/scroll-area'
 import { useFold, useFolding } from '@pdfcat/ui/lib/folding'
 import { transitions } from '@pdfcat/ui/motion'
 import { cn } from 'cn'
-import { Info, PanelLeft } from 'lucide-react'
+import { Info, MonitorDown, PanelLeft } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useRef, useState, type PointerEvent } from 'react'
 import { AboutDialog } from './About'
 import { COMMANDS, type Actions, type CommandId } from './commands'
 import { LANGS, setLang, t, useLang, type TextKey } from './i18n'
 import { LanguageIcon, Logo } from './icons'
+import { install, useInstallable } from './install'
 import { useKept } from './kept'
+import { toast } from 'sonner'
 import { VIEWING } from './windows'
 
 type Group = { title: TextKey; tools: CommandId[] }
@@ -32,7 +34,7 @@ const OPEN = 232, FOLDED = 56
 export function ToolPanel({ actions, on }: { actions: Actions; /** the one in hand: pressed again, it's put away */ on: CommandId | null }) {
   const [about, setAbout] = useState(false), [scrolled, setScrolled] = useState(false)
   const [shown, setShown] = useKept<'open' | 'folded'>('tools', 'open')
-  const open = shown === 'open', lang = useLang()
+  const open = shown === 'open', lang = useLang(), installable = useInstallable()
   const panel = useRef<HTMLElement>(null), [folding, setFolding] = useState(false)
   useFolding(panel, folding ? (open ? OPEN : FOLDED) : null)
   const { fold, next } = useFold(panel, (to) => {
@@ -99,6 +101,12 @@ export function ToolPanel({ actions, on }: { actions: Actions; /** the one in ha
         </div>
       </ScrollArea>
       <div className="flex shrink-0 flex-col gap-0.5 border-t px-2 py-2">
+        {/* (only while it can be: not once it's installed, nor in the app itself) */}
+        {installable && (
+          <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 overflow-hidden px-3!" aria-label={t('installAppShort')} title={t('installText')} onClick={() => void install().then((done) => { if (done) toast.success(t('installed'), { duration: 15_000 }) }).catch(console.error)}>
+            <MonitorDown /> <span className={fades}>{t('installAppShort')}</span>
+          </Button>
+        )}
         <ChoiceMenu label={t('language')} value={lang} options={[{ value: 'auto', label: t('languageAuto') }, ...LANGS]} onChange={setLang}>
           <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 overflow-hidden px-3!" aria-label={t('language')} title={t('language')}>
             <LanguageIcon /> <span className={fades}>{LANGS.find((l) => l.value === lang)?.label ?? t('language')}</span>
