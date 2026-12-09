@@ -6,6 +6,7 @@ export default defineConfig({
     name: 'pdfcat',
     description: '__MSG_extDescription__',
     default_locale: 'en',
+    minimum_chrome_version: '123', // (what it uses: runtime.getContexts, checkVisibility, light-dark())
     // (made by apps/assets/icons/make.py)
     icons: { 16: 'icon/cat-16.png', 32: 'icon/cat-32.png', 48: 'icon/sheet-48.png', 128: 'icon/sheet-128.png' },
     action: { default_title: '__MSG_settings__', default_icon: { 16: 'icon/cat-16.png', 24: 'icon/cat-24.png', 32: 'icon/cat-32.png', 48: 'icon/cat-48.png' } },

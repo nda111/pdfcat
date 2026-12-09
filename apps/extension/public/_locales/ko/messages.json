@@ -27,7 +27,7 @@
     "message": "웹의 PDF"
   },
   "setupSitesText": {
-    "message": "PDF를 알아보고 열려면 모든 사이트에 대한 권한이 필요해요. PDF가 아닌 페이지는 읽지 않으니 걱정하지 마세요."
+    "message": "PDF를 알아보고 열려면 모든 사이트에 대한 권한이 필요해요. 페이지를 읽는 건 PDF를 열 때와, 웹 페이지를 PDF로 만들어 달라고 하실 때뿐이고, 어디로도 보내지 않아요."
   },
   "setupFiles": {
     "message": "이 컴퓨터의 PDF"
@@ -76,5 +76,17 @@
   },
   "pdfGo": {
     "message": "허용하고 열기"
+  },
+  "trouble_failed": {
+    "message": "pdfcat에서 열지 못했습니다. pdfcat 사이트가 열리는지 확인해 주세요."
+  },
+  "trouble_notPdf": {
+    "message": "PDF가 아닙니다."
+  },
+  "trouble_web": {
+    "message": "이 페이지를 PDF로 만들지 못했습니다."
+  },
+  "trouble_fileAccess": {
+    "message": "이 컴퓨터의 파일을 열려면 확장 설정에서 \"파일 URL에 대한 액세스 허용\"을 켜 주세요."
   }
 }

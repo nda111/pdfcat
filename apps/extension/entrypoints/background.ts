@@ -10,6 +10,8 @@ import { EDITOR_URL, nameOf, PIECE, type Moved, type Mode, type ToEditor, type T
 
 
 class Blocked extends Error {}
+/** pdfcat's site didn't come up in time */
+class NotThere extends Error {}
 
 export default defineBackground(() => {
   const say = (name: string) => browser.i18n.getMessage(name as never), MODES = [['view', 'openView'], ['edit', 'openEdit']] as const
@@ -19,7 +21,7 @@ export default defineBackground(() => {
     // (more than one for the same place, the browser puts them under the extension's name)
     for (const [mode, title] of MODES) {
       browser.contextMenus.create({ id: `link ${mode}`, contexts: ['link'], title: say(mode === 'view' ? 'openLinkView' : 'openLinkEdit') })
-      browser.contextMenus.create({ id: `page ${mode}`, contexts: ['page', 'frame'], documentUrlPatterns: ['*://*/*.pdf*', 'file:///*.pdf'], title: say(title) })
+      browser.contextMenus.create({ id: `page ${mode}`, contexts: ['page', 'frame'], documentUrlPatterns: ['*://*/*.pdf*', '*://*/*.PDF*', 'file:///*.pdf', 'file:///*.PDF', '*://arxiv.org/pdf/*', '*://*.arxiv.org/pdf/*', '*://openreview.net/pdf*'], title: say(title) })
       browser.contextMenus.create({ id: `button ${mode}`, contexts: ['action'], title: say(title) })
     }
     browser.contextMenus.create({ id: 'web', contexts: ['page', 'action'], documentUrlPatterns: ['http://*/*', 'https://*/*'], title: say('webMenu') })
@@ -40,6 +42,7 @@ export default defineBackground(() => {
     if (what === 'always') void setAlways(!!info.checked)
       .finally(() => void tick())
     else if (what === 'web' && tab?.id !== undefined) void pack(tab.id, tab.url ?? '')
+    else if (what === 'page' && info.frameId && info.frameUrl) void openLink(info.frameUrl, tab, mode) // (one within the page)
     else if ((what === 'page' || what === 'button') && tab) void openTab(tab, mode)
     else if (what === 'link' && info.linkUrl) void openLink(info.linkUrl, tab, mode)
   })
@@ -96,11 +99,14 @@ export default defineBackground(() => {
       packing.delete(tabId)
     }
   }
-  /** One that's asked for by its address: opened, read, and closed again. Its site has to be allowed first. */
-  async function packAt(url: string) {
+  // What pdfcat's site asks to be read by its address is read only once the user has said so, in the extension's own window, each time: were the
+  // site ever not what it should be, it couldn't have the user's other sites read for it, as they're signed in there.
+  const confirm = (query: Record<string, string>) => browser.windows.create({ url: browser.runtime.getURL(`/web.html?${new URLSearchParams(query)}`), type: 'popup', width: 600, height: 440 })
+  /** One that's asked for by its address: opened, read, and closed again (`confirmed`: the user has said so, and allowed its site) */
+  async function packAt(url: string, confirmed = false) {
     const origins = originsOf(url)
     if (!origins) return trouble('web', url)
-    if (!(await browser.permissions.contains({ origins: [`${new URL(url).protocol}//${new URL(url).hostname}/*`] }))) return void (await browser.windows.create({ url: browser.runtime.getURL(`/web.html?url=${encodeURIComponent(url)}`), type: 'popup', width: 600, height: 420 }))
+    if (!confirmed || !(await browser.permissions.contains({ origins }))) return void (await confirm({ url }))
     const tab = await browser.tabs.create({ url, active: false }) // (behind the editor: it's only there to be read)
     await new Promise<void>((loaded) => {
       const timer = setTimeout(done, 30_000), changed = (id: number, to: { status?: string }) => { if (id === tab.id && to.status === 'complete') done() }
@@ -111,11 +117,11 @@ export default defineBackground(() => {
     await pack(tab.id!, url)
     await browser.tabs.remove(tab.id!).catch(() => {})
   }
-  /** A PDF asked for by its address, for the viewer that asked: one more of its files. Its site has to be allowed first. */
-  async function openAt(url: string, to: Where) {
+  /** A PDF asked for by its address, for the viewer that asked: one more of its files (`confirmed`: as above) */
+  async function openAt(url: string, to: Where, confirmed = false) {
     const origins = originsOf(url), failed = (what: Trouble) => tell(to, { type: 'trouble', trouble: what, name: nameOf(url) }).catch(() => {})
     if (!origins) return failed('failed')
-    if (!(await browser.permissions.contains({ origins: [`${new URL(url).protocol}//${new URL(url).hostname}/*`] }))) return void (await browser.windows.create({ url: browser.runtime.getURL(`/web.html?${new URLSearchParams({ url, tab: String(to.tabId), frame: String(to.frameId) })}`), type: 'popup', width: 600, height: 420 }))
+    if (!confirmed || !(await browser.permissions.contains({ origins }))) return void (await confirm({ url, tab: String(to.tabId), frame: String(to.frameId) }))
     try {
       const pieces = read(url), first = await pieces.next()
       if (first.done || !isPdfAt(first.value)) return void (await failed(first.done ? 'failed' : 'notPdf'))
@@ -128,6 +134,7 @@ export default defineBackground(() => {
   /** A picture or a style for such a page, from another site: only where that's been allowed */
   async function resource(url: string): Promise<string | null> {
     try {
+      if (!/^https?:$/.test(new URL(url).protocol) || nearby(new URL(url).hostname)) return null
       const answer = await fetch(url, { signal: AbortSignal.timeout(8000) }), blob = answer.ok ? await answer.blob() : null
       if (!blob || blob.size > 12_000_000) return null
       const bytes = new Uint8Array(await blob.arrayBuffer())
@@ -136,6 +143,8 @@ export default defineBackground(() => {
       return `data:${blob.type || 'application/octet-stream'};base64,${btoa(text)}`
     } catch { return null }
   }
+  /** (what's on this computer, or its own network: a page that's read gets nothing of those through the extension) */
+  const nearby = (host: string) => /^(localhost|.*\.local|.*\.internal|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[)/i.test(host) || !host.includes('.')
   // (a page may ask only while it's being read)
   const packing = new Set<number>()
 
@@ -150,7 +159,7 @@ export default defineBackground(() => {
 
   async function openLink(url: string, tab?: Browser.tabs.Tab, mode: Mode = 'view') {
     if (url.startsWith('file:')) return readHere(url, mode)
-    if (!/^https?:/.test(url)) return
+    if (!/^https?:/.test(url)) return notice('failed')
     const { origin } = new URL(url)
     if (tab?.url && tab.id !== undefined && new URL(tab.url).origin === origin) return send(() => readInTab(tab.id!, url), url, mode)
     // (asked before anything else: it's allowed only right after the click)
@@ -173,7 +182,7 @@ export default defineBackground(() => {
   }
 
   async function* read(url: string) {
-    const response = await fetch(url, { credentials: 'include' })
+    const response = await fetch(url, { credentials: 'include' }).catch(() => fetch(url, { credentials: 'omit' }))
     if (!response.ok && !url.startsWith('file:')) throw new Error(String(response.status))
     const bytes = new Uint8Array(await response.arrayBuffer())
     for (let at = 0; at < bytes.length; at += PIECE) {
@@ -190,7 +199,8 @@ export default defineBackground(() => {
       (await browser.scripting.executeScript({ target: { tabId }, func: func as never, args: args as never }))[0]?.result as Awaited<R> | null | undefined
     const size = await run(async (key: string, url: string) => {
       try {
-        const response = await fetch(url, { credentials: 'include' })
+        // (as the browser had it already, if it can: a link that works once has been used; moved to another site, without what's signed in)
+        const response = await fetch(url, { credentials: 'include', cache: 'force-cache' }).catch(() => fetch(url, { credentials: 'omit', cache: 'force-cache' }))
         if (!response.ok) return -1
         const blob = await response.blob()
         ;(globalThis as unknown as Record<string, Blob>)[key] = blob
@@ -206,16 +216,19 @@ export default defineBackground(() => {
   async function* piecesIn(tabId: number, key: string, size: number) {
     const run = async <A extends unknown[], R>(func: (...args: A) => R, ...args: A) =>
       (await browser.scripting.executeScript({ target: { tabId }, func: func as never, args: args as never }))[0]?.result as Awaited<R> | null | undefined
-    for (let at = 0; at < size; at += PIECE) {
-      const piece = await run((key: string, at: number, length: number) => new Promise<string>((resolve) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve((reader.result as string).split(',')[1]!)
-        reader.readAsDataURL((globalThis as unknown as Record<string, Blob>)[key]!.slice(at, at + length))
-      }), key, at, PIECE)
-      if (!piece) throw new Error('not read')
-      yield piece
+    try {
+      for (let at = 0; at < size; at += PIECE) {
+        const piece = await run((key: string, at: number, length: number) => new Promise<string>((resolve) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve((reader.result as string).split(',')[1]!)
+          reader.readAsDataURL((globalThis as unknown as Record<string, Blob>)[key]!.slice(at, at + length))
+        }), key, at, PIECE)
+        if (!piece) throw new Error('not read')
+        yield piece
+      }
+    } finally {
+      await run((key: string) => { delete (globalThis as unknown as Record<string, Blob>)[key] }, key).catch(() => {})
     }
-    await run((key: string) => { delete (globalThis as unknown as Record<string, Blob>)[key] }, key)
   }
 
   // ---- handing over
@@ -234,7 +247,7 @@ export default defineBackground(() => {
       await hand(to, name, mode, first.value, reading)
     } catch (e) {
       console.error(e)
-      if (into === undefined) await trouble('failed', url, mode)
+      if (into === undefined) await trouble('failed', url, mode, e)
     }
   }
   const isPdfAt = (data: string) => atob(data.slice(0, 1368)).includes('%PDF-')
@@ -245,7 +258,23 @@ export default defineBackground(() => {
     for await (const data of rest) await tell(to, { type: 'piece', id, data })
     await tell(to, { type: 'end', id })
   }
-  const trouble = async (what: Trouble, url: string, mode: Mode = 'edit') => void (await tell(await editor(mode), { type: 'trouble', trouble: what, name: what === 'web' ? url : nameOf(url) }))
+  /** What went wrong, told in pdfcat. Where pdfcat isn't there to tell it (its tab was closed, or its site didn't come up), on the toolbar button instead: not in more tabs that don't come up either. */
+  async function trouble(what: Trouble, url: string, mode: Mode = 'edit', cause?: unknown) {
+    if (cause instanceof NotThere || /Receiving end does not exist|No tab with id|Could not establish connection/i.test(String(cause))) return notice(what)
+    try {
+      await tell(await editor(mode), { type: 'trouble', trouble: what, name: what === 'web' ? url : nameOf(url) })
+    } catch (e) {
+      console.error(e)
+      notice(what)
+    }
+  }
+  /** A mark on the toolbar button for a while, and what it's about in its tooltip */
+  function notice(what: Trouble) {
+    void browser.action.setBadgeBackgroundColor({ color: '#d31510' })
+    void browser.action.setBadgeText({ text: '!' })
+    void browser.action.setTitle({ title: say(`trouble_${what}`) || say('settings') })
+    setTimeout(() => { void browser.action.setBadgeText({ text: '' }); void browser.action.setTitle({ title: say('settings') }) }, 12_000)
+  }
   type Where = { tabId: number; /** (a page within another) */ frameId: number }
   const tell = ({ tabId, frameId }: Where, message: ToEditor) => browser.tabs.sendMessage(tabId, message, { frameId })
 
@@ -276,7 +305,7 @@ export default defineBackground(() => {
     const key = `${tabId} ${frame}`
     let mine: (frameId: number | null) => void
     const ready = new Promise<number>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('the editor did not come up')), within)
+      const timer = setTimeout(() => reject(new NotThere('the editor did not come up')), within)
       waiting.set(key, mine = (frameId) => {
         clearTimeout(timer)
         if (frameId === null) reject(new Blocked('the page lets nothing be shown in it'))
@@ -300,8 +329,8 @@ export default defineBackground(() => {
     // (it comes back to the editor that asked)
     if (message?.type === 'web' && sender.url?.startsWith(EDITOR_URL) && sender.tab?.id !== undefined) return void browser.storage.session.set({ editorTab: sender.tab.id }).then(() => packAt(String(message.url)))
     if (message?.type === 'pdf' && sender.url?.startsWith(EDITOR_URL) && sender.tab?.id !== undefined) return void openAt(String(message.url), { tabId: sender.tab.id, frameId: sender.frameId ?? 0 })
-    if (message?.type === 'pdf allowed' && sender.url?.startsWith(browser.runtime.getURL('/web.html'))) return answer(true), void openAt(String(message.url), { tabId: Number(message.tab), frameId: Number(message.frame) })
-    if (message?.type === 'web allowed' && sender.url?.startsWith(browser.runtime.getURL('/web.html'))) return answer(true), void packAt(String(message.url))
+    if (message?.type === 'pdf allowed' && sender.url?.startsWith(browser.runtime.getURL('/web.html'))) return answer(true), void openAt(String(message.url), { tabId: Number(message.tab), frameId: Number(message.frame) }, true)
+    if (message?.type === 'web allowed' && sender.url?.startsWith(browser.runtime.getURL('/web.html'))) return answer(true), void packAt(String(message.url), true)
     if (message?.type === 'setup') return void setUp()
     if (sender.tab?.id !== undefined && sender.url?.startsWith(EDITOR_URL)) {
       const id = sender.tab.id

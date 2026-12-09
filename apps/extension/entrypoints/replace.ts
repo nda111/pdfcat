@@ -16,7 +16,8 @@ export default defineUnlistedScript({
     const key = `pdfcat ${location.href}`
     let id: string = crypto.randomUUID()
     try {
-      sessionStorage.setItem(key, (id = sessionStorage.getItem(key) ?? id))
+      const kept = sessionStorage.getItem(key)
+      sessionStorage.setItem(key, (id = kept && /^[\w-]+$/.test(kept) ? kept : id)) // (the page could have put anything there)
     } catch { /* not allowed there */ }
     // (what tells this page's viewer from the one before it was loaded again, which may speak up late)
     const frame = document.createElement('iframe'), mine = (frame.name = `pdfcat ${crypto.randomUUID()}`)
@@ -26,9 +27,10 @@ export default defineUnlistedScript({
     // (a page may let nothing from elsewhere be shown in it: that's told at once, rather than waited for)
     document.addEventListener('securitypolicyviolation', (e) => { if (EDITOR_URL.startsWith(e.blockedURI) || e.blockedURI.startsWith(EDITOR_URL)) void browser.runtime.sendMessage({ type: 'blocked', frame: mine }).catch(() => {}) })
     // (the file's name, as it is there; the browser's own viewer gives the title in the file once it has read it)
+    let original: HTMLElement | null = null
     const empty = document.createElement('body'), name = nameOf(location.href), called = () => { if (document.title !== name) document.title = name }, titles = new MutationObserver(() => {
       // (and it isn't to begin with it at all: it would give the page another name, and read the file a second time)
-      if (document.body && document.body !== empty) document.body.replaceWith(empty) // (it's in there, where it can't be seen from here)
+      if (document.body && document.body !== empty) { original ??= document.body; document.body.replaceWith(empty) } // (it's in there, where it can't be seen from here)
       called()
     })
     titles.observe(document, { childList: true, subtree: true, characterData: true })
@@ -47,12 +49,15 @@ export default defineUnlistedScript({
         called()
         frame.focus()
       }
+      // (it couldn't be read: the browser's own viewer, as it was, rather than nothing. Where that's gone, the page is loaded again with it, once.)
       if (message.type === 'not shown') {
         titles.disconnect()
+        frame.remove()
+        if (original) return void empty.replaceWith(original)
         try {
           sessionStorage.setItem(not, '1')
           location.reload()
-        } catch { frame.remove() }
+        } catch { /* not allowed there: as it is */ }
       }
     })
     void browser.runtime.sendMessage({ type: 'replace', frame: mine }).catch(() => frame.remove())

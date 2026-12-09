@@ -3,6 +3,7 @@ export function originsOf(url: string): string[] | null {
   try {
     const { protocol, hostname } = new URL(url), bare = hostname.replace(/^www\./, '')
     if (!/^https?:$/.test(protocol)) return null
-    return /^[\d.]+$|^\[|^[^.]+$/.test(hostname) ? [`*://${hostname}/*`] : [`*://${bare}/*`, `*://www.${bare}/*`]
+    // (only as it is: an https address asks for nothing of http)
+    return /^[\d.]+$|^\[|^[^.]+$/.test(hostname) ? [`${protocol}//${hostname}/*`] : [`${protocol}//${bare}/*`, `${protocol}//www.${bare}/*`]
   } catch { return null }
 }

@@ -24,6 +24,7 @@ PAPER, BIG = make_pdf(3), make_pdf(5, 8_000_000)  # (the second in several piece
 
 class Site(http.server.SimpleHTTPRequestHandler):
     """The editor under /pdfcat/, and a site whose papers are for those signed in"""
+    once = 0
     def log_message(self, *a): pass
     def give(self, kind, data, status=200, **headers):
         self.send_response(status); self.send_header('Content-Type', kind)
@@ -38,6 +39,8 @@ class Site(http.server.SimpleHTTPRequestHandler):
         if self.path == '/style.css': return self.give('text/css', b'h1 { color: #c00 } .bar { position: fixed; top: 0; background: #ff0 } .wide { width: 700px; height: 40px; background: url(/picture.svg) }')
         if self.path == '/picture.svg': return self.give('image/svg+xml', b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#0a0"/></svg>')
         if self.path == '/fake.pdf': return self.give('text/html', b'<h1>sign in first</h1>')
+        # (a link that works once, as a bank's or a mail's attachment may: the second time, it's gone)
+        if self.path == '/once.pdf': Site.once += 1; return self.give('application/pdf', PAPER, Cache_Control='no-store') if Site.once == 1 else self.give('text/plain', b'gone', 410)
         if not signed_in: return self.give('text/plain', b'no', 403)
         self.give('application/pdf', BIG if 'big' in self.path else PAPER, **({'Content_Security_Policy': "default-src 'none'; frame-src 'none'"} if 'strict' in self.path else {}))
 
@@ -49,6 +52,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ctx = p.chromium.launch_persistent_context(f'{tmp}/profile', channel='chromium', headless=True, locale='ko-KR', viewport={'width': 1400, 'height': 800},
                                                args=[f'--disable-extensions-except={EXT}', f'--load-extension={EXT}'])
+    # what pdfcat's site asks to be read by its address is read only once it's confirmed in the extension's own window, each time: here, yes
+    confirmed = []
+    def confirm(pg):
+        try: pg.wait_for_load_state(timeout=10_000)
+        except Exception: return
+        if '/web.html' in pg.url: confirmed.append(pg.url); pg.locator('#go').click()
+    ctx.on('page', confirm)
     sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker')
     site = f'http://localhost:{PORT}'
 
@@ -123,7 +133,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     strip = many.get_by_role('tab'); expect(strip).to_have_count(2, timeout=20_000); shown = many.evaluate('window.shown'); assert shown == ['더한 것.pdf'], shown; assert many.url.startswith(f'{site}/pdfcat/#view/') and [x.get_attribute('title') for x in strip.all()] == ['내 문서.pdf', '더한 것.pdf'], (many.url, [x.get_attribute('title') for x in strip.all()]); expect(many).to_have_title('더한 것.pdf'); many.wait_for_timeout(900); many.reload(); expect(strip).to_have_count(2, timeout=15_000)
     # and one by its address, there and in a PDF's own page; what's no PDF is told
     def by_address(where, url): where.get_by_role('button', name='파일을 탭으로 열기').click(); where.get_by_role('menuitem', name='주소로 열기').click(); where.get_by_role('textbox', name='주소').fill(url); where.get_by_role('button', name='열기', exact=True).click()
-    by_address(many, f'{site}/typed.pdf'); expect(strip).to_have_count(3, timeout=15_000); expect(many).to_have_title('typed.pdf'); by_address(many, f'{site}/page'); expect(many.get_by_text('PDF가 아닙니다')).to_be_visible(); expect(strip).to_have_count(3); many.close()
+    # one that can't be read again: the browser's own viewer (its dark page) stays with it, as it was, rather than nothing, and the page isn't loaded again
+    gone = ctx.new_page(); gone.goto(f'{site}/once.pdf'); expect(gone.locator('iframe')).to_have_count(0, timeout=20_000); gone.wait_for_timeout(1500); assert Site.once == 2 and gone.evaluate('document.contentType') == 'application/pdf' and 'rgb(40, 40, 40)' in gone.evaluate('getComputedStyle(document.body).backgroundColor'), (Site.once, gone.evaluate('document.body && document.body.outerHTML.slice(0, 200)')); gone.close()
+    asked = len(confirmed); by_address(many, f'{site}/typed.pdf'); expect(strip).to_have_count(3, timeout=15_000); expect(many).to_have_title('typed.pdf'); by_address(many, f'{site}/page'); expect(many.get_by_text('PDF가 아닙니다')).to_be_visible(); expect(strip).to_have_count(3); many.close()
     own = ctx.new_page(); own.goto(f'{site}/typed.pdf'); inner = own.frame_locator('iframe'); expect(inner.get_by_role('textbox', name='쪽')).to_be_visible(timeout=15_000); own.wait_for_timeout(900); by_address(inner, f'{site}/strict.pdf'); expect(own.get_by_role('tab')).to_have_count(2, timeout=20_000); assert '#view/' in own.url, own.url; own.close()
     # an extension that says nothing to it (an older one): that's told, and the file has a window of its own
     own = ctx.new_page(); own.goto(f'{site}/typed.pdf'); inner = own.frame_locator('iframe'); expect(inner.get_by_role('textbox', name='쪽')).to_be_visible(timeout=15_000); own.wait_for_timeout(900); inner.locator('body').evaluate("() => { const send = window.postMessage.bind(window); window.postMessage = (m, ...how) => { if (m?.type !== 'move') send(m, ...how) } }")
@@ -131,6 +143,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     fc.value.set_files([{'name': '따로.pdf', 'mimeType': 'application/pdf', 'buffer': make_pdf(2)}]); expect(inner.get_by_text('확장이 응답하지 않습니다')).to_be_visible(); expect(inner.get_by_text('탭으로 여는 중')).to_have_count(0); own.close(); [q.close() for q in ctx.pages if q.url.startswith(f'{site}/pdfcat/#view/') and q.title() == '따로.pdf']
     plain.goto(f'{site}/page'); plain.wait_for_timeout(600); assert plain.url.endswith('/page') and plain.locator('iframe').count() == 0
     # a web page as a PDF, by its address: read in a tab that's gone then, as it was shown, without what stays in the window. Its text is text.
+    assert len(confirmed) > asked, confirmed  # (allowed already, and asked all the same)
     count = len(names(editor)); tabs = len(ctx.pages); editor.bring_to_front(); editor.evaluate('document.activeElement.blur()'); editor.evaluate('delete window.showSaveFilePicker'); editor.keyboard.press('u'); asks = editor.get_by_role('dialog'); asks.get_by_role('textbox', name='주소').fill(f'{site}/article'); asks.get_by_role('button', name='PDF 만들기').click()
     expect(editor.locator('[data-tab]')).to_have_count(count + 1, timeout=40_000); assert names(editor)[-1] == '글_ 하나_둘.pdf' and len(ctx.pages) == tabs, (names(editor), [q.url for q in ctx.pages]); editor.wait_for_timeout(800)
     with editor.expect_download() as d: editor.keyboard.press('Control+s')

@@ -27,7 +27,7 @@
     "message": "PDFs on the web"
   },
   "setupSitesText": {
-    "message": "To spot PDFs and open them for you, pdfcat needs access to all sites. Don’t worry, it never reads pages that aren’t PDFs."
+    "message": "To spot PDFs and open them for you, pdfcat needs access to all sites. It reads a page only to open a PDF, or when you ask for a web page to be made a PDF, and nothing is sent anywhere."
   },
   "setupFiles": {
     "message": "PDFs on this computer"
@@ -76,5 +76,17 @@
   },
   "pdfGo": {
     "message": "Allow and open"
+  },
+  "trouble_failed": {
+    "message": "pdfcat couldn't open it. Is pdfcat's site there?"
+  },
+  "trouble_notPdf": {
+    "message": "That isn't a PDF."
+  },
+  "trouble_web": {
+    "message": "That page couldn't be made a PDF."
+  },
+  "trouble_fileAccess": {
+    "message": "Files on this computer need \"Allow access to file URLs\" in the extension's settings."
   }
 }
