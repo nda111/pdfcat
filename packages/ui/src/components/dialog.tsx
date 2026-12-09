@@ -80,12 +80,20 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
-  const size = useGlidingSize()
+  const size = useGlidingSize(), content = React.useRef<HTMLDivElement>(null)
+  const both = React.useCallback((element: HTMLDivElement | null) => {
+    content.current = element
+    return size(element)
+  }, [size])
+  // (opened again while the one before is still closing, what's behind it may be put there anew, and would be over it)
+  const behind = React.useCallback((element: HTMLDivElement | null) => {
+    if (element && content.current && content.current.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) content.current.before(element)
+  }, [])
   return (
     <DialogPortal data-slot="dialog-portal">
-      <DialogOverlay />
+      <DialogOverlay ref={behind} />
       <DialogPrimitive.Content
-        ref={size}
+        ref={both}
         data-slot="dialog-content"
         // (a message over it isn't outside of it)
         onInteractOutside={(e) => { if ((e.detail.originalEvent.target as Element | null)?.closest?.('[data-sonner-toaster]')) e.preventDefault() }}

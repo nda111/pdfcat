@@ -4,7 +4,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRe
 import { around, mapped, NOTE, type Box, type Markup, type Point } from '../markup'
 import { shapeIn, type Contour } from '../shapes'
 import { nameOf, OWN, type Own } from './annotate'
-import { fullName, inherited } from './form-fields'
+import { fullName, inherited, stateText } from './form-fields'
 import { placeOn } from './arrange'
 
 const N = (name: string) => PDFName.of(name)
@@ -48,13 +48,16 @@ function read(a: PDFDict, annot: string, part: (x: number, y: number) => Point, 
   const subtype = name(get('Subtype')), flags = num(get('F'), 0)
   if (subtype === 'Widget') {
     const rect = points(nums(get('Rect'))), kind = name(inherited(a, 'FT'))
-    if (flags & 2 || rect.length !== 2 || !['Tx', 'Btn', 'Ch'].includes(kind)) return null
+    if (flags & 2 || rect.length !== 2 || !['Tx', 'Btn', 'Ch', 'Sig'].includes(kind)) return null
     const box = around(rect), mk = get('MK'), about = (key: string) => (mk instanceof PDFDict ? mk.lookup(N(key)) : undefined), border = get('BS'), look = `${text(inherited(a, 'DA'))} `, named = fullName(a), base = { id: annot, annot, color: '#000000', opacity: 1, time: 0 }
     if (!named || box.width * size.width < 1 || box.height * size.height < 1) return null
-    if (kind !== 'Tx') return { ...base, kind: 'other', box, form: true }
+    const ff = num(inherited(a, 'Ff'), 0), other: Markup = { ...base, kind: 'other', box, form: true }, ap = get('AP'), looks = ap instanceof PDFDict ? ap.lookup(N('N')) : undefined, on = looks instanceof PDFDict ? looks.keys().find((k) => k !== N('Off')) : undefined, value = inherited(a, 'V')
+    // (a button that does something, one that's signed, or buttons told apart in another way: they can only be taken away)
+    if ((kind === 'Sig' && value) || (kind === 'Btn' && (ff & 65536 || !on || inherited(a, 'Opt')))) return other
+    const type = kind === 'Tx' ? undefined : kind === 'Sig' ? 'sign' : kind === 'Btn' ? (ff & 32768 ? 'radio' : 'check') : ff & 131072 ? 'choice' : 'list', options = inherited(a, 'Opt'), shown = (o?: PDFObject) => (o instanceof PDFArray ? text(o.lookup(1)) : text(o))
     const rgb = /((?:[\d.]+\s+){3})rg/.exec(look)?.[1]?.trim().split(/\s+/).map(Number), gray = Number(/([\d.]+)\s+g\s/.exec(look)?.[1] ?? 0)
     return {
-      ...base, color: hex(rgb ?? [gray, gray, gray]), kind: 'field', box, name: named, was: named, value: text(inherited(a, 'V')), initial: text(inherited(a, 'DV')) || undefined, hint: text(get('TU')) || undefined, size: Number(/([\d.]+)\s+Tf/.exec(look)?.[1] ?? 0), multiline: !!(num(inherited(a, 'Ff'), 0) & 4096) || undefined,
+      ...base, color: hex(rgb ?? [gray, gray, gray]), kind: 'field', box, ...(type && { type }), ...(on && kind === 'Btn' && { on: stateText(on) }), ...(kind === 'Ch' && { options: options instanceof PDFArray ? options.asArray().map((_, i) => shown(options.lookup(i))) : [], several: !!(ff & 2097152) || undefined }), name: named, was: named, value: kind === 'Btn' ? (value instanceof PDFName ? stateText(value) : 'Off') : value instanceof PDFArray ? text(value.lookup(0)) : text(value), initial: text(inherited(a, 'DV')) || undefined, hint: text(get('TU')) || undefined, size: Number(/([\d.]+)\s+Tf/.exec(look)?.[1] ?? 0), multiline: !!(num(inherited(a, 'Ff'), 0) & 4096) || undefined,
       align: (['left', 'center', 'right'] as const)[num(inherited(a, 'Q'), 0)] ?? 'left', fill: colorOf(about('BG')), edge: colorOf(about('BC')) ?? '#8a8a8a', width: about('BC') ? (border instanceof PDFDict ? num(get('W', border), 1) : 1) : 0, way: ((((num(about('R'), 0) - rotate) / 90) % 4) + 4) % 4,
     }
   }

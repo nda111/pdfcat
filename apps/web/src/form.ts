@@ -6,6 +6,9 @@ import { LEADING, wrapped } from './markup'
 export type FieldValue = string | string[]
 export type Look = { size: number; multiline: boolean; comb: boolean; maxLen: number }
 export const PAD = 2 // (pt, within a field)
+export const ROUND = 3 // (pt, its corners, where it's made here)
+/** The app's red on paper: what fields made here are marked with, and all are outlined in while they're filled in */
+export const FIELD_INK = '#d31510'
 
 /** How text is set in a field that big (pt): its size, if the one it's to have doesn't fit or there's none, and its lines */
 export function setIn(text: string, { size: wanted, multiline, comb, maxLen }: Look, width: number, height: number, widthOf: (text: string, size: number) => number): { size: number; lines: string[] } {
@@ -19,4 +22,11 @@ export function setIn(text: string, { size: wanted, multiline, comb, maxLen }: L
     if (wanted && size === wanted && !multiline && widthOf(text, size) <= room) break
   }
   return { size, lines: linesAt(size) }
+}
+
+/** A button's value is a name in its file, which has bytes only: text beyond plain letters is in UTF-8 there */
+export const asBytes = (text: string) => String.fromCharCode(...new TextEncoder().encode(text))
+export const fromBytes = (name: string) => {
+  if (!/[\x80-\xff]/.test(name) || /[^\x00-\xff]/.test(name)) return name
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(name, (c) => c.charCodeAt(0))) } catch { return name }
 }

@@ -92,8 +92,8 @@ function Both({ docs, first, onClose, onOpen }: Props & { docs: Comparable[]; fi
   }, [result, width, before, after])
   const total = rows.length ? rows.at(-1)!.y + rows.at(-1)!.height + GAP : 0
   const marks = useMemo(() => {
-    const on = [new Map<number, { key: string; parts: Part[] }[]>(), new Map<number, { key: string; parts: Part[] }[]>()]
-    for (const c of result?.changes ?? []) for (const [i, side] of [c.before, c.after].entries()) for (const { page, parts } of side?.at ?? []) on[i]!.set(page, [...(on[i]!.get(page) ?? []), { key: c.key, parts }])
+    const on = [new Map<number, { key: string; look: boolean; parts: Part[] }[]>(), new Map<number, { key: string; look: boolean; parts: Part[] }[]>()]
+    for (const c of result?.changes ?? []) for (const [i, side] of [c.before, c.after].entries()) for (const { page, parts } of side?.at ?? []) on[i]!.set(page, [...(on[i]!.get(page) ?? []), { key: c.key, look: !!c.look, parts }])
     return on
   }, [result])
 
@@ -186,10 +186,10 @@ function Both({ docs, first, onClose, onOpen }: Props & { docs: Comparable[]; fi
                           <>
                             <FittedPage page={p.page} source={p.source} fitted={p.fitted} spinner>
                               <div className="pointer-events-none absolute inset-0 mix-blend-multiply">
-                                {marks[side]!.get(p.n)?.flatMap(({ key, parts }) => parts.map((b, k) => (
+                                {marks[side]!.get(p.n)?.flatMap(({ key, look, parts }) => parts.map((b, k) => (
                                   <button
                                     key={`${key} ${k}`} type="button" tabIndex={-1} data-changed={key} aria-label={t('compareChange')} onClick={() => setNow(key)}
-                                    className={cn('pointer-events-auto absolute cursor-pointer rounded-[2px] transition-[background-color,box-shadow] duration-200', side ? 'bg-[#b7ebc6]' : 'bg-[#ffc9c2]', now === key && (side ? 'bg-[#7fdc9b] shadow-[0_0_0_2px_#2f9e56]' : 'bg-[#ff9f94] shadow-[0_0_0_2px_#d1382b]'))}
+                                    className={cn('pointer-events-auto absolute cursor-pointer rounded-[2px] transition-[background-color,box-shadow] duration-200', look ? (side ? 'bg-[#2f9e56]/8 shadow-[0_0_0_1.5px_#2f9e56]' : 'bg-[#d1382b]/8 shadow-[0_0_0_1.5px_#d1382b]') : side ? 'bg-[#b7ebc6]' : 'bg-[#ffc9c2]', now === key && look && (side ? 'bg-[#2f9e56]/25 shadow-[0_0_0_3px_#2f9e56]' : 'bg-[#d1382b]/25 shadow-[0_0_0_3px_#d1382b]'), now === key && !look && (side ? 'bg-[#7fdc9b] shadow-[0_0_0_2px_#2f9e56]' : 'bg-[#ff9f94] shadow-[0_0_0_2px_#d1382b]'))}
                                     style={{ left: `${b.left * 100}%`, top: `${b.top * 100}%`, width: `${b.width * 100}%`, height: `${b.height * 100}%` }}
                                   />
                                 )))}
@@ -211,7 +211,7 @@ function Both({ docs, first, onClose, onOpen }: Props & { docs: Comparable[]; fi
                     {changes.map((c) => (
                       <li key={c.key}>
                         <button type="button" data-change={c.key} aria-current={now === c.key} onClick={() => show(c)} className={cn('focus-visible:ring-ring/50 hover:bg-accent flex w-full flex-col gap-1 rounded-md px-2.5 py-2 text-left text-xs leading-relaxed transition-colors duration-200 outline-none focus-visible:ring-3', now === c.key && 'bg-selected hover:bg-selected')}>
-                          {([c.before, c.after] as const).map((s, side) => s && <span key={side} className="flex gap-2"><span aria-hidden className={cn('mt-1.5 size-2 shrink-0 rounded-full', side ? ADDED : REMOVED)} /><span className={cn('line-clamp-3 min-w-0 [overflow-wrap:anywhere]', !side && 'text-muted-foreground line-through decoration-1')}>{s.text.slice(0, 400)}</span></span>)}
+                          {([c.before, c.after] as const).map((s, side) => s && <span key={side} className="flex gap-2"><span aria-hidden className={cn('mt-1.5 size-2 shrink-0 rounded-full', side ? ADDED : REMOVED)} />{s.picture ? <img src={s.picture} alt={t('compareLook')} className={cn('max-h-16 max-w-full rounded-[2px] bg-white ring-1 ring-black/10', !side && 'opacity-70')} /> : <span className={cn('line-clamp-3 min-w-0 [overflow-wrap:anywhere]', !side && 'text-muted-foreground', !side && !c.look && 'line-through decoration-1')}>{s.text.slice(0, 400)}{s.set && <span className="text-muted-foreground"> ({s.set})</span>}</span>}</span>)}
                         </button>
                       </li>
                     ))}

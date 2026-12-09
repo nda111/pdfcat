@@ -18,22 +18,22 @@
     "message": "Always open PDFs in pdfcat"
   },
   "setupTitle": {
-    "message": "Open PDFs in pdfcat"
+    "message": "Thanks for downloading pdfcat 😊"
   },
   "setupText": {
-    "message": "PDFs opened in this browser come up in pdfcat’s viewer, links and file paths typed into the address bar too."
+    "message": "From now on, the PDFs you open in this browser can come up in pdfcat. That goes for links, and for file paths you type into the address bar, too."
   },
   "setupSites": {
     "message": "PDFs on the web"
   },
   "setupSitesText": {
-    "message": "To tell PDFs and read them, it needs access to all sites. Pages that aren’t PDFs aren’t read."
+    "message": "To spot PDFs and open them for you, pdfcat needs access to all sites. Don’t worry, it never reads pages that aren’t PDFs."
   },
   "setupFiles": {
     "message": "PDFs on this computer"
   },
   "setupFilesText": {
-    "message": "Switch on “Allow access to file URLs” on the page that opens."
+    "message": "On the page that opens, just switch on “Allow access to file URLs”."
   },
   "setupAllow": {
     "message": "Allow"
@@ -45,9 +45,36 @@
     "message": "On"
   },
   "setupFoot": {
-    "message": "You can switch it off here at any time. Files never leave your computer."
+    "message": "Changed your mind? You can turn it off here any time. Your files never leave your computer."
   },
   "settings": {
     "message": "pdfcat settings"
+  },
+  "webMenu": {
+    "message": "Make a PDF of this page"
+  },
+  "webTitle": {
+    "message": "Web page to PDF"
+  },
+  "webAllow": {
+    "message": "Read this site"
+  },
+  "webAllowText": {
+    "message": "The page is opened in a new tab, read, and closed again. Where you’re signed in, it’s read as you see it. Nothing leaves your computer."
+  },
+  "webGo": {
+    "message": "Allow and make"
+  },
+  "pdfTitle": {
+    "message": "PDF from the web"
+  },
+  "pdfAllow": {
+    "message": "Read this site"
+  },
+  "pdfAllowText": {
+    "message": "The PDF is read from there and opened in the viewer. Where you’re signed in, it’s read as you. It’s sent nowhere else."
+  },
+  "pdfGo": {
+    "message": "Allow and open"
   }
 }

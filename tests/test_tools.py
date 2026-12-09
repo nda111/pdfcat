@@ -37,9 +37,10 @@ with editor() as ed:
 
     # marked up: on text, drawn, written; each a step, and an annotation in the file, on a page that's turned too
     page.keyboard.press('h'); bar = page.locator('[data-markup-bar]'); expect(bar).to_be_visible(); page.wait_for_timeout(500); first = page.locator('[data-preview]').first
-    def tool(name): bar.get_by_role('radio', name=name, exact=True).click(); page.wait_for_timeout(250)
+    def tool(name): which = bar.get_by_role('radio', name=name, exact=True); which.get_attribute('aria-checked') == 'true' or which.click(); page.wait_for_timeout(250)  # (once more, it's put away)
     def pull_on(x0, y0, x1, y1): page.mouse.move(x0, y0); page.mouse.down(); page.mouse.move(x1, y1, steps=6); page.mouse.up(); page.wait_for_timeout(300)
     marks = first.locator('[data-markup]:not([data-markup=field])'); b = first.locator('[data-text] span', has_text='Page-A').bounding_box(); w = first.locator('[data-whole]').bounding_box()
+    bar.get_by_role('button', name='마그넷').click()  # (how far things are moved is looked at here: see test_arranging.py)
     tool('형광펜'); pull_on(b['x'] + 2, b['y'] + b['height'] / 2, b['x'] + b['width'] - 2, b['y'] + b['height'] / 2); expect(marks).to_have_count(1); assert page.evaluate('getSelection().toString()') == ''
     tool('사각형'); pull_on(w['x'] + 30, w['y'] + 30, w['x'] + 90, w['y'] + 70); tool('펜'); pull_on(w['x'] + 100, w['y'] + 30, w['x'] + 160, w['y'] + 70); expect(marks).to_have_count(3)
     bar.get_by_role('button', name='색').click(); palette = page.locator('[data-palette]'); palette.get_by_role('button', name='#2459a8').click(); tool('메모'); page.mouse.click(w['x'] + 180, w['y'] + 40); page.keyboard.type('여기 확인'); page.keyboard.press('Control+Enter'); expect(marks).to_have_count(4)
@@ -55,7 +56,9 @@ with editor() as ed:
     mine = PdfReader(io.BytesIO(save())); theirs = PdfWriter(); theirs.add_page(mine.pages[0])
     for x in theirs.pages[0]['/Annots']: x.get_object()[NameObject('/T')] = TextStringObject('Someone')
     out = io.BytesIO(); theirs.write(out); picker.set_input_files(file('주석.pdf', out.getvalue())); expect(page.locator('[data-page]')).to_have_count(1); page.wait_for_timeout(800); page.keyboard.press('h'); expect(bar).to_be_visible(); page.keyboard.press('v'); expect(marks).to_have_count(5)
-    r = first.locator('[data-markup=text]').bounding_box(); page.mouse.dblclick(r['x'] + 8, r['y'] + 8); expect(page.locator('[data-writer] textarea')).to_have_value('덧붙임'); page.keyboard.press('End'); page.keyboard.type(' 고침'); esc(); expect(first.locator('[data-markup=text]')).to_contain_text('고침'); expect(page.locator('[data-writer]')).to_have_count(0)
+    r = None
+    while r != (now := first.locator('[data-markup=text]').bounding_box()): r = now; page.wait_for_timeout(200)  # (the bar comes up over the page, which goes down for it)
+    page.mouse.dblclick(r['x'] + 8, r['y'] + 8); expect(page.locator('[data-writer] textarea')).to_have_value('덧붙임'); page.keyboard.press('End'); page.keyboard.type(' 고침'); esc(); expect(first.locator('[data-markup=text]')).to_contain_text('고침'); expect(page.locator('[data-writer]')).to_have_count(0)
     page.wait_for_timeout(500); r = first.locator('[data-markup=note]').bounding_box(); page.mouse.dblclick(r['x'] + 8, r['y'] + 8); page.get_by_role('dialog', name='메모').get_by_role('textbox').fill('다시 확인'); page.wait_for_timeout(300); page.mouse.click(r['x'] + 8, r['y'] + 260); expect(page.get_by_role('dialog', name='메모')).to_have_count(0)
     r = first.locator('[data-markup=ink]').bounding_box(); page.mouse.click(r['x'] + r['width'] / 2, r['y'] + r['height'] / 2); page.keyboard.press('Delete'); expect(marks).to_have_count(4)
     # in this mode keys are its own (W is no watermark, Delete no page); two shapes are made one, and changed by their points

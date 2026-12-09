@@ -4,85 +4,65 @@ import type { Source } from './source'
 
 const INK = [211, 21, 16] as const // (the theme's red on paper, which is light in a dark window too)
 
-/** On a drawing of the page. A link's box is looked at pixel by pixel: one colour on another is writing, anything else is left as it is. */
+/** On a drawing of the page. A link's box is looked at pixel by pixel: writing in one colour, with black beside it maybe, is tinted; a picture is left as it is. */
 export async function tintLinks(canvas: HTMLCanvasElement, source: Source, index: number) {
   const links = await seenLinks(source, index), { height } = source.sizes[index]!
   if (!links.length) return
   const context = canvas.getContext('2d')!
-  for (const { left, top, width: w, height: h, cut } of links.flatMap((l) => l.ink)) {
+  for (const { left, top, width: w, height: h } of links.flatMap((l) => l.ink)) {
     if (h * height > 60) continue // (a picture, or a whole area)
     const x = Math.max(0, Math.floor(left * canvas.width)), y = Math.max(0, Math.floor(top * canvas.height))
     const wide = Math.min(canvas.width - x, Math.ceil(w * canvas.width)), high = Math.min(canvas.height - y, Math.ceil(h * canvas.height))
     if (wide < 1 || high < 1) continue
-    let image = context.getImageData(x, y, wide, high), from = x
-    if (cut) {
-      const gap = gapIn(image, cut * wide)
-      from = Math.min(canvas.width - 1, x + gap)
-      image = context.getImageData(from, y, Math.max(1, wide - gap), high)
-    }
-    if (recolor(image.data, image.width)) context.putImageData(image, from, y)
+    const image = context.getImageData(x, y, wide, high)
+    if (recolor(image.data, image.width)) context.putImageData(image, x, y)
   }
 }
 
-/** Where between two words: the middle of the widest gap near that (px) */
-function gapIn({ data, width, height }: ImageData, near: number) {
-  const empty = Array.from({ length: width }, (_, x) => {
-    let light = 255, dark = 255
-    for (let y = 0; y < height; y++) {
-      const i = (y * width + x) * 4, v = (data[i]! + data[i + 1]! + data[i + 2]!) / 3
-      light = y ? Math.max(light, v) : v
-      dark = Math.min(dark, v)
-    }
-    return light - dark < 24
-  })
-  let best = { at: Math.round(near), score: 0 }
-  for (let x = 0; x < width; x++) {
-    if (!empty[x]) continue
-    let end = x
-    while (end + 1 < width && empty[end + 1]) end++
-    const middle = (x + end + 1) / 2, off = Math.abs(middle - near) / height
-    if (x > 0 && end < width - 1 && off < 1 && (end - x + 1) * (1 - off) > best.score) best = { at: Math.round(middle), score: (end - x + 1) * (1 - off) }
-    x = end
-  }
-  return best.at
-}
+type Colour = [number, number, number]
+const dot = (a: Colour, b: Colour) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 function recolor(data: Uint8ClampedArray, wide: number): boolean {
-  // The paper is the lightest there is, the ink what's farthest from it
+  // The paper is the lightest there is
   let paper = 0, light = -1
   for (let i = 0; i < data.length; i += 4) {
     const sum = data[i]! + data[i + 1]! + data[i + 2]!
     if (sum > light) [light, paper] = [sum, i]
   }
   if (light < 600) return false
-  const from = [data[paper]!, data[paper + 1]!, data[paper + 2]!]
-  let most = 0, ink = 0
-  for (let i = 0; i < data.length; i += 4) {
-    const far = (data[i]! - from[0]!) ** 2 + (data[i + 1]! - from[1]!) ** 2 + (data[i + 2]! - from[2]!) ** 2
-    if (far > most) [most, ink] = [far, i]
+  const from: Colour = [data[paper]!, data[paper + 1]!, data[paper + 2]!], count = data.length / 4
+  /** How far a pixel is from the paper, evened out with those beside it (letters may be drawn finer than pixels, with coloured edges) */
+  const away = (i: number): Colour => {
+    const at = i % wide, l = at ? i - 1 : i, r = at < wide - 1 ? i + 1 : i
+    return [0, 1, 2].map((c) => from[c]! - (data[l * 4 + c]! + data[i * 4 + c]! + data[r * 4 + c]!) / 3) as Colour
   }
-  if (most < 2500) return false
-  // How much ink there is at each pixel: letters may be drawn finer than pixels, with coloured edges, so it's told by all the
-  // colours together. One the ink has as the paper does tells nothing.
-  const way = [0, 1, 2].map((c) => data[ink + c]! - from[c]!), tells = [0, 1, 2].filter((c) => Math.abs(way[c]!) > 0.3 * Math.max(...way.map(Math.abs)))
-  const count = data.length / 4, parts = (i: number) => tells.map((c) => Math.max(0, Math.min(1, (data[i * 4 + c]! - from[c]!) / way[c]!)))
-  // And what that doesn't explain, the edges evened out: a picture's other colours
-  const sums = [0, 0, 0]
-  let off = 0, inked = 0
-  for (let i = 1; i < count - 1; i++) {
-    if (i % wide === 0 || i % wide === wide - 1) continue
-    const seen = [0, 1, 2].map((c) => (data[i * 4 - 4 + c]! + data[i * 4 + c]! + data[i * 4 + 4 + c]!) / 3 - from[c]!)
-    const a = Math.max(0, Math.min(1, seen.reduce((sum, d, c) => sum + d * way[c]!, 0) / most))
-    seen.forEach((d, c) => { sums[c]! -= d })
-    if (a > 0.1) inked++
-    if (Math.hypot(...seen.map((d, c) => d - a * way[c]!)) > 70) off++
+  const seen = Array.from({ length: count }, (_, i) => away(i))
+  // The ink: if all of it together has a colour (the coloured edges of black letters even out), what has most of that; else what's darkest. (A bracket, or the
+  // line below, may be in the box too, in black.)
+  const all: Colour = [0, 0, 0]
+  let dark: Colour = [0, 0, 0], inked = 0
+  for (const v of seen) {
+    for (let c = 0; c < 3; c++) all[c]! += v[c]!
+    if (dot(v, v) > 900) inked++
+    if (dot(v, v) > dot(dark, dark)) dark = v
   }
-  if (off > inked * 0.5 || inked > count * 0.75) return false
-  // (writing in a colour, with a black comma after it: it's as much ink as that, though it has some of the paper's)
-  const mixed = tells.length === 3 && Math.min(...sums) < 0.8 * Math.max(...sums)
-  for (let i = 0; i < count; i++) {
-    const each = parts(i), much = mixed ? Math.max(...each) : each.reduce((sum, a) => sum + a, 0) / each.length
-    for (let c = 0; c < 3; c++) data[i * 4 + c] = from[c]! + (INK[c]! - from[c]!) * much
-  }
+  const mean = (all[0] + all[1] + all[2]) / 3, inColour = Math.max(...all) - Math.min(...all) > 0.1 * Math.max(...all), hue = all.map((v) => v - mean) as Colour
+  const way = inColour ? seen.reduce((best, v) => (dot(v, hue) > dot(best, hue) ? v : best)) : dark
+  if (dot(way, way) < 2500 || inked > count * 0.8) return false
+  const length = Math.sqrt(dot(way, way)), one = way.map((v) => v / length) as Colour, grey = 1 / Math.sqrt(3)
+  /** How far off one is from any strength of the ink, and from black, or grey */
+  const off = (v: Colour, to: Colour) => { const along = Math.max(0, dot(v, to)); return Math.hypot(v[0] - along * to[0], v[1] - along * to[1], v[2] - along * to[2]) }
+  let strange = 0
+  for (const v of seen) if (dot(v, v) > 900 && Math.min(off(v, one), off(v, [grey, grey, grey])) > 60) strange++
+  if (strange > inked * 0.35) return false
+  // The full strength of the ink, in what it's told by: a thin letter evened out hasn't it anywhere
+  const full = [0, 1, 2].map((c) => { let most = 0; for (let i = 0; i < count; i++) if (!inColour || off(seen[i]!, one) <= off(seen[i]!, [grey, grey, grey])) most = Math.max(most, from[c]! - data[i * 4 + c]!); return most }) as Colour
+  const tells = [0, 1, 2].filter((c) => full[c]! > 0.3 * Math.max(...full))
+  const parts = seen.map((v, i) => {
+    // (what's black beside writing in a colour stays black)
+    if (inColour && dot(v, v) > 400 && off(v, one) > off(v, [grey, grey, grey]) * 1.1) return -1
+    return tells.reduce((sum, c) => sum + Math.max(0, Math.min(1, (from[c]! - data[i * 4 + c]!) / full[c]!)), 0) / tells.length
+  })
+  parts.forEach((much, i) => { if (much >= 0) for (let c = 0; c < 3; c++) data[i * 4 + c] = from[c]! + (INK[c]! - from[c]!) * much })
   return true
 }

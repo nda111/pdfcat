@@ -11,8 +11,10 @@ import { MarksLayer } from './MarksLayer'
 import type { Counted } from './marks'
 import { sizeOf, WHOLE } from './crop'
 import type { Crop, Page } from './documents'
-import { asField, fieldsOn, useFields } from './pdf/fields'
-import { drawPage, type Source } from './pdf/source'
+import { asField, fieldsOn, useFields, type Field } from './pdf/fields'
+import { calm } from './calm'
+import { beforeOthers, drawPage, type Source } from './pdf/source'
+import { lookForCodes } from './pdf/codes'
 import { tintLinks } from './pdf/tint'
 
 type Props = {
@@ -22,6 +24,8 @@ type Props = {
   width: number
   /** shows that it's on its way, until it's drawn */
   spinner?: boolean
+  /** it's what's read: drawn as finely as the screen allows, however small it is (not as a small one beside the others) */
+  main?: boolean
   /** it's there to be read: its links are in the theme's colour */
   reading?: boolean
   /** its number, if it has one */
@@ -29,7 +33,7 @@ type Props = {
   /** what's marked up on it, and how that can be worked with; `apart`: its file's own marks aren't in its drawing, but over it like those made here */
   markup?: Omit<ComponentProps<typeof MarkupLayer>, 'page' | 'source' | 'unit' | 'drawn'> & { apart?: string[] }
   /** its form can be filled in */
-  onFill?: (name: string, value: FieldValue) => void
+  onFill?: (name: string, value: FieldValue) => void; onSign?: (field: Field) => void
   /** what lies over it, turning and growing with it (see page-layers.tsx) */
   children?: ReactNode
   className?: string
@@ -42,7 +46,7 @@ type Props = {
 export const CROPS = { ...transitions.panel, duration: 0.4, delay: 0.05 }
 
 /** A page as a sheet of paper, turned as it is: the same in the workspace, the preview panel and the hover preview */
-export function PageView({ page, source, width, spinner, reading, counted, markup: { apart, ...markup } = {}, onFill, children, className, style, sizeFor }: Props) {
+export function PageView({ page, source, width, spinner, main, reading, counted, markup: { apart, ...markup } = {}, onFill, onSign, children, className, style, sizeFor }: Props) {
   const [off, setOff] = useState<readonly string[] | null>(null), fields = useFields(source, page.index, !!onFill || !!page.fields), hidden = [...new Set([...(page.without ?? []), ...(apart ?? []), ...(page.fields ? fields.flatMap((f) => (f.name in page.fields! ? f.id : [])) : [])])]
   // (those of the file that are as they are in it, and those put there or changed since)
   const made = (markup.markups ?? page.markups ?? []).flatMap((m) => (m.kind === 'field' && !(markup.own?.has(m) && (!off?.includes(m.annot!) || (!markup.marking && m.name in (page.fields ?? {})))) ? [{ ...asField(m, source.sizes[page.index]!), annot: m.annot }] : [])), all = [...fields.filter((f) => !page.without?.includes(f.id) && !apart?.includes(f.id) && !made.some((m) => m.annot === f.id)), ...made]
@@ -74,10 +78,10 @@ export function PageView({ page, source, width, spinner, reading, counted, marku
     >
       {/* (the whole page, of which the sheet shows what's left) */}
       <div ref={whole} data-whole className="absolute" style={placeOf(crop)}>
-        <PageCanvas source={source} index={page.index} width={width / w} spinner={spinner} reading={reading} hidden={hidden} onDrawn={setOff} along={onFill || page.fields ? () => fieldsOn(source, page.index) : undefined} />
+        <PageCanvas source={source} index={page.index} width={width / w} spinner={spinner} main={main} reading={reading} hidden={hidden} onDrawn={setOff} along={onFill || page.fields ? () => fieldsOn(source, page.index) : undefined} />
         {children}
         {/* (what's on it comes with its drawing, not before) */}
-        {off && <FieldLayer page={page} source={source} fields={all} onFill={onFill} />}
+        {off && <FieldLayer page={page} source={source} fields={all} onFill={onFill} onSign={onSign} />}
         {/* (one that's still in the drawing isn't drawn over it too) */}
         {off && <MarkupLayer page={page} source={source} unit={(source.sizes[page.index]!.width * w) / width} drawn={(id) => !off.includes(id)} {...markup} />}
       </div>
@@ -99,6 +103,8 @@ export function fit(page: Page, source: Source, maxWidth: number, maxHeight = In
 }
 
 export type Fitted = ReturnType<typeof fit>
+/** On the screen's pixels: drawn as big as it's shown, it isn't stretched by a part of one (which blurs it) */
+export const crisp = ({ sheet, box }: Fitted): Fitted => { const on = (v: number) => Math.max(1, Math.round(v * devicePixelRatio)) / devicePixelRatio, s = { width: on(sheet.width), height: on(sheet.height) }; return { sheet: s, box: box.width === sheet.width ? s : { width: s.height, height: s.width } } }
 export const scaled = ({ sheet, box }: Fitted, by: number): Fitted =>
   ({ sheet: { width: sheet.width * by, height: sheet.height * by }, box: { width: box.width * by, height: box.height * by } })
 
@@ -129,7 +135,8 @@ export function FittedPage({ fitted: { sheet, box }, className, glides, ...page 
     <div ref={room} className={cn('relative shrink-0', smooth, smooth && 'transition-[width,height]')} style={box}>
       <PageView
         {...page} width={sheet.width} className={cn('absolute', smooth, smooth && 'transition-[width,height]', className)} sizeFor={sizeFor}
-        style={{ ...sheet, left: '50%', top: '50%', x: '-50%', y: '-50%' }}
+        // (in its middle, on the screen's pixels: moved by half of one, as by -50% of an odd width, it would be blurred all over)
+        style={{ ...sheet, left: Math.round(((box.width - sheet.width) / 2) * devicePixelRatio) / devicePixelRatio, top: Math.round(((box.height - sheet.height) / 2) * devicePixelRatio) / devicePixelRatio }}
       />
     </div>
   )
@@ -139,18 +146,38 @@ export function FittedPage({ fitted: { sheet, box }, className, glides, ...page 
 // until it's drawn there at its own size
 const drawn = new Map<string, WeakRef<HTMLCanvasElement>>()
 
+// Those that were being read when another file was turned to: held on to, so that coming back they're there at once
+const held: HTMLCanvasElement[] = [], MOST_HELD = 6, MOST_PIXELS = 24e6
+function hold(canvas: HTMLCanvasElement) {
+  held.unshift(canvas)
+  for (let pixels = 0, i = 0; i < held.length; i++) if ((pixels += held[i]!.width * held[i]!.height) > MOST_PIXELS || i >= MOST_HELD) held.length = i
+}
+
 /**
  * How many pixels wide one is drawn: more than the screen has for it, which it's then made smaller to. On a screen with few that has letters sharper, and
  * as sharp wherever between two pixels they come to be. Small ones (beside the page view) needn't, and none is bigger than the browser can well hold.
  */
 const SMALL = 260
-const finely = (width: number, page: { width: number; height: number }) => {
+const finely = (width: number, page: { width: number; height: number }, main = false) => {
   const most = Math.min(8192, Math.sqrt((40e6 * page.width) / page.height)), screen = width * devicePixelRatio
-  return Math.ceil(Math.min(most, width < SMALL ? screen : Math.max(screen, Math.min(screen * 2, width * 3))))
+  // (what's read is drawn as many pixels as the screen has for it: made smaller from more, its letters would be soft)
+  return Math.ceil(Math.min(most, width < SMALL || main ? screen : Math.max(screen, Math.min(screen * 2, width * 3))))
 }
 
+/** As many pixels as the screen has for it, kept instead of the four times as many it was drawn with (the browser has each canvas several times over) */
+function madeSmaller(big: HTMLCanvasElement, width: number) {
+  if (big.width <= width * 1.05) return big
+  const small = document.createElement('canvas'), pen = (small.width = width, small.height = Math.max(1, Math.round((big.height * width) / big.width)), small.getContext('2d')!)
+  pen.imageSmoothingQuality = 'high'
+  pen.drawImage(big, 0, 0, small.width, small.height)
+  big.width = big.height = 0
+  return small
+}
+
+const inSight = (e: Element) => { const at = e.getBoundingClientRect(); return at.bottom > 0 && at.top < innerHeight }
+
 /** A page's drawing, filling what it's in */
-export function PageCanvas({ source, index, width, spinner, reading, hidden = [], onDrawn, along }: { source: Source; index: number; width: number; spinner?: boolean; reading?: boolean; /** annotations left out of it */ hidden?: readonly string[]; /** it's there, without those */ onDrawn?: (hidden: readonly string[]) => void; /** what's to be there when it is */ along?: () => Promise<unknown> }) {
+export function PageCanvas({ source, index, width, spinner, main, reading, hidden = [], onDrawn, along }: { source: Source; index: number; width: number; spinner?: boolean; main?: boolean; reading?: boolean; /** annotations left out of it */ hidden?: readonly string[]; /** it's there, without those */ onDrawn?: (hidden: readonly string[]) => void; /** what's to be there when it is */ along?: () => Promise<unknown> }) {
   const holder = useRef<HTMLDivElement>(null)
   const pixelRatio = usePixels(), [empty, setEmpty] = useState(true), off = hidden.join(), last = useRef({ width, source, index })
   useEffect(() => {
@@ -165,7 +192,8 @@ export function PageCanvas({ source, index, width, spinner, reading, hidden = []
       setEmpty(false)
       onDrawn?.(hidden)
     }
-    if (fresh && before?.width) {
+    if (fresh && before?.width && !before.isConnected) put(before) // (held on to, and nowhere else)
+    else if (fresh && before?.width) {
       const copy = document.createElement('canvas')
       copy.width = before.width
       copy.height = before.height
@@ -174,12 +202,23 @@ export function PageCanvas({ source, index, width, spinner, reading, hidden = []
     }
     // (its size changing, as the slider is dragged: the drawing there is stretched until it stops)
     const timer = setTimeout(async () => {
-      const pixels = finely(width, source.sizes[index]!)
-      const canvas = await drawPage(source, index, pixels, stop.signal, 0, undefined, hidden, width < SMALL).catch((e) => {
-        console.error(e)
-        return null
-      })
-      if (canvas && reading && !stop.signal.aborted) await tintLinks(canvas, source, index).catch(console.error)
+      await calm()
+      if (stop.signal.aborted || !holder.current) return
+      const pixels = finely(width, source.sizes[index]!, main)
+      const rank = width < SMALL && !main ? 'small' : inSight(holder.current!) ? 'seen' : 'near'
+      const draw = async () => {
+        // (just as many pixels as it's shown with, down too: one more would have all of it a little blurred)
+        const tall = main ? parseFloat(getComputedStyle(holder.current!).height) * devicePixelRatio : NaN
+        const big = await drawPage(source, index, pixels, stop.signal, 0, undefined, hidden, rank, Number.isFinite(tall) && tall > 0 ? Math.round(tall) : undefined, true).catch((e) => {
+          console.error(e)
+          return null
+        })
+        if (big && reading && !stop.signal.aborted && !hidden.length) void lookForCodes(source, index, big).catch(console.error)
+        if (big && reading && !stop.signal.aborted) await tintLinks(big, source, index).catch(console.error)
+        return big
+      }
+      const big = await (rank === 'seen' ? beforeOthers(draw) : draw())
+      const canvas = big && madeSmaller(big, Math.ceil(width * devicePixelRatio))
       if (fresh) await along?.().catch(() => {}) // (failed, that's told where it's used)
       if (!canvas || stop.signal.aborted || !holder.current) return
       // It fades in: the first as the page comes up, the next over the coarser one before it
@@ -191,12 +230,16 @@ export function PageCanvas({ source, index, width, spinner, reading, hidden = []
       const coming = canvas.animate([from, { opacity: 1, transform: 'none' }], { duration: still ? 0 : old.length ? 180 : 320, easing: `cubic-bezier(${easeOutSoft})` })
       const clear = () => old.forEach((o) => o.remove())
       coming.finished.then(clear, clear)
-    }, !fresh && resized ? 150 : width < SMALL ? 20 : 0) // (small ones ask after the others)
+    }, !fresh && resized ? 150 : width < SMALL && !main ? 20 : 0) // (small ones ask after the others)
     return () => {
       clearTimeout(timer)
       stop.abort()
     }
   }, [source, index, width, off, pixelRatio])
+  useLayoutEffect(() => {
+    const here = holder.current!
+    return () => { const canvas = here.lastChild as HTMLCanvasElement | null; if (reading && canvas?.width && inSight(here)) hold(canvas) }
+  }, [source, index])
   return (
     <>
       <div ref={holder} className="relative size-full" />

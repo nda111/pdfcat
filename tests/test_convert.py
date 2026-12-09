@@ -2,6 +2,7 @@
 HTML, text, Word, Excel and PowerPoint, files of those made into PDFs, and a citation's reference. Build first (npm run build), then:
 uv run python tests/test_convert.py [folder for screenshots]"""
 import functools, http.server, io, pathlib, re, sys, tempfile, threading, zipfile
+from editor import SAY_YES
 from playwright.sync_api import expect, sync_playwright
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject, TextStringObject
@@ -62,6 +63,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     ctx = p.chromium.launch_persistent_context(f'{tmp}/profile', channel='chromium', headless=True, locale='ko-KR', viewport={'width': 1500, 'height': 800})
     ctx.add_init_script('delete window.showSaveFilePicker; delete window.showOpenFilePicker')
+    ctx.add_init_script(SAY_YES)
     problems = []; page = ctx.new_page()
     page.on('pageerror', lambda e: (problems.append(str(e)), print('page error:', str(e)[:400])))
     page.on('console', lambda m: (problems.append(m.text), print(m.type, m.text[:400])) if m.type == 'error' else None)
@@ -133,7 +135,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         x.lineWidth = 4; x.strokeRect(300, 520, 1100, 800); x.beginPath(); x.moveTo(340, 1200); x.lineTo(700, 800); x.lineTo(1000, 950); x.lineTo(1340, 620); x.stroke(); x.fillText('Baseline', 420, 620); x.fillText('Proposed', 1080, 1150)
         x.save(); x.translate(250, 1080); x.rotate(-Math.PI / 2); x.fillText('Accuracy percent', 0, 0); x.restore()
         return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())] }"""))
-    picker.set_input_files([file('스캔.png', scan, 'image/png')]); box = dialog.get_by_role('checkbox'); box.check()
+    picker.set_input_files([file('스캔.png', scan, 'image/png')]); box = dialog.get_by_role('checkbox', name='글자').last; box.check()
     b, label = box.bounding_box(), dialog.get_by_text('글자를 선택할 수 있게').bounding_box(); assert abs(b['y'] + b['height'] / 2 - label['y'] - label['height'] / 2) <= 1, (b, label)
     dialog.get_by_role('button', name='PDF 만들기').click(); expect(dialog).to_have_count(0); expect(jobs.locator('[data-job=ocr]')).to_contain_text('OCR'); shot('job')
     # (more at once: a list that opens upwards, of five at most)
@@ -172,7 +174,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     shot('sideways')
 
     # ---- the same on a PDF's own pages, turned as they are; undone as anything else
-    picker.set_input_files([file('맨것.png', scan, 'image/png')]); dialog.get_by_role('checkbox').uncheck(); dialog.get_by_role('button', name='PDF 만들기').click(); expect(page.locator('[data-tab]', has_text='맨것.pdf')).to_have_count(1); page.wait_for_timeout(800)
+    picker.set_input_files([file('맨것.png', scan, 'image/png')]); dialog.get_by_role('checkbox', name='글자').last.uncheck(); dialog.get_by_role('button', name='PDF 만들기').click(); expect(page.locator('[data-tab]', has_text='맨것.pdf')).to_have_count(1); page.wait_for_timeout(800)
     page.locator('[data-page]').first.click(); page.keyboard.press(']'); page.keyboard.press('['); page.keyboard.press('Escape'); _, bare = download(lambda: button('저장').click()); assert not words(bare).strip()
     page.keyboard.press('o'); expect(page.get_by_text('글자를 인식했습니다')).to_be_visible(timeout=120000); page.wait_for_timeout(900)
     _, read = download(lambda: button('저장').click()); assert 'banana' in words(read) and 'Accuracy' in words(read), words(read); expect(page.locator('[data-text] span', has_text='banana').first).to_be_visible()

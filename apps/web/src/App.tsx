@@ -1,3 +1,4 @@
+import type { MenuItem } from '@pdfcat/ui/components/action-menu'
 import { Button } from '@pdfcat/ui/components/button'
 import { Segmented } from '@pdfcat/ui/components/segmented'
 import { Toaster } from '@pdfcat/ui/components/toaster'
@@ -9,19 +10,20 @@ import { draggedPanel, onFolding, roomToCome } from '@pdfcat/ui/lib/folding'
 import { Spinner } from '@pdfcat/ui/components/spinner'
 import { changeSmoothly } from '@pdfcat/ui/lib/smoothly'
 import { fade, transitions } from '@pdfcat/ui/motion'
-import { Columns2, FileUp, LayoutGrid, MonitorDown, Undo2 } from 'lucide-react'
+import { AppWindow, ArrowRightToLine, Columns2, CopyX, FileUp, Info, LayoutGrid, Link2, MonitorDown, PencilRuler, Undo2, X } from 'lucide-react'
 import { AnimatePresence, motion, type Variants } from 'motion/react'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
+import { allText } from './all-text'
 import { commandFor, FOR_READING, type Actions, type CommandId } from './commands'
 import { CompareDialog } from './CompareView'
 import { Controls, type Level } from './Controls'
-import { CloseDialog, ExportDialog, ImagesDialog, LinkDialog, MergeDialog, SplitDialog, type PickedImage } from './dialogs'
+import { CloseDialog, CodeDialog, ExportDialog, ImagesDialog, LinkDialog, MergeDialog, SplitDialog, type PickedImage } from './dialogs'
 import { DocumentList } from './DocumentList'
 import { allDocs, isDirty, merge, newDocument, partOf, shownDocs, undoStep, usedSources, type OpenDocument } from './documents'
 import { DropTarget, useFileDrop } from './DropTarget'
 import { install, useInstallable } from './install'
-import { isDefault, setUpDefault, takeFromExtension, useExtensionVersion } from './extension'
+import { type Moved, moveOn, readPdf, readWeb, isDefault, setUpDefault, takeFromExtension, useExtensionVersion } from './extension'
 import { chooseFiles, isImage, isPdf, isWriting, type Opened } from './files'
 import { HiddenDialog } from './HiddenDialog'
 import { OutlinePanel } from './OutlinePanel'
@@ -32,20 +34,30 @@ import { Jobs } from './Jobs'
 import { useKept } from './kept'
 import type { MarkKind } from './Marking'
 import type { ImageLayout } from './pdf/images'
-import { openReader } from './pdf/ocr'
-import { build as fileOf, fileName, askForExport, exportAs, NoTextError, pageImage, pictureOf, print, saveDocuments, savePages, type Export } from './pdf/save'
-import { closeSource, getSource, LockedError, openSource, pagePlace, sourceIds } from './pdf/source'
-import { unreadOn } from './pdf/unread'
-import type { TextPage } from './pdf/unseen-text'
+import { readImages, readPages } from './pdf/read-pages'
+import { build as fileOf, fileName, askForExport, askForPlace, exportAs, NoTextError, pictureOf, print, saveDocuments, savePages, type Export } from './pdf/save'
+import { closeSource, drawnFirst, getSource, LockedError, openSource, sourceIds } from './pdf/source'
 import type { LockInfo } from './pdf/protect'
 import type { Signature } from './pdf/signs'
 import type { Hidden } from './pdf/hidden'
-import { isWrapped, signaturesIn, unlocked, write } from './pdf/write'
-import { keepPlace, onSight, recallPlace, sightNow, type Paper, type Place, type Spread } from './reading'
+import { isWhole, isWrapped, mended, signaturesIn, unlocked, write } from './pdf/write'
+import { fileId, keepPlace, onSight, recallPlace, sightNow, type Paper, type Place, type Spread } from './reading'
 import { PageNumber, ReadingFoot, ReadingHead } from './ReadingBars'
 import { ReferencesDialog } from './references/ReferencesDialog'
 import { clearViewers, noteViewer, onHanded, openWindow, EXPECTING, FRAMED, VIEWING, type Handed } from './windows'
 import { BreaksDialog, ProtectDialog, UnlockDialog, type Locked } from './Locks'
+import type { Tone } from './scan/flatten'
+import { scanned } from './scan/scan'
+import { runPipeline } from './pipeline'
+import { PipelineDialog, type Run } from './PipelineDialog'
+import { WebDialog } from './WebDialog'
+import { CompressDialog } from './Compress'
+import { FixDialog, type Fixing } from './Fixing'
+import { OcrComing } from './ocr/Coming'
+import { fix, needsFixing, plansFor } from './fixing'
+import { FlattenDialog } from './Flatten'
+import type { Code } from './pdf/codes'
+import { FontMissingError } from './pdf/ghost'
 import { PropertiesDialog } from './Properties'
 import { turnedOn } from './markup'
 import { entryParts } from './pdf/cited'
@@ -54,6 +66,7 @@ import type { Spot } from './page-layers'
 import { dropSource, keepSource } from './session'
 import { start, store, writing } from './store'
 import { ToolPanel } from './ToolPanel'
+import { ViewerTabs } from './ViewerTabs'
 import { Workspace, ZOOM } from './Workspace'
 
 const { dispatch } = store
@@ -69,7 +82,7 @@ const grow: Variants = {
 
 const asked = (key: string) => { try { return !!localStorage.getItem(key) } catch { return true } }
 
-type Asking = { what: 'close' | 'breaks'; ids: string[] } | { what: 'split'; id: string; picked: ReadonlySet<string> } | { what: 'merge' } | { what: 'properties' | 'protect' | 'hidden'; id: string; /** what's to be pointed out in it */ point?: Hidden['field'] } | { what: 'compare'; ids: readonly [string, string] } | { what: 'link'; url: string } | { what: 'references'; id: string } | { what: 'export'; picked: ReadonlySet<string>; /** those alone, rather than the ones shown */ ids?: string[] }
+type Asking = { what: 'fix'; how: 'scan' | 'tilt'; id: string; picked: ReadonlySet<string>; at?: string } | { what: 'close' | 'breaks'; ids: string[] } | { what: 'split'; id: string; picked: ReadonlySet<string> } | { what: 'merge' | 'pipeline' | 'web' | 'address' } | { what: 'properties' | 'protect' | 'compress' | 'flatten' | 'hidden'; id: string; /** what's to be pointed out in it */ point?: Hidden['field'] } | { what: 'compare'; ids: readonly [string, string] } | { what: 'link'; url: string } | { what: 'code'; code: Code } | { what: 'references'; id: string } | { what: 'export'; picked: ReadonlySet<string>; /** those alone, rather than the ones shown */ ids?: string[] }
 
 export function App() {
   useLang()
@@ -80,7 +93,7 @@ export function App() {
   const [reveal, setReveal] = useState<Reveal | null>(null), [spots, setSpots] = useState<Spot[]>([])
   const [saving, setSaving] = useState(false)
   const [asking, setAsking] = useState<Asking | null>(null)
-  const [tool, setTool] = useState<'crop' | 'markup' | MarkKind | null>(null) // what's being done in the page view
+  const [tool, setTool] = useState<'crop' | 'markup' | 'ocrReview' | MarkKind | null>(null) // what's being done in the page view
   const [images, setImages] = useState<PickedImage[] | null>(null) // to be made into a PDF
   const [signing, setSigning] = useState(0)
   const [locked, setLocked] = useState<Locked | null>(null) // a file to be opened that has a lock
@@ -91,6 +104,9 @@ export function App() {
   const [spread, setSpread] = useKept<Spread>('spread', 'one'), [paper, setPaper] = useKept<Paper>('paper', 'light'), [turned, setTurned] = useState<Record<string, number>>({})
   const picker = useRef<HTMLInputElement>(null)
   const opening = useRef(0) // files on their way in
+  const together = useRef<OpenDocument[] | null>(null), waitsFor = useRef(0) // (those opened now are shown together, once all are there)
+  const [tabsPicked, setPickedTabs] = useState<ReadonlySet<string>>(new Set()), pickedTabs = useMemo(() => new Set(state.docs.filter((d) => tabsPicked.has(d.id)).map((d) => d.id)), [state.docs, tabsPicked])
+  const leaving = useRef(false), notMoved = useRef<() => void>(undefined)
   // In a viewer opened for a file, that's waited for: until it's there, or it's plain that none comes
   const [expecting, setExpecting] = useState(EXPECTING), comes = useSyncExternalStore(jobStore.subscribe, () => VIEWING && jobStore.get().some((j) => j.kind === 'open')), loading = VIEWING && (expecting || comes)
   const other = useRef<OpenDocument | null>(null) // (in the viewer: what it's compared with, which isn't one of its documents)
@@ -110,6 +126,7 @@ export function App() {
   const selectedCount = viewing ? 0 : shown.reduce((n, d) => n + d.selected.size, 0)
   const unsaved = docs.some((d) => isDirty(d) && !d.missing)
   const toClose = asking?.what === 'close' ? docs.filter((d) => asking.ids.includes(d.id)) : null
+  const fixes = asking?.what === 'fix' ? asking : null, fixed = fixes && docs.find((d) => d.id === fixes.id), toFix = fixes && fixed ? { how: fixes.how, doc: fixed, picked: fixes.picked, at: fixes.at } : null
   const toSplit = (asking?.what === 'split' && docs.find((d) => d.id === asking.id)) || null
 
   const notKept = (e: unknown) => {
@@ -148,7 +165,7 @@ export function App() {
   // Leaving the page with changes neither saved nor kept: the browser asks first
   useEffect(() => {
     if (!unsaved) return
-    const ask = (e: BeforeUnloadEvent) => { if (VIEWING || !kept || writing) e.preventDefault() } // (a viewer closed is its file closed)
+    const ask = (e: BeforeUnloadEvent) => { if (!leaving.current && (VIEWING || !kept || writing)) e.preventDefault() } // (a viewer closed is its file closed)
     window.addEventListener('beforeunload', ask)
     return () => window.removeEventListener('beforeunload', ask)
   }, [unsaved, kept])
@@ -161,11 +178,23 @@ export function App() {
     if (kept) await keepSource(source).catch(notKept)
     const doc = newDocument(name, source.id, source.sizes.length, saved)
     const others = store.get().docs.length > 0
-    dispatch({ type: 'open', doc, quietly })
+    // (where it was read is known before it's seen)
+    if (VIEWING && !earlier.current.has(doc.id)) earlier.current.set(doc.id, (await recallPlace(source).catch(() => null)) ?? { page: 0, down: 0 })
+    if (together.current) together.current.push(doc)
+    else dispatch({ type: 'open', doc, quietly })
+    if (doc.pages.length) void drawnFirst().then(() => offerFixing(doc))
     if (signatures.length) toast.info(t('signedOpen', { name: signatures.map((x) => x.name).filter(Boolean).join(', ') || String(signatures.length) }), { duration: 8000, action: { label: t('look'), onClick: () => setAsking({ what: 'properties', id: doc.id }) } })
     if (quietly && others) toast.success(t('made', { name }), { duration: 10_000, action: { label: t('look'), onClick: () => dispatch({ type: 'show', id: doc.id, mode: 'only' }) } })
   }
 
+  /** What's behind the viewer's + */
+  const more = { file: () => choose('pdf'), address: () => setAsking({ what: 'address' }) }
+  /** A PDF on the web, read by the extension (a page may not) */
+  async function openAddress(url: string) {
+    setAsking(null)
+    toast.loading(t('addressReading'), { id: 'address', duration: 60_000 })
+    if (!(await readPdf(url))) toast.error(t('extOld'), { id: 'address', duration: 12_000 })
+  }
   const choose = (what: Parameters<typeof chooseFiles>[0]) => void chooseFiles(what, picker.current!).then(openFiles)
 
   /** A locked file without its lock, once its password is given (or that one may change it); it's only ever used for this */
@@ -191,9 +220,24 @@ export function App() {
     if (VIEWING) {
       const pdfs = files.filter(({ file }) => isPdf(file))
       if (pdfs.length < files.length) toast.error(t('viewOnlyPdf'))
-      // (one file here: the others have windows of their own)
-      const here = store.get().docs.length || opening.current ? [] : pdfs.slice(0, 1), others = pdfs.filter((f) => !here.includes(f))
-      if (others.length) openViewers(others)
+      // (each a tab. In a PDF's own page there's only that: the others have windows of their own.)
+      const here = !FRAMED ? pdfs : store.get().docs.length || opening.current ? [] : pdfs.slice(0, 1), others = pdfs.filter((f) => !here.includes(f))
+      // (there that address is of the one: with more, the tab goes on at pdfcat's own)
+      if (others.length && FRAMED && store.get().docs.length) {
+        toast.loading(t('viewerMoves'), { id: 'moves', duration: Infinity })
+        // (whatever comes between, they're opened: in windows of their own then)
+        const instead = (why: 'viewerNotMoved' | 'extOld') => { notMoved.current = undefined; leaving.current = false; toast.dismiss('moves'); toast.error(t(why), { duration: 12_000 }); openViewers(others) }
+        notMoved.current = () => instead('viewerNotMoved')
+        try {
+          const now = sightNow()?.top, there = await Promise.all(store.get().docs.map(async (d) => { const { blob, name, saved } = await handed(d), page = d.pages.findIndex((p) => p.id === now?.pageId); return { blob, name, moved: { unsaved: !saved, ...(page >= 0 && { place: { page, down: now!.down } }) } } }))
+          leaving.current = true // (what isn't saved goes along)
+          if (!(await moveOn([...there, ...others.map(({ file }) => ({ blob: file, name: file.name, moved: {} }))]))) instead('extOld')
+          else setTimeout(() => notMoved.current?.(), 20_000) // (this page is long gone by then)
+        } catch (e) {
+          console.error(e)
+          instead('viewerNotMoved')
+        }
+      } else if (others.length) openViewers(others)
       files = here
     }
     const pictures = files.filter(({ file }) => isImage(file))
@@ -216,9 +260,19 @@ export function App() {
               return openPdf(blob, name, { lock, from: lock.algorithm.startsWith('ML-KEM') ? blob : file, handle, progress, signal })
             }
             if (await isWrapped(file)) return unlocking('password')
-            return openPdf(file, name, { handle, progress, signal }).catch((e) => {
-              if (!(e instanceof LockedError)) throw e
-              return unlocking(e.needs)
+            // A damaged one is opened as what can be made of it: not saved yet, and never over the file itself
+            const mending = async () => {
+              const blob = await mended(file).catch((e) => { console.error(e); return null })
+              if (!blob) return false
+              signal.throwIfAborted()
+              await openPdf(blob, name, { saved: VIEWING, progress, signal })
+              toast.warning(t('mended', { name }), { duration: 12_000 })
+              return true
+            }
+            if (!(await isWhole(file)) && (await mending())) return
+            return openPdf(file, name, { handle, progress, signal }).catch(async (e) => {
+              if (e instanceof LockedError) return unlocking(e.needs)
+              if (isAbort(e) || !(await mending())) throw e
             })
           })
           before = mine.catch(() => {})
@@ -235,14 +289,16 @@ export function App() {
   }
 
   /** Makes a PDF of images, their text read if asked to, while one goes on working */
-  async function makePdf(which: PickedImage[], layout: ImageLayout, ocr: boolean) {
+  async function makePdf(which: PickedImage[], layout: ImageLayout, ocr: boolean, scan: Tone | null) {
     setImages(null)
     opening.current++
-    const first = which[0]!.file.name.replace(/\.\w+$/, ''), files = which.map((i) => i.file)
+    const first = which[0]!.file.name.replace(/\.\w+$/, ''), given = which.map((i) => i.file)
     const name = `${which.length > 1 ? t('imagesName', { name: first, n: String(which.length - 1) }) : first}.pdf`
     try {
       await job(ocr ? 'ocr' : 'make', name, async (progress, signal) => {
-        const words = ocr ? await inTurn(() => read(files, progress, signal)) : undefined
+        const files: Blob[] = scan ? [] : given
+        if (scan) for (const [i, { file, edges }] of which.entries()) { files.push(await scanned(file, edges ?? null, scan, 2600, signal)); progress(((i + 1) / which.length) * (ocr ? 0.3 : 0.9)) }
+        const words = ocr ? await inTurn(() => readImages(files, (done) => progress(scan ? 0.3 + 0.7 * done : done), signal), signal) : undefined
         const blob = await write({ blobs: files, layout, words })
         signal.throwIfAborted()
         await openPdf(blob, name, { saved: false, quietly: ocr }) // (read in the background: it doesn't come between)
@@ -256,49 +312,82 @@ export function App() {
     }
   }
 
-  /** The words in images, or in what gives one when its turn comes */
-  async function read(images: (Blob | (() => Promise<Blob>))[], progress: (done: number) => void, signal: AbortSignal) {
-    signal.throwIfAborted()
-    const reader = await openReader(signal)
-    try {
-      const words = []
-      for (const [i, image] of images.entries()) words.push(await reader.read(typeof image === 'function' ? await image() : image, (part) => progress((i + part) / images.length)))
-      return words
-    } finally {
-      await reader.close()
-    }
-  }
-
   /** Reads the text on pages that have none (scans), or in the pictures of those that have, and lays it over them. Pages picked are read again, if they were before. */
+  const beingRead = useRef(new Set<string>()) // (asked for once more meanwhile, they're not read twice)
   async function ocrPages(picked: ReadonlySet<string>) {
-    const pages = shown.flatMap((d) => d.pages.filter((p) => !picked.size || picked.has(p.id)))
+    const pages = shown.flatMap((d) => d.pages.filter((p) => (!picked.size || picked.has(p.id)) && !beingRead.current.has(p.id)))
+    if (!pages.length) return void toast.info(t('ocrAlready'))
+    pages.forEach((p) => beingRead.current.add(p.id))
     const from = shown.filter((d) => d.pages.some((p) => pages.includes(p)))
     opening.current++
     try {
       await job('ocr', from.map((d) => d.name).join(', '), async (progress, signal) => {
-        const bare: typeof pages = [], written = new Set<(typeof pages)[number]>()
-        for (const p of pages) {
-          signal.throwIfAborted()
-          const unread = picked.size || !p.over ? await unreadOn(getSource(p.sourceId)!, p.index) : null
-          if (unread) bare.push(p)
-          if (unread === 'pictures') written.add(p) // (read without the text it has: that would be there twice)
-        }
-        if (!bare.length) return void toast.info(t('ocrNone'))
-        const words = await inTurn(() => read(bare.map((p) => () => pageImage({ ...p, crop: undefined }, 'image/png', 300, signal, written.has(p) ? 'text' : undefined)), progress, signal))
-        const over: TextPage[] = []
-        for (const [i, p] of bare.entries()) over.push({ ...(await pagePlace(getSource(p.sourceId)!, p.index, p.rotation)), words: words[i]! })
-        const source = await openSource(await write({ blobs: [], textPages: over }))
-        signal.throwIfAborted()
-        if (kept) await keepSource(source).catch(notKept)
-        dispatch({ type: 'lay', over: new Map(bare.map((p, index) => [p.id, { sourceId: source.id, index }])) })
-        toast.success(t('ocrDone', { n: String(bare.length) }))
+        const read = await readPages(pages, picked.size > 0, progress, signal)
+        if (!read) return void toast.info(t('ocrNone'))
+        if (kept) await keepSource(read.source).catch(notKept)
+        dispatch({ type: 'lay', over: read.over })
+        toast.success(read.doubtful ? t('ocrDoneDoubt', { n: String(read.over.size), m: String(read.doubtful) }) : t('ocrDone', { n: String(read.over.size) }), read.doubtful ? { duration: 10_000, action: { label: t('ocrReviewShort'), onClick: () => { showView('tool'); setTool('ocrReview') } } } : undefined)
       })
     } catch (e) {
       if (isAbort(e)) return
       console.error(e)
       toast.error(t('ocrFailed'))
     } finally {
+      pages.forEach((p) => beingRead.current.delete(p.id))
       opening.current--
+    }
+  }
+
+  /** Straightens pages, and evens out their light: what each needs is found out first, if that isn't told */
+  async function fixPages(what: Fixing) {
+    const ids = new Set(what.pages.map((p) => p.id)), of = () => store.get().docs.filter((d) => d.pages.some((p) => ids.has(p.id)))
+    opening.current++
+    try {
+      await job('fix', of().map((d) => d.name).join(', '), async (progress, signal) => {
+        const plans = 'plan' in what ? new Map(what.pages.map((p) => [p.id, what.plan])) : await plansFor(what.pages, what, (done) => progress(done * 0.8), signal)
+        // (as they are by now: one goes on working meanwhile)
+        for (const doc of of()) {
+          const { pages, made } = await fix(doc, plans, signal)
+          if (kept) for (const source of made) await keepSource(source).catch(notKept)
+          dispatch({ type: 'replace', pages })
+        }
+        toast.success(t('fixDone', { n: String(plans.size) }), { action: { label: t('undo'), onClick: () => dispatch({ type: 'undo' }) } })
+      })
+    } catch (e) {
+      if (isAbort(e)) return
+      console.error(e)
+      toast.error(t('fixFailed'))
+    } finally {
+      opening.current--
+    }
+  }
+  /** One of scans that could be better is told about: nothing's done to it unasked */
+  const offerFixing = (doc: OpenDocument) => void needsFixing(doc, new AbortController().signal).then((needs) => {
+    if (needs && store.get().docs.some((d) => d.id === doc.id)) toast(t('fixOffer', { name: doc.name }), { id: `fix ${doc.id}`, duration: 15_000, action: { label: t('scanFix'), onClick: () => setAsking({ what: 'fix', how: 'scan', id: doc.id, picked: new Set() }) } })
+  }).catch(console.error)
+
+  /** Does all of a pipeline's steps to copies of documents, and to files that aren't opened here: into files, or opened here as not saved yet */
+  async function runSteps({ pipeline, all, documents, files: given, to, makes }: Run) {
+    const opened: string[] = []
+    try {
+      // (asked for right after the click: the browser allows it only then)
+      const place = to === 'files' ? await askForPlace(documents[0] ?? given[0]!.name, pipeline.name, makes === 1) : undefined
+      if (place === null) return
+      setAsking(null)
+      opening.current++
+      await job('pipeline', pipeline.name, async (progress, signal) => {
+        const docs = [...documents]
+        for (const file of given) { const source = await openSource(file, undefined, undefined, signal); opened.push(source.id); docs.push(newDocument(file.name, source.id, source.sizes.length)) }
+        const files = await runPipeline(pipeline, all, docs, t('merged'), progress, signal)
+        if (place) await place.put(files)
+        else for (const { name, blob } of files) await openPdf(blob, name, { saved: false, signal })
+        toast.success(t('pipelineDone', { name: pipeline.name, n: String(files.length) }))
+      }).finally(() => { opened.forEach(closeSource); opening.current-- })
+    } catch (e) {
+      if (isAbort(e)) return
+      const font = e instanceof FontMissingError
+      if (!font) console.error(e)
+      toast.error(t(font ? 'ghostFont' : 'pipelineFailed'))
     }
   }
 
@@ -312,8 +401,9 @@ export function App() {
       toast.success(t('saved', { name: to.name }))
     } catch (e) {
       if (isAbort(e)) return
-      if (!(e instanceof NoTextError)) console.error(e)
-      toast.error(e instanceof NoTextError ? t('exportNoText') : t('saveFailed', { name: '' }))
+      const font = e instanceof FontMissingError
+      if (!(e instanceof NoTextError) && !font) console.error(e)
+      toast.error(font ? t('ghostFont') : e instanceof NoTextError ? t('exportNoText') : t('saveFailed', { name: '' }))
     }
   }
 
@@ -346,6 +436,10 @@ export function App() {
   function close(which: OpenDocument[]) {
     setAsking(null)
     dispatch({ type: 'close', ids: new Set(which.map((d) => d.id)) })
+    // (it can be had back for a moment; the button does nothing once something else was done since)
+    const closing = store.get().closed.at(-1)
+    if (!closing?.docs.some((d) => which.includes(d))) return
+    toast(t('closedSome', { name: which.length > 1 ? t('closedMany', { n: String(which.length) }) : which[0]!.name }), { id: 'closed', duration: 6000, action: { label: t('reopenIt'), onClick: () => { const now = store.get(); if (now.closed.at(-1) === closing && now.step === closing.step) dispatch({ type: 'undo' }) } } })
   }
   function askToClose(which: OpenDocument[]) {
     const asks = (d: OpenDocument) => isDirty(d) && !d.missing
@@ -408,12 +502,21 @@ export function App() {
     if (left.length) toast(t('openNext', { name: left[0]!.file.name }), { duration: 20_000, action: { label: t('open'), onClick: () => openViewers(left) } })
   }
   // In the viewer, a document is gone on with where it was left: on this visit, or on an earlier one
-  const changed = useRef<{ id: string | null; time: number }>({ id: null, time: 0 }), places = useRef(new Map<string, Place>()), reading = viewing && ready && active && !active.missing ? active : null
+  const changed = useRef<{ id: string | null; time: number }>({ id: null, time: 0 }), places = useRef(new Map<string, Place>()), earlier = useRef(new Map<string, Place>()), reading = viewing && ready && active && !active.missing ? active : null
+  // (known before it's turned to)
+  useEffect(() => {
+    if (viewing && ready) for (const d of docs) if (!earlier.current.has(d.id) && getSource(d.baseId)) void recallPlace(getSource(d.baseId)!).then((place) => { earlier.current.set(d.id, place ?? { page: 0, down: 0 }) }).catch(() => {})
+  }, [viewing, ready, docs.length])
+  // (turned to, it's there before anything else of it is seen)
+  useLayoutEffect(() => {
+    const place = reading && changed.current.id !== reading.id && (places.current.get(reading.id) ?? earlier.current.get(reading.id)), to = place && reading.pages[Math.min(place.page, reading.pages.length - 1)]
+    if (to) setReveal({ pageId: to.id, down: place.down, still: true, time: performance.now() })
+  }, [reading?.id])
   useEffect(() => {
     if (!reading || changed.current.id === reading.id) return
     changed.current = { id: reading.id, time: performance.now() }
     let gone = false
-    const go = ({ page, down }: Place) => requestAnimationFrame(() => requestAnimationFrame(() => { const to = reading.pages[Math.min(page, reading.pages.length - 1)]; if (!gone && to) setReveal({ pageId: to.id, down, still: true, time: performance.now() }) }))
+    const go = ({ page, down }: Place) => requestAnimationFrame(() => requestAnimationFrame(() => { const to = reading.pages[Math.min(page, reading.pages.length - 1)]; if (!gone && to) setReveal((now) => (now && now.time > changed.current.time ? now : { pageId: to.id, down, still: true, time: performance.now() })) })) // (gone somewhere meanwhile, it stays there)
     const before = places.current.get(reading.id)
     if (before) go(before)
     else void recallPlace(getSource(reading.baseId)!).then((place) => {
@@ -478,7 +581,7 @@ export function App() {
 
   /** What can be done, to some pages (those selected, or the one a menu is open for) and besides */
   function actionsFor(picked: ReadonlySet<string>): Actions {
-    const actions: Actions = { makePdf: () => choose('make'), ...(viewing ? { ...(active && { toEdit: () => openElsewhere('edit', active) }) } : active && !active.missing && { toView: () => openElsewhere('view', active) }) }
+    const actions: Actions = { makePdf: () => choose('make'), ...(!viewing && { pipeline: () => setAsking({ what: 'pipeline' }) }), ...(!viewing && { web: () => setAsking({ what: 'web' }) }), ...(viewing ? { ...(active && { toEdit: () => openElsewhere('edit', active) }) } : active && !active.missing && { toView: () => openElsewhere('view', active) }) }
     if (picked.size) {
       actions.rotateLeft = () => dispatch({ type: 'rotate', ids: picked, by: -90 })
       actions.rotateRight = () => dispatch({ type: 'rotate', ids: picked, by: 90 })
@@ -492,8 +595,12 @@ export function App() {
     }
     if (active) {
       // (those in the page view: the ones selected, or all. For another, that's selected instead.)
-      const start = (which: 'crop' | 'markup' | MarkKind) => () => {
-        if (tool === which) return
+      const start = (which: 'crop' | 'markup' | 'ocrReview' | MarkKind) => () => {
+        // (its button once more: it's put away, and what's only been chosen in it isn't done)
+        if (tool === which) {
+          if (which === 'markup') leave()
+          return endTool()
+        }
         leave()
         if (!viewing && (picked.size !== selectedCount || shown.some((d) => [...d.selected].some((id) => !picked.has(id))))) dispatch({ type: 'selectThese', ids: picked })
         showView('tool')
@@ -503,7 +610,7 @@ export function App() {
       actions.crop = start('crop')
       actions.markup = start('markup')
       actions.sign = () => {
-        start('markup')()
+        if (tool !== 'markup') start('markup')()
         setSigning((n) => n + 1)
       }
       actions.watermark = start('watermark')
@@ -511,9 +618,14 @@ export function App() {
       actions.selectAll = () => dispatch({ type: 'selectAll' })
       actions.print = () => void printDocs(shown)
       actions.ocr = () => void ocrPages(picked)
+      if (shown.some((d) => d.pages.some((p) => p.over))) actions.ocrReview = start('ocrReview')
       actions.hidden = () => setAsking({ what: 'hidden', id: active.id })
       actions.references = () => setAsking({ what: 'references', id: active.id })
       actions.protect = () => setAsking({ what: 'protect', id: active.id })
+      actions.compress = () => setAsking({ what: 'compress', id: active.id })
+      actions.scan = () => setAsking({ what: 'fix', how: 'scan', id: active.id, picked, at: sightNow()?.pageId })
+      actions.tilt = () => setAsking({ what: 'fix', how: 'tilt', id: active.id, picked, at: sightNow()?.pageId })
+      actions.flatten = () => setAsking({ what: 'flatten', id: active.id })
       actions.exportAs = () => setAsking({ what: 'export', picked })
     }
     const toSplit = shown.find((d) => d.id === active?.id && (!picked.size || d.pages.some((p) => picked.has(p.id)))) ?? shown.find((d) => d.pages.some((p) => picked.has(p.id)))
@@ -527,7 +639,7 @@ export function App() {
       }
     }
     // (with one document here, the other is asked for)
-    if (viewing && active) actions.compare = () => void chooseOther()
+    if (viewing && active && docs.length < 2) actions.compare = () => void chooseOther()
     if (viewing) for (const id of Object.keys(actions) as CommandId[]) if (!FOR_READING.has(id)) delete actions[id]
     return actions
   }
@@ -549,19 +661,59 @@ export function App() {
   })
 
   // PDFs the extension hands over
-  const latestOpen = useRef(openFiles)
+  const latestOpen = useRef(openFiles), gathered = useRef<{ file: File; moved: Moved }[]>([]), taking = useRef<Promise<unknown>>(Promise.resolve())
   useEffect(() => { latestOpen.current = openFiles })
   useEffect(() => {
     if (!ready) return
     return takeFromExtension((message) => {
-      if (message.type === 'file') {
-        // (a page that was loaded again: as it's there now, unless there's something here that isn't saved)
-        const { docs } = store.get()
-        if (VIEWING && docs.some(isDirty)) return
-        if (VIEWING && docs.length) dispatch({ type: 'close', ids: new Set(docs.map((d) => d.id)) })
-        void latestOpen.current([{ file: message.file }]).finally(() => setExpecting(false))
-      }
-      else setExpecting(false), toast.error(t(({ failed: 'extFailed', notPdf: 'extNotPdf', fileAccess: 'extFileAccess' } as const)[message.trouble], { name: message.name }), { duration: message.trouble === 'fileAccess' ? 20_000 : 6000 })
+      if (message.type === 'file' || (message.type === 'trouble' && message.trouble === 'web')) toast.dismiss('web')
+      if (message.type === 'file' || message.type === 'trouble') toast.dismiss('address')
+      if (message.type === 'coming') {
+        // (however long it takes; if nothing comes of it after all, that's seen in the end)
+        clearTimeout(waitsFor.current)
+        waitsFor.current = window.setTimeout(() => setExpecting(false), 60_000)
+      } else if (message.type === 'file' && message.moved?.of) {
+        // Those of a viewer that goes on here: opened once all are there, and only the last of them is shown
+        gathered.current.push({ file: message.file, moved: message.moved })
+        if (gathered.current.length < message.moved.of) return
+        const all = gathered.current.splice(0)
+        void (async () => {
+          const opened: OpenDocument[] = (together.current = [])
+          opening.current++
+          try {
+            for (const { file, moved } of all) {
+              const before = opened.length
+              if (moved.unsaved) await openPdf(file, file.name, { saved: false }).catch((e) => { console.error(e); toast.error(t('openFailed', { name: file.name })) })
+              else await latestOpen.current([{ file }])
+              if (moved.place && opened[before]) places.current.set(opened[before].id, moved.place)
+            }
+          } finally {
+            together.current = null
+            opening.current--
+            for (const doc of opened) dispatch({ type: 'open', doc })
+            setExpecting(false)
+          }
+        })()
+      } else if (message.type === 'file') {
+        // (pictures another site didn't give)
+        if (message.file.type === 'text/html') void message.file.slice(0, 2_000_000).text().then((text) => { const n = Number(/<meta name="pdfcat-missing" content="(\d+)"/.exec(text)?.[1] ?? 0); if (n) toast.info(t('webMissing', { n: String(n) }), { duration: 10_000 }) })
+        // (one after another: the last is the one that's read)
+        const { file, moved } = message
+        taking.current = taking.current.then(async () => {
+          const { docs } = store.get(), only = docs.length === 1 ? docs[0]! : null
+          if (moved) {
+            if (moved.place) await keepPlace(file, moved.place).catch(() => {})
+            if (moved.unsaved) return void (await openPdf(file, file.name, { saved: false }))
+          } else if (VIEWING && only) {
+            // (a page that was loaded again: it's there already. Another by now, it's that, unless there's something here that isn't saved.)
+            const source = getSource(only.baseId)
+            if (isDirty(only) || (source && (await fileId(source.blob)) === (await fileId(file)))) return
+            dispatch({ type: 'close', ids: new Set([only.id]) })
+          }
+          await latestOpen.current([{ file }])
+        }).catch(console.error).finally(() => setExpecting(false))
+      } else if (message.type === 'not moved') notMoved.current?.()
+      else setExpecting(false), toast.error(t(({ failed: 'extFailed', notPdf: 'extNotPdf', fileAccess: 'extFileAccess', web: 'webFailed' } as const)[message.trouble], { name: message.name }), { duration: message.trouble === 'fileAccess' ? 20_000 : 6000 })
     })
   }, [ready])
 
@@ -584,9 +736,8 @@ export function App() {
   useEffect(() => {
     if (!ready) return
     // (none from pdfcat's own windows: one by the extension, or the system, comes soon, or not at all. In a PDF's page it comes, however long that takes.)
-    let timer = 0
-    const stop = onHanded((file) => latestTake.current!(file), () => { if (!FRAMED) timer = window.setTimeout(() => setExpecting(false), 4000) })
-    return () => { stop(); clearTimeout(timer) }
+    const stop = onHanded((file) => latestTake.current!(file), () => { if (!FRAMED && !waitsFor.current) waitsFor.current = window.setTimeout(() => setExpecting(false), 4000) })
+    return () => { stop(); clearTimeout(waitsFor.current); waitsFor.current = 0 }
   }, [ready])
   useEffect(() => { if (ready && docs.length) noteViewer(unsaved) }, [ready, docs.length > 0, unsaved])
 
@@ -615,6 +766,7 @@ export function App() {
     })
   }, [ready])
 
+  const there = useMemo(() => docs.filter((d) => !d.missing), [docs])
   const actions = actionsFor(viewing ? new Set() : new Set(shown.flatMap((d) => [...d.selected])))
 
   // Shortcuts (the keys that go from page to page are in Workspace)
@@ -626,13 +778,17 @@ export function App() {
       ;(target as HTMLElement).blur()
       return void setTimeout(() => void save(shownDocs(store.get())))
     }
+    if (viewing && active && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && keyOf(e) === 'w' && !asking && !locked && !images && !target.closest?.('[role=menu]')) {
+      e.preventDefault()
+      return askToClose(pickedTabs.size > 1 ? docs.filter((d) => pickedTabs.has(d.id)) : [active])
+    }
     if (asking || images || locked || e.defaultPrevented || target.closest?.('[role=menu]') || (isTyping(target) && !target.matches('[type=range]'))) return
     const key = keyOf(e)
     const done = (act: () => void) => {
       e.preventDefault()
       act()
     }
-    if (key === 'c' && getSelection()?.toString()) return // (text selected in the preview: that's copied)
+    if (key === 'c' && (getSelection()?.toString() || allText())) return // (text selected in the preview: that's copied)
     const command = commandFor(e)
     const run = command && actions[command]
     if (run) return done(run)
@@ -641,10 +797,33 @@ export function App() {
       else if (key === 's') done(() => void save(shown))
       else if (key === 'y' || (key === 'z' && e.shiftKey)) done(() => dispatch({ type: 'redo' }))
       else if (key === 'z') done(() => dispatch({ type: 'undo' }))
-    } else if (viewing && active && (key === 'arrowleft' || key === 'arrowright') && !e.shiftKey && !e.altKey && !tool && !target.closest?.('[role=radiogroup], [role=separator], [type=range], [data-own-keys]')) {
+    } else if (viewing && active && docs.length > 1 && e.shiftKey && !e.altKey && (key === 'arrowleft' || key === 'arrowright') && !tool) done(() => showTab(docs[(docs.indexOf(active) + (key === 'arrowleft' ? -1 : 1) + docs.length) % docs.length]!.id))
+    else if (viewing && active && (key === 'arrowleft' || key === 'arrowright') && !e.shiftKey && !e.altKey && !tool && !target.closest?.('[role=radiogroup], [role=separator], [type=range], [data-own-keys]')) {
       const now = active.pages.findIndex((p) => p.id === sightNow()?.pageId) + 1, step = spread === 'one' ? 1 : 2
       done(() => goToPage(Math.max(1, Math.min(active.pages.length, now + (key === 'arrowleft' ? -step : step)))))
     } else if (key === 'escape' && selectedCount) done(() => dispatch({ type: 'selectThese', ids: new Set() }))
+  }
+  /** What can be done with one of the viewer's tabs, or all those picked if it's among them */
+  function tabMenu(doc: OpenDocument): MenuItem[][] {
+    const some = pickedTabs.has(doc.id) && pickedTabs.size > 1 ? docs.filter((d) => pickedTabs.has(d.id)) : [doc], others = docs.filter((d) => !some.includes(d)), after = docs.slice(docs.findLastIndex((d) => some.includes(d)) + 1), one = some.length === 1 && !doc.missing
+    return [
+      [
+        { label: some.length > 1 ? t('tabsClose', { n: String(some.length) }) : t('closeIt'), icon: X, shortcut: 'Alt+W', key: { key: 'w', alt: true }, run: () => askToClose(some) },
+        { label: t('tabsCloseOthers'), icon: CopyX, run: others.length ? () => askToClose(others) : undefined },
+        { label: t('tabsCloseAfter'), icon: ArrowRightToLine, run: after.length ? () => askToClose(after) : undefined },
+      ],
+      [
+        { label: t('tabWindow'), icon: AppWindow, run: one ? () => openElsewhere('view', doc) : undefined },
+        { label: t('toEdit'), icon: PencilRuler, run: one ? () => openElsewhere('edit', doc) : undefined },
+        { label: t('properties'), icon: Info, focuses: true, run: one ? () => setAsking({ what: 'properties', id: doc.id }) : undefined },
+      ],
+    ]
+  }
+  /** Another of the viewer's files (a tool in hand is put away: it was for that one) */
+  function showTab(id: string) {
+    leave()
+    setTool(null)
+    dispatch({ type: 'show', id, mode: 'only' })
   }
   const latestKey = useRef(onKey)
   useEffect(() => { latestKey.current = onKey })
@@ -713,8 +892,9 @@ export function App() {
         }}
       />
       {VIEWING && <input ref={otherPicker} type="file" data-other hidden onChange={(e) => { const [file] = e.target.files ?? []; e.target.value = ''; if (file) void compareWith(file) }} />}
+      <AnimatePresence initial={false}>{viewing && docs.length > 1 && active && <ViewerTabs key="tabs" docs={docs} active={active.id} onShow={showTab} onClose={askToClose} more={more} picked={pickedTabs} onPick={setPickedTabs} onOrder={(ids) => dispatch({ type: 'orderDocs', ids })} menuFor={tabMenu} />}</AnimatePresence>
       <div className="flex min-h-0 flex-1">
-        <ToolPanel actions={actions} />
+        <ToolPanel actions={actions} on={tool} />
         {/* With the first document opened the panels slide in from their sides, and with the last one closed back out; */}
         {/* what's there before and after lie over each other meanwhile, so neither is squeezed. (Not on a visit's start.) */}
         <div className="relative min-w-0 flex-1 overflow-hidden">
@@ -752,10 +932,10 @@ export function App() {
                   <motion.div variants={from(40, 0.14)} className="flex">
                     {room > 0 && <PreviewPanel layout={layout} level={level} leave={leaveTool} controls={controls} actionsFor={actionsFor} docs={toRead ? [toRead] : shown} room={room}
                       reading={toRead ? {
-                        spread, about: `${toRead.id} ${turn}`, head: <ReadingHead doc={toRead} />,
+                        spread, about: `${toRead.id} ${turn}`, head: <ReadingHead doc={toRead} more={docs.length < 2 ? more : undefined} />,
                         middle: <PageNumber doc={toRead} spread={spread} onGo={goToPage} />,
                         foot: <ReadingFoot spread={spread} onSpread={setSpread} paper={paper} onPaper={(to) => changeSmoothly(() => setPaper(to), false)} onTurn={(by) => setTurned((all) => ({ ...all, [toRead.id]: (all[toRead.id] ?? 0) + by }))} />,
-                      } : undefined} reveal={reveal} spots={spots} onSpotGone={(id) => setSpots((all) => all.filter((p) => p.id !== id))} tool={tool} onCrop={(crops) => dispatch({ type: 'crop', crops })} onMark={(ids, marks) => dispatch({ type: 'mark', ids, marks })} onProperties={(doc) => setAsking({ what: 'properties', id: doc.id })} onFill={(pageId, name, value) => dispatch({ type: 'fill', pageId, name, value })} signing={signing} onNeeded={() => showView('page')} onClearMarks={(without) => dispatch({ type: 'clearMarks', without })} onMarkup={(pageId, markups, without) => dispatch({ type: 'markup', pageId, markups, without })} onToolEnd={endTool} onGo={goTo} onLink={(url) => setAsking({ what: 'link', url })} />}
+                      } : undefined} reveal={reveal} spots={spots} onSpotGone={(id) => setSpots((all) => all.filter((p) => p.id !== id))} tool={tool} onLay={(pageId, over, made) => { if (kept) void keepSource(made).catch(notKept); dispatch({ type: 'lay', over: new Map([[pageId, over]]) }) }} onCrop={(crops) => dispatch({ type: 'crop', crops })} onMark={(ids, marks) => dispatch({ type: 'mark', ids, marks })} onProperties={(doc) => setAsking({ what: 'properties', id: doc.id })} onFill={(pageId, name, value) => dispatch({ type: 'fill', pageId, name, value })} signing={signing} onNeeded={() => showView('page')} onClearMarks={(without) => dispatch({ type: 'clearMarks', without })} onMarkup={(pageId, markups, without) => dispatch({ type: 'markup', pageId, markups, without })} onToolEnd={endTool} onGo={goTo} onLink={(url) => setAsking({ what: 'link', url })} onCode={(code) => setAsking({ what: 'code', code })} />}
                   </motion.div>
                 </motion.div>
               ) : loading ? (
@@ -768,6 +948,7 @@ export function App() {
                     <h1 className="text-xl font-semibold">{t(viewing ? 'emptyView' : 'emptyTitle')}</h1>
                     <p className="text-muted-foreground text-balance break-keep">{t(viewing ? 'emptyViewText' : 'emptyText')}</p>
                     <Button size="lg" className="mt-3" onClick={() => choose(VIEWING ? 'pdf' : 'any')}><FileUp /> {t('open')}</Button>
+                    {viewing && withExtension && <Button variant="outline" size="sm" onClick={more.address}><Link2 /> {t('address')}</Button>}
                     {/* (how else files get here: by the system, with the app; from the web, with the extension) */}
                     {viewing && installable && <Button variant="outline" size="sm" onClick={() => void installApp()}><MonitorDown /> {t('install')}</Button>}
                     {viewing && <p className="text-muted-foreground mt-4 text-xs leading-relaxed text-balance break-keep">{installable && `${t('installText')} `}{!withExtension && t('emptyViewWeb')}</p>}
@@ -822,6 +1003,14 @@ export function App() {
       <UnlockDialog locked={locked} onEnd={() => setLocked(null)} />
       <BreaksDialog docs={asking?.what === 'breaks' ? docs.filter((d) => asking.ids.includes(d.id)) : null} onCancel={() => setAsking(null)} onSave={(which) => { setAsking(null); void save(which, true) }} />
       <ProtectDialog doc={(asking?.what === 'protect' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} />
+      <OcrComing />
+      <FixDialog asked={toFix} onClose={() => setAsking(null)} onDo={(what) => void fixPages(what)} />
+      <FlattenDialog doc={(asking?.what === 'flatten' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} />
+      <CompressDialog doc={(asking?.what === 'compress' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} />
+      <PipelineDialog docs={asking?.what === 'pipeline' ? there : null} shown={state.shown} onClose={() => setAsking(null)} onRun={(run) => void runSteps(run)} />
+      <WebDialog pdf open={asking?.what === 'address'} onClose={() => setAsking(null)} onRead={(url) => void openAddress(url)} />
+      <WebDialog open={asking?.what === 'web'} onClose={() => setAsking(null)} onRead={(url) => { setAsking(null); toast.loading(t('webReading'), { id: 'web', duration: 90_000 }); readWeb(url) }} />
+      <CodeDialog code={asking?.what === 'code' ? asking.code : null} onClose={() => setAsking(null)} />
       <LinkDialog url={asking?.what === 'link' ? asking.url : null} onClose={() => setAsking(null)} />
       <ExportDialog
         docs={asking?.what === 'export' ? (asking.ids ? docs.filter((d) => asking.ids!.includes(d.id)) : shown) : null} picked={asking?.what === 'export' ? asking.picked : new Set()} onExport={(what) => void exportPages(what)} onClose={() => setAsking(null)}

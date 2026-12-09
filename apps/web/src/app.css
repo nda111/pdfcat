@@ -22,6 +22,9 @@
   &[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
 }
 
+/* All of it chosen (see all-text.ts) */
+[data-all-text] .text-layer span:not(.markedContent) { background: color-mix(in srgb, var(--primary) 28%, transparent); }
+
 /* Marks on pages: changed from elsewhere (not while they're dragged), they go from how they were to how they are */
 .morphs { transition: transform .22s var(--ease-out-soft), width .22s var(--ease-out-soft), height .22s var(--ease-out-soft), x .22s var(--ease-out-soft), y .22s var(--ease-out-soft), opacity .22s, color .2s, stroke-opacity .2s; }
 [data-still] .morphs { transition: none; }

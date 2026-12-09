@@ -1,13 +1,26 @@
+import { ButtonMenu } from '@pdfcat/ui/components/button-menu'
 import { Button } from '@pdfcat/ui/components/button'
 import { Segmented } from '@pdfcat/ui/components/segmented'
-import { BookOpen, ChevronLeft, ChevronRight, File as OnePage, Moon, NotebookText, RotateCcw, RotateCw, Sun, SunDim } from 'lucide-react'
+import { BookOpen, ChevronLeft, ChevronRight, File as OnePage, FileUp, Link2, Moon, NotebookText, Plus, RotateCcw, RotateCw, Sun, SunDim } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { OpenDocument } from './documents'
 import { t } from './i18n'
 import { usePageInSight, type Paper, type Spread } from './reading'
 
-/** Over what's read: which file it is */
-export const ReadingHead = ({ doc }: { doc: OpenDocument }) => <span data-reading-name className="text-foreground truncate text-sm font-semibold">{doc.name}</span>
+export type More = { file: () => void; address: () => void }
+/** Another file beside what's read: one of this computer's, or one on the web */
+export const OpenMore = ({ more, size, className }: { more: More; size: 'icon-xs' | 'icon-sm'; className?: string }) => (
+  <ButtonMenu label={t('viewerTabOpen')} items={[{ label: t('open'), icon: FileUp, shortcut: 'Ctrl+O', run: more.file }, { label: t('address'), icon: Link2, focuses: true, run: more.address }]}>
+    <Button variant="ghost" size={size} className={className} aria-label={t('viewerTabOpen')} title={t('viewerTabOpen')}><Plus /></Button>
+  </ButtonMenu>
+)
+/** Over what's read: which file it is, and another to be opened beside it */
+export const ReadingHead = ({ doc, more }: { doc: OpenDocument; more?: More }) => (
+  <span className="flex min-w-0 items-center gap-1">
+    <span data-reading-name className="text-foreground truncate text-sm font-semibold">{doc.name}</span>
+    {more && <OpenMore more={more} size="icon-xs" className="text-muted-foreground shrink-0" />}
+  </span>
+)
 
 /** Under it, in the middle: which page it is */
 export function PageNumber({ doc, spread, onGo }: { doc: OpenDocument; spread: Spread; onGo: (number: number) => void }) {

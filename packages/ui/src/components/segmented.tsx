@@ -4,7 +4,7 @@ import { cloneElement, useEffect, useLayoutEffect, useRef, useState, type Compon
 import { press } from '../lib/press'
 
 type Icon = ComponentType<{ className?: string }>
-/** Several kinds of it: a list its button is pulled down for, or pressed long, or once more when it's the one chosen */
+/** Several kinds of it: a list its button is pulled down for, or pressed long */
 export type Kinds = { label: string; /** how many there are side by side (1: each with its name) */ across: number; value: string; options: { value: string; label: string; icon: Icon }[]; onChoose: (value: string) => void }
 type Props<T extends string> = { label: string; value: T; options: { value: T; label: string; /** its tooltip, if that says more */ title?: string; icon: Icon; kinds?: Kinds }[]; className?: string; style?: React.CSSProperties; onChange: (value: T) => void }
 
@@ -85,8 +85,8 @@ function Pulled({ kinds: { label, across, value, options, onChoose }, on, onChan
       move: ({ x, y }) => setUnder(at(x, y)),
       click: () => {
         if (long) return // (it stays, to be clicked in)
-        if (on) setOpen(!was)
-        else onChange()
+        if (was) setOpen(false)
+        else onChange() // (the one chosen too: what that means is up to whoever has it)
       },
       drop: ({ x, y }) => {
         const chosen = at(x, y), r = button.getBoundingClientRect()

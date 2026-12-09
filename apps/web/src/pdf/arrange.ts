@@ -98,7 +98,8 @@ export async function arrange(files: ArrayBuffer[], { pages, base, derived, titl
     // (once all pages are there: one that's in twice is copied without them)
     if (markups?.length || without?.length) marking.push(() => {
       const made = annotate(context, catalog, now, markups ?? [], without ?? [], { ...place, rotate: was, ref }, written!, writer!, images)
-      for (const { name, field } of made) entered[name] = fields?.[field.name] ?? field.value
+      // (the buttons of a group have one value: which of them is on)
+      for (const { name, field } of made) if (field.type !== 'sign' && !(field.type === 'radio' && name in entered && entered[name] !== 'Off')) entered[name] = fields?.[field.name] ?? field.value
     })
     return ref
   })

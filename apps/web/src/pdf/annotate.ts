@@ -56,7 +56,8 @@ export function annotate(context: PDFContext, catalog: PDFDict, page: PDFDict, m
     const { left: l, top: t, width: w, height: h } = m.box, ends = [at(l, t), at(l + w, t + h)], was = m.annot ? named.get(m.annot) : undefined
     return [{ field: m, ...putField(context, catalog, m, { rect: [0, 1].flatMap((i) => [0, 1].map((k) => Math[i ? 'max' : 'min'](ends[0]![k]!, ends[1]![k]!))), page: ref, rotate, there: was instanceof PDFRef ? was : undefined }) }]
   })
-  const made = markups.filter((m) => m.kind !== 'other' && m.kind !== 'field').flatMap((m) => {
+  const redone = new Set<PDFObject>() // (those changed come in their order among the new ones: they may be over or under others by now)
+  const made = markups.filter((m) => m.kind !== 'other' && m.kind !== 'field').flatMap((m): PDFObject[] => {
     // From pt as it's shown; text that's turned has all its places turned
     const spin = (m.kind === 'text' || m.kind === 'picture') && m.turned ? turner(middleOf(m.box), m.turned, size) : null
     const pt = (p: Point) => { const part: Point = [p[0] / size.width, p[1] / size.height]; return at(...(spin ? spin(part) : part)) }, xy = (p: Point) => pt(p).map(n).join(' ')
@@ -169,12 +170,13 @@ export function annotate(context: PDFContext, catalog: PDFDict, page: PDFDict, m
     if (dict) {
       for (const key of STALE) dict.delete(N(key))
       for (const [key, value] of all.entries()) dict.set(key, value)
-      return []
+      redone.add(was!)
+      return [was!]
     }
     for (const [key, value] of Object.entries({ NM: PDFString.of(m.id), CreationDate: date, T: PDFHexString.fromText('pdfcat') })) all.set(N(key), value)
     return [context.register(all)]
   })
-  page.set(N('Annots'), context.obj([...there.filter((o) => !gone.has(o)), ...made, ...fields.flatMap((f) => (there.includes(f.ref) ? [] : f.ref))]))
+  page.set(N('Annots'), context.obj([...there.filter((o) => !gone.has(o) && !redone.has(o)), ...made, ...fields.flatMap((f) => (there.includes(f.ref) ? [] : f.ref))]))
   return fields
 }
 

@@ -30,19 +30,21 @@ const all = (): Kept => { try { return JSON.parse(localStorage.getItem(KEY) ?? '
 
 const names = new WeakMap<Source, Promise<string>>()
 /** What tells a file from others: its size, how it starts and how it ends */
+export async function fileId(blob: Blob) {
+  const part = 65_536, bytes = await new Blob([String(blob.size), blob.slice(0, part), blob.slice(Math.max(0, blob.size - part))]).arrayBuffer()
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
 function nameOf(source: Source) {
-  if (!names.has(source)) names.set(source, (async () => {
-    const { blob } = source, part = 65_536, bytes = await new Blob([String(blob.size), blob.slice(0, part), blob.slice(Math.max(0, blob.size - part))]).arrayBuffer()
-    return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('')
-  })())
+  if (!names.has(source)) names.set(source, fileId(source.blob))
   return names.get(source)!
 }
 export async function recallPlace(source: Source): Promise<Place | null> {
   const [page, down] = all()[await nameOf(source)] ?? []
   return page === undefined ? null : { page, down: down ?? 0 }
 }
-export async function keepPlace(source: Source, { page, down }: Place) {
-  const name = await nameOf(source), kept = all()
+/** (of a file that's open, or will be) */
+export async function keepPlace(source: Source | Blob, { page, down }: Place) {
+  const name = await (source instanceof Blob ? fileId(source) : nameOf(source)), kept = all()
   if (page || down > 0.02) kept[name] = [page, Math.round(down * 1000) / 1000, Date.now()]
   else delete kept[name]
   const last = Object.entries(kept).sort((a, b) => b[1][2] - a[1][2]).slice(0, MOST)

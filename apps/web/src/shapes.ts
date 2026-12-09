@@ -36,11 +36,11 @@ function rounded(x: number, y: number, w: number, h: number, rx: number, ry: num
 /** Those that aren't just stretched with their box: their corners stay as round, an arrow's head as pointed */
 export const KEEPS: readonly string[] = ['round', 'bubble', 'block']
 /** One that fills a box; `ratio`: how wide what it's in parts of is, for its height (round corners are as round across as down) */
-export function shapeIn(name: ShapeName, box: Box, ratio: number): Contour[] {
+export function shapeIn(name: ShapeName, box: Box, ratio: number, /** its corners, for its shorter side */ round = 0.2): Contour[] {
   const { left, top, width: w, height: h } = box, at = ([x, y]: Point): Point => [left + x * w, top + y * h], corners = STRAIGHT[name]
   if (corners) return [{ closed: true, nodes: corners.map((p) => ({ at: at(p) })) }]
   if (name === 'round' || name === 'bubble') {
-    const high = name === 'bubble' ? h * 0.78 : h, r = Math.min(w * ratio, high) * 0.2
+    const high = name === 'bubble' ? h * 0.78 : h, r = Math.min(w * ratio, high) * (name === 'round' ? round : 0.2)
     return [{ closed: true, nodes: rounded(left, top, w, high, r / ratio, r, name === 'bubble' ? [at([0.5, 0.78]), at([0.22, 1]), at([0.28, 0.78])] : []) }]
   }
   if (name === 'block') {

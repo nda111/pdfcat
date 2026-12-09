@@ -56,10 +56,10 @@ export function DropTarget({ over }: { over: Dragged | null }) {
       {over && (
         <motion.div
           key="drop" data-drop-target variants={fade} initial="hidden" animate="shown" exit="gone"
-          className="bg-background/90 pointer-events-none fixed inset-0 z-50 p-4 backdrop-blur-sm"
+          className="bg-background/45 pointer-events-none fixed inset-0 z-50 p-4"
         >
           <div className={cn('grid size-full place-items-center rounded-2xl border-2 border-dashed transition-colors duration-200', usable ? 'border-primary bg-primary/5' : 'border-input')}>
-            <motion.div variants={pop} className="flex flex-col items-center gap-2 text-center">
+            <motion.div variants={pop} className="bg-card flex flex-col items-center gap-2 rounded-2xl px-10 py-8 text-center shadow-lg">
               <motion.span
                 animate={usable ? { y: [0, -6, 0] } : { y: 0 }} transition={usable ? { duration: 1.4, repeat: Infinity, ease: 'easeInOut' } : undefined}
                 className={cn('mb-2 grid size-16 place-items-center rounded-full', usable ? 'bg-primary text-primary-foreground' : 'bg-secondary text-muted-foreground')}

@@ -1,5 +1,5 @@
 import { Button } from '@pdfcat/ui/components/button'
-import { ChoiceMenu } from '@pdfcat/ui/components/choice-menu'
+import { Select } from '@pdfcat/ui/components/select'
 import { ColorPicker } from '@pdfcat/ui/components/color-picker'
 import { Input } from '@pdfcat/ui/components/input'
 import { Segmented } from '@pdfcat/ui/components/segmented'
@@ -176,7 +176,8 @@ function Toggle({ label, on, icon: Icon, onChange }: { label: string; on: boolea
   return <Button type="button" variant="ghost" size="icon-sm" aria-pressed={on} aria-label={label} title={label} className={cn(on && 'bg-selected text-primary hover:bg-selected hover:text-primary')} onClick={() => onChange(!on)}><Icon /></Button>
 }
 
-function WatermarkFields({ value, onChange }: { value: Watermark; onChange: (value: Watermark) => void }) {
+/** (`plain`: text only) */
+export function WatermarkFields({ value, plain, onChange }: { plain?: boolean; value: Watermark; onChange: (value: Watermark) => void }) {
   const [missing, setMissing] = useState('')
   useEffect(() => {
     let gone = false
@@ -198,14 +199,14 @@ function WatermarkFields({ value, onChange }: { value: Watermark; onChange: (val
   }
   return (
     <>
-      <Segmented
+      {!plain && <Segmented
         label={t('watermark')} value={image ? 'image' : 'text'} options={[{ value: 'text', label: t('watermarkAsText'), icon: Type }, { value: 'image', label: t('watermarkAsImage'), icon: ImageIcon }]}
         onChange={(to) => {
           setImage(to === 'image')
           if (to === 'text') onChange({ ...value, picture: undefined })
           else file.current!.click()
         }}
-      />
+      />}
       <input
         ref={file} type="file" hidden data-watermark-file accept="image/png,image/jpeg,image/svg+xml,image/webp,image/gif,image/bmp,image/avif"
         onChange={(e) => {
@@ -242,7 +243,7 @@ const MARK = '[data-preview] [data-marks=watermark]'
 
 const PLACES = ['top left', 'top center', 'top right', 'bottom left', 'bottom center', 'bottom right'] as const
 
-function NumberingFields({ value, onChange }: { value: Numbering; onChange: (value: Numbering) => void }) {
+export function NumberingFields({ value, onChange }: { value: Numbering; onChange: (value: Numbering) => void }) {
   return (
     <>
       {/* a small page, with a spot at each place there is */}
@@ -256,9 +257,7 @@ function NumberingFields({ value, onChange }: { value: Numbering; onChange: (val
           </button>
         ))}
       </div>
-      <ChoiceMenu label={t('format')} value={value.format} options={FORMATS.map((f) => ({ value: f, label: labelOf(f, { n: 1, of: 12 }) }))} onChange={(format) => onChange({ ...value, format })}>
-        <Button type="button" variant="outline" size="sm" aria-label={t('format')}>{labelOf(value.format, { n: 1, of: 12 })} <ChevronDown /></Button>
-      </ChoiceMenu>
+      <Select label={t('format')} value={value.format} options={FORMATS.map((f) => ({ value: f, label: labelOf(f, { n: 1, of: 12 }) }))} onChange={(format) => onChange({ ...value, format })} className="h-8 text-sm" />
       <Field label={t('numberStart')}>
         <Input
           aria-label={t('numberStart')} type="number" min={0} max={99999} value={value.start} className="h-8 w-18"

@@ -20,11 +20,14 @@ with editor() as ed:
     page.get_by_role('option', name='1 페이지', exact=True).click(); page.keyboard.press('Delete'); page.wait_for_timeout(500)
     a = opened(button('뷰어로 열기').click); v = a.v; expect(a.sections).to_have_count(11); expect(v).to_have_title('책.pdf'); assert '#view/' in v.url and names() == ['둘.pdf', '책.pdf']; expect(v.get_by_role('group', name='페이지 보기의 크기').get_by_role('textbox', name='배율')).to_have_value('100'); assert abs(a.preview.first.bounding_box()['width'] - 400) < 2  # (300 pt, as big as on paper)
     for name in ('페이지 자르기', '나누기', '페이지 삭제', '뷰어로 열기'): expect(v.get_by_role('button', name=name, exact=True)).to_have_count(0)
-    a.preview.first.click(button='right', position={'x': 20, 'y': 60}); said = ' '.join(v.get_by_role('menuitem').all_text_contents()); assert '마크업' in said and '회전' not in said and '삭제' not in said, said; v.keyboard.press('Escape'); shot(v, 'viewer')
+    a.preview.first.click(button='right', position={'x': 20, 'y': 60}); said = ' '.join(v.get_by_role('menuitem').all_text_contents()); assert '마크업' in said and '시계 방향' not in said and '삭제' not in said, said; v.keyboard.press('Escape'); shot(v, 'viewer')
 
     # a section, a page's number, the keys
     a.sections.nth(6).click(); a.at(7); expect(v.locator('[data-outline][aria-current=true]')).to_contain_text('mark-H'); a.go(3); v.evaluate('document.activeElement.blur()'); v.keyboard.press('ArrowRight'); a.at(4)
     v.get_by_role('radio', name='페이지', exact=True).click(); expect(v.locator('[data-small="4"][aria-current=true]')).to_be_visible(); v.locator('[data-small="5"]').click(); a.at(5); v.get_by_role('radio', name='목차').click()
+
+    # the pages, small, only while the pointer is at that edge
+    small = v.locator('[data-minimap]'); expect(small).to_have_count(0); p = v.viewport_size; v.mouse.move(p['width'] - 5, 400); expect(small.locator('canvas').first).to_be_visible(); v.mouse.move(p['width'] - 400, 400); expect(small).to_have_count(0)
 
     # two beside each other, the first alone; dark; turned, with the document as it was
     v.get_by_role('radio', name='두 쪽 (첫 쪽은 표지)').click(); a.go(1); boxes = [a.preview.nth(i).bounding_box() for i in range(3)]; assert boxes[1]['y'] == boxes[2]['y'] > boxes[0]['y'] and boxes[0]['x'] > boxes[1]['x'], boxes
@@ -41,16 +44,35 @@ with editor() as ed:
     # opened for a file, it says that it's waiting for that, not that there's none; only once none comes
     c = Viewer(ctx.new_page()); c.v.goto(f'{home}#view/nobody-has-it'); expect(c.v.get_by_text('PDF를 여는 중')).to_be_visible(); expect(c.v.get_by_role('heading', name='읽을 PDF를 여세요')).to_have_count(0); expect(c.v.get_by_role('heading', name='읽을 PDF를 여세요')).to_be_visible(timeout=9000); c.v.close()
 
-    # a viewer with nothing in it, without the editor or the extension; another file than the one it has gets a window of its own
+    # a viewer with nothing in it, without the editor or the extension; other files there are tabs
     e = Viewer(ctx.new_page()); e.v.goto(f'{home}#view'); expect(e.v.get_by_role('heading', name='읽을 PDF를 여세요')).to_be_visible(); expect(e.v.get_by_text('먼저 내려받아 여세요')).to_be_visible(); shot(e.v, 'viewer-empty')
-    e.picker.set_input_files([file('이름.pdf', make_pdf(9))]); e.at(1); e.go(6); e.v.wait_for_timeout(800); e.picker.set_input_files([file('또.pdf', make_pdf(2))]); other = None
-    for _ in range(30):
-        other = next((q for q in ctx.pages if q.title() == '또.pdf'), None)
-        if other: break
-        ask = e.v.get_by_text('새 창에서 열립니다')
-        if ask.count() and e.v.get_by_role('button', name='파일 열기', exact=True).count(): e.v.get_by_role('button', name='파일 열기', exact=True).last.click()
-        e.v.wait_for_timeout(200)
-    assert other and e.v.title() == '이름.pdf' and len(names()) == 3, [q.title() for q in ctx.pages]
+    e.picker.set_input_files([file('이름.pdf', make_pdf(9))]); e.at(1); e.go(6); e.v.wait_for_timeout(800); tabs = e.v.get_by_role('tab'); assert tabs.count() == 0; e.picker.set_input_files([file('또.pdf', make_pdf(2))]); expect(tabs).to_have_count(2)
+    # each where it was read, with its own sections; the editor has nothing of it
+    expect(e.v).to_have_title('또.pdf'); e.at(1); shot(e.v, 'viewer-tabs'); tabs.first.click(); expect(e.v).to_have_title('이름.pdf'); e.at(6); expect(e.sections).to_have_count(9); e.v.evaluate('document.activeElement.blur()'); e.v.keyboard.press('Shift+ArrowRight'); expect(e.v).to_have_title('또.pdf'); assert len(names()) == 3
+    # turned to, it's where it was at once: no page of it is seen anywhere else, or coming
+    e.v.wait_for_timeout(900); e.v.evaluate("() => { window.seen = []; const t = performance.now(), look = () => { const all = [...document.querySelectorAll('[data-preview]')].map((p) => [p, p.getBoundingClientRect()]).filter(([, r]) => r.bottom > 130 && r.top < 600).map(([p, r]) => `${p.dataset.preview} ${Math.round(r.top)} ${Math.round(r.width)} ${getComputedStyle(p).opacity}`).join(); if (all !== seen.at(-1)) seen.push(all); if (performance.now() - t < 1200) requestAnimationFrame(look) }; look() }"); tabs.first.click(); e.v.wait_for_timeout(1300); seen = e.v.evaluate('seen'); assert len(seen) == 2 and all(seen), seen; tabs.nth(1).click(); e.at(1)
+    # (one fades into the other meanwhile, and nothing's left of that)
+    e.v.evaluate("() => { window.faded = []; const t = performance.now(), look = () => { const c = document.querySelector('[data-fading]'); if (c) faded.push(+getComputedStyle(c).opacity); if (performance.now() - t < 900) requestAnimationFrame(look) }; look() }"); tabs.first.click(); e.v.wait_for_timeout(1000); faded = e.v.evaluate('faded'); assert faded[0] == 1 and [f for f in faded if 0.1 < f < 0.9] and e.v.locator('[data-fading]').count() == 0, faded; tabs.nth(1).click(); e.at(1)
+    # one from the web takes the extension
+    e.v.get_by_role('button', name='파일을 탭으로 열기').click(); e.v.get_by_role('menuitem', name='주소로 열기').click(); expect(e.v.get_by_role('dialog')).to_contain_text('확장이 필요합니다'); e.v.keyboard.press('Escape'); expect(e.v.get_by_role('dialog')).to_have_count(0)
+    e.v.keyboard.press('b'); expect(e.v.locator('[data-compared]')).to_be_visible(); e.v.keyboard.press('Escape'); expect(e.v.get_by_role('dialog')).to_have_count(0); e.v.get_by_role('button', name='또.pdf 닫기').click(); expect(tabs).to_have_count(0); expect(e.v).to_have_title('이름.pdf'); e.at(6)
+
+    # many of them: the wheel goes along; picked with Shift and Ctrl; closed by Alt+W, the middle button, or the menu, the others gliding into their places
+    g = Viewer(ctx.new_page()); size = g.v.viewport_size; g.v.set_viewport_size({'width': 900, 'height': size['height']}); g.v.goto(f'{home}#view'); tabs = g.v.get_by_role('tab'); g.picker.set_input_files([file(f'{n}번째 파일입니다.pdf', make_pdf(n)) for n in range(1, 13)]); expect(tabs).to_have_count(12); g.v.wait_for_timeout(1200); strip = g.v.get_by_role('tablist'); at = strip.evaluate('e => e.scrollLeft'); assert at > 100, at; assert {round(c.bounding_box()['width']) for c in g.v.locator('[data-viewer-tab]').all()} == {96}; b = strip.bounding_box(); g.v.mouse.move(b['x'] + 200, b['y'] + 15); g.v.mouse.wheel(0, -300); g.v.wait_for_timeout(500); assert abs(strip.evaluate('e => e.scrollLeft') - max(0, at - 300)) < 3, (at, strip.evaluate('e => e.scrollLeft')); g.v.mouse.wheel(0, -3000); g.v.wait_for_timeout(500)
+    tabs.nth(1).click(); tabs.nth(3).click(modifiers=['Shift']); picked = g.v.locator('[data-picked]'); expect(picked).to_have_count(3); tabs.nth(2).click(modifiers=['Control']); expect(picked).to_have_count(2); tabs.nth(3).click(button='right'); expect(g.v.get_by_role('menuitem', name='탭 2개 닫기')).to_be_visible(); shot(g.v, 'viewer-tab-menu'); g.v.keyboard.press('Escape'); expect(g.v.get_by_role('menu')).to_have_count(0); g.v.keyboard.press('Alt+w'); expect(tabs).to_have_count(10); expect(picked).to_have_count(0); told = lambda: [x.inner_text().split('번')[0].strip() for x in tabs.all()]; assert told()[:3] == ['1', '3', '5'], told()
+    tabs.nth(1).click(); g.v.wait_for_timeout(500); g.v.evaluate("() => { window.lefts = []; const e = document.querySelectorAll('[data-viewer-tab]')[3], t = performance.now(), look = () => { lefts.push(e.getBoundingClientRect().left); if (performance.now() - t < 800) requestAnimationFrame(look) }; look() }"); g.v.keyboard.press('Alt+w'); g.v.wait_for_timeout(900); lefts = g.v.evaluate('lefts'); steps = [a - b for a, b in zip(lefts, lefts[1:])]; whole = lefts[0] - lefts[-1]; assert whole > 90 and min(steps) > -1 and abs(steps[-1]) < 1 and max(steps) < whole * 0.6, (whole, steps); assert told()[:3] == ['1', '5', '6'], told()
+    tabs.nth(2).click(button='right'); g.v.get_by_role('menuitem', name='오른쪽 탭 닫기').click(); expect(tabs).to_have_count(3); tabs.nth(0).click(button='right'); g.v.get_by_role('menuitem', name='다른 탭 닫기').click(); expect(tabs).to_have_count(0); expect(g.v).to_have_title('1번째 파일입니다.pdf'); g.v.set_viewport_size(size)
+    # the last one can be closed too; tabs are as wide as each other, dragged to other places (those picked together), and not picked any more once something else is pressed
+    g.v.keyboard.press('Alt+w'); expect(g.v.locator('[data-preview]')).to_have_count(0); expect(g.v.get_by_role('heading', name='읽을 PDF를 여세요')).to_be_visible(); told = g.v.locator('[data-sonner-toast]').filter(has_text='닫았습니다'); expect(told).to_be_visible(); told.get_by_role('button', name='다시 열기').click(); expect(g.v.locator('[data-preview]').first).to_be_visible(); g.v.keyboard.press('Alt+w'); expect(g.v.locator('[data-preview]')).to_have_count(0)
+    g.picker.set_input_files([file(n, make_pdf(2)) for n in ('가.pdf', '나 Rethinking_Mixout_for_Robust_Fine-Tuning of Vision Foundation Models.pdf', '다.pdf', '라.pdf', '마.pdf')]); expect(tabs).to_have_count(5); g.v.wait_for_timeout(900); cells = g.v.locator('[data-viewer-tab]'); boxes = [c.bounding_box() for c in cells.all()]; assert {round(b['width']) for b in boxes} == {200}, boxes; order = lambda: ''.join(x.inner_text().strip()[0] for x in tabs.all())
+    def drag(a, b):
+        p, q = cells.nth(a).bounding_box(), cells.nth(b).bounding_box(); g.v.mouse.move(p['x'] + 60, p['y'] + 15); g.v.mouse.down(); to = q['x'] + 60 + (30 if b > a else -30)
+        for i in range(1, 25): g.v.mouse.move(p['x'] + 60 + (to - p['x'] - 60) * i / 24, p['y'] + 15); g.v.wait_for_timeout(25)
+        if (a, b) == (0, 3): shot(g.v, 'viewer-tab-drag'); g.v.wait_for_timeout(500); some = [c.bounding_box()['x'] for c in g.v.locator('[data-dragged]').all()]; assert len(some) == 2 and abs(abs(some[0] - some[1]) - 200) < 3, some # (side by side while they're dragged)
+        g.v.mouse.up(); g.v.wait_for_timeout(700)
+    b = cells.nth(0).bounding_box(); g.v.mouse.move(b['x'] + 60, b['y'] + 15); g.v.mouse.down(); expect(g.v).to_have_title('가.pdf'); g.v.mouse.up(); drag(0, 2); assert order() == '나다가라마', order(); drag(4, 0); assert order() == '마나다가라', order()
+    tabs.nth(0).click(); tabs.nth(2).click(modifiers=['Control']); expect(picked).to_have_count(2); drag(0, 3); assert order() == '나가라마다', order(); expect(picked).to_have_count(2); g.v.wait_for_timeout(900); assert [round(c.bounding_box()['x'] - boxes[0]['x']) for c in cells.all()] == [0, 200, 400, 600, 800]
+    g.v.mouse.click(700, 500); expect(picked).to_have_count(0); expect(tabs).to_have_count(5); tabs.nth(3).click(); g.v.keyboard.press('Alt+ArrowLeft'); assert order() == '나가마라다', order(); shot(g.v, 'viewer-tab-widths'); g.v.close()
 
     # (what's in a file tells it, not its name)
     f = Viewer(ctx.new_page()); f.v.goto(f'{home}#view'); f.picker.set_input_files([file('이름이 다름.pdf', make_pdf(9))]); f.at(6); expect(f.v.get_by_text('6 페이지부터 이어서 봅니다')).to_be_visible()

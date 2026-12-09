@@ -43,3 +43,9 @@ export const useMarksInFiles = () => void useSyncExternalStore((tell) => {
   listeners.add(tell)
   return () => void listeners.delete(tell)
 }, () => version)
+
+/** The picture, made here or its file's, that's in a place for a signature; its file's is told by its name there */
+export function signedIn(page: Page, { left, top, width, height }: { left: number; top: number; width: number; height: number }): Markup | undefined {
+  const there = [...marksInFile(page).filter((m) => !page.without?.includes(m.annot!)), ...(page.markups ?? [])]
+  return there.findLast((m) => (m.kind === 'picture' || (m.kind === 'other' && !m.form)) && Math.abs(m.box.left + m.box.width / 2 - left - width / 2) < width / 2 && Math.abs(m.box.top + m.box.height / 2 - top - height / 2) < height / 2)
+}

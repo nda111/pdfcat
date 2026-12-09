@@ -34,7 +34,8 @@ export async function fileToPdf(file: File, progress: (done: number) => void, si
   frame.tabIndex = -1
   frame.ariaHidden = 'true'
   const office = /\.(docx|pptx|xlsx)$/i.exec(file.name)?.[1]!?.toLowerCase()
-  const inner = A4.width - 2 * EDGE
+  // (a web page is as wide as it was in its window, then made as small as the paper)
+  const own = !office && (/\.html?$/i.test(file.name) || file.type === 'text/html') ? Number(/<meta name="pdfcat-page" content="(\d+)"/.exec(await file.slice(0, 2_000_000).text())?.[1] ?? 0) : 0, edge = own ? 38 : EDGE, inner = own || A4.width - 2 * EDGE
   frame.style.cssText = `position: fixed; right: 100%; top: 0; width: ${office ? 1600 : inner}px; height: ${office ? 1200 : A4.height - 2 * EDGE}px; border: 0; visibility: hidden`
   if (office) frame.srcdoc = `<!doctype html><meta charset="utf-8">${SEALED}<body>`
   else {
@@ -57,7 +58,7 @@ export async function fileToPdf(file: File, progress: (done: number) => void, si
     else if (office === 'xlsx') leaves = await (await import('./xlsx')).drawXlsx(file, page, wear)
     else {
       await wear(true)
-      leaves = [{ element: page.body, ...A4, margins: [EDGE, EDGE, EDGE, EDGE] }]
+      leaves = [{ element: page.body, ...A4, margins: [edge, edge, edge, edge] }]
     }
     await page.fonts.ready
     await Promise.all([...page.images].map((image) => there(image).catch(() => {}))) // (one that's missing is left out)
@@ -78,7 +79,7 @@ async function draw(page: Document, { element, width, height, margins = [0, 0, 0
   const [top, right, bottom, left] = margins, inner = { width: width - left - right, height: height - top - bottom }
   // (wider than the paper, it's made smaller: as printing does)
   const wide = Math.max(1, Math.ceil(whole ? Math.max(box.width, page.documentElement.scrollWidth) : Math.max(box.width, margins.some(Boolean) ? element.scrollWidth : 0)))
-  const high = Math.max(1, Math.ceil(whole ? box.height : Math.max(box.height, margins.some(Boolean) ? element.scrollHeight : 0)))
+  const high = Math.max(1, Math.ceil(whole ? Math.max(box.height, page.documentElement.scrollHeight > page.documentElement.clientHeight ? page.documentElement.scrollHeight : 0) : Math.max(box.height, margins.some(Boolean) ? element.scrollHeight : 0)))
   const shrink = Math.min(1, inner.width / wide), room = inner.height / shrink
   const cuts = margins.some(Boolean) || high > height * 1.03 ? breaks(page, element, box, high, room) : [0, height]
   const { words, links } = textOf(page, element, box, dressed)

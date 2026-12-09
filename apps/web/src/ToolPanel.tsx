@@ -15,18 +15,21 @@ import { useKept } from './kept'
 import { VIEWING } from './windows'
 
 type Group = { title: TextKey; tools: CommandId[] }
-const READING: Group[] = [{ title: 'reading', tools: ['markup', 'sign', 'ocr'] }, { title: 'review', tools: ['references', 'hidden', 'compare'] }, { title: 'document', tools: ['print'] }]
+const READING: Group[] = [{ title: 'reading', tools: ['markup', 'sign', 'tilt'] }, { title: 'scans', tools: ['scan', 'ocr', 'ocrReview'] }, { title: 'review', tools: ['compare', 'references', 'hidden'] }, { title: 'document', tools: ['print'] }]
+// (from what's done most, and first, to what's done with it in the end. Quarter turns are by their keys, and in the pages' menu.)
 const EDITING: Group[] = [
-  { title: 'organize', tools: ['rotateLeft', 'rotateRight', 'remove', 'extract', 'split', 'merge'] },
-  { title: 'edit', tools: ['markup', 'crop', 'watermark', 'numbering'] },
-  { title: 'convert', tools: ['makePdf', 'exportAs', 'ocr'] },
-  { title: 'review', tools: ['references', 'hidden', 'compare'] },
-  { title: 'security', tools: ['sign', 'protect'] },
+  { title: 'organize', tools: ['merge', 'split', 'extract', 'remove', 'tilt', 'crop'] },
+  { title: 'edit', tools: ['markup', 'sign', 'watermark', 'numbering'] },
+  { title: 'scans', tools: ['scan', 'ocr', 'ocrReview'] },
+  { title: 'convert', tools: ['makePdf', 'web', 'exportAs'] },
+  { title: 'document', tools: ['compress', 'flatten', 'protect'] },
+  { title: 'review', tools: ['compare', 'references', 'hidden'] },
+  { title: 'automate', tools: ['pipeline'] },
 ]
 const OPEN = 232, FOLDED = 56
 
 /** The tools; one that can't be used now (nothing selected to use it on) is off. Folded, there are their icons, where they were. */
-export function ToolPanel({ actions }: { actions: Actions }) {
+export function ToolPanel({ actions, on }: { actions: Actions; /** the one in hand: pressed again, it's put away */ on: CommandId | null }) {
   const [about, setAbout] = useState(false), [scrolled, setScrolled] = useState(false)
   const [shown, setShown] = useKept<'open' | 'folded'>('tools', 'open')
   const open = shown === 'open', lang = useLang()
@@ -85,7 +88,7 @@ export function ToolPanel({ actions }: { actions: Actions }) {
                 const { label, icon: Icon, shortcut } = COMMANDS[id]
                 return (
                   <Button
-                    key={id} variant="ghost" className="w-full justify-start gap-2.5 overflow-hidden px-3!" aria-label={t(label)} title={`${t(label)} (${shortcut})`} disabled={!actions[id]} onClick={actions[id]}
+                    key={id} variant="ghost" aria-pressed={on === id || undefined} className={cn('w-full justify-start gap-2.5 overflow-hidden px-3!', on === id && 'bg-selected text-primary hover:bg-selected hover:text-primary')} aria-label={t(label)} title={`${t(label)} (${shortcut})`} disabled={!actions[id]} onClick={actions[id]}
                   >
                     <Icon /> <span className={fades}>{t(label)}</span>
                   </Button>

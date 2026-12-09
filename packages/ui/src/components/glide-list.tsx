@@ -11,6 +11,8 @@ const STEP = 200 // (looked at again only every so far)
 export type GlideListHandle = {
   /** Moves every item by this much at once, wherever it is on its way, to glide on from there: for when the list itself has moved */
   shift(by: number): void
+  /** The scroller was put somewhere else just now: what's in sight there is in the page before that's seen */
+  look(): void
 }
 type Shift = (by: number) => void
 
@@ -42,7 +44,6 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
   const before = useRef<{ keys: Set<string>; jump: string } | null>(null)
   const shifts = useRef(new Set<Shift>())
   const keys = new Set(items.map((i) => i.key))
-  useImperativeHandle(ref, () => ({ shift: (by) => shifts.current.forEach((shift) => shift(by)) }), [])
 
   const look = () => {
     if (!scroller.current || !box.current) return
@@ -50,6 +51,7 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
     const from = Math.floor((view.top - top - MARGIN) / STEP) * STEP, to = Math.ceil((view.bottom - top + MARGIN) / STEP) * STEP
     setRange((now) => (now.from === from && now.to === to ? now : { from, to }))
   }
+  useImperativeHandle(ref, () => ({ shift: (by) => shifts.current.forEach((shift) => shift(by)), look }), [])
   useLayoutEffect(() => {
     before.current = { keys, jump }
     look()

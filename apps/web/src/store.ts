@@ -48,7 +48,7 @@ function withView(to: State, { selected, ...view }: View): State {
 
 /** The files that come with a change, which other tabs don't have yet */
 const broughtBy = (action: Action): Source[] =>
-  (action.type === 'open' ? [action.doc.baseId] : action.type === 'lay' ? [...new Set([...action.over.values()].map((o) => o.sourceId))] : []).flatMap((id) => getSource(id) ?? [])
+  (action.type === 'open' ? [action.doc.baseId] : action.type === 'replace' ? [...new Set([...action.pages.values()].flatMap((p) => [p.sourceId, ...(p.over ? [p.over.sourceId] : [])]))] : action.type === 'lay' ? [...new Set([...action.over.values()].map((o) => o.sourceId))] : []).flatMap((id) => getSource(id) ?? [])
 
 const later = (a: Change, b: Change) => a.clock - b.clock || (a.tab < b.tab ? -1 : 1)
 const remember = (change: Change, before: State) => { recent = [...recent.slice(-49), { change, before }] }

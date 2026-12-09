@@ -6,7 +6,7 @@ const SAME = 700 // (ms: the same thing changed again within that is one step: a
 
 /**
  * Undo and Redo within a tool, for what's chosen there and not done to the pages yet; gone once the tool is. `what` tells what was
- * changed, so that going on with that is the same step.
+ * changed, so that going on with that is the same step ('': it's one by itself).
  */
 export function useToolSteps<T>(on: boolean, now: T, go: (to: T) => void) {
   const past = useRef<Step<T>[]>([]), future = useRef<Step<T>[]>([]), was = useRef(on)
@@ -17,7 +17,7 @@ export function useToolSteps<T>(on: boolean, now: T, go: (to: T) => void) {
   }
   const note = (what: string) => {
     const last = past.current.at(-1), time = performance.now()
-    if (last?.what === what && time - last.time < SAME && !future.current.length) last.time = time
+    if (what && last?.what === what && time - last.time < SAME && !future.current.length) last.time = time
     else past.current.push({ value: now, what, time })
     future.current = []
   }
@@ -28,7 +28,7 @@ export function useToolSteps<T>(on: boolean, now: T, go: (to: T) => void) {
     go(step.value)
     return true
   }
-  return { /** call right before a change */ note, undo: () => move(past.current, future.current), redo: () => move(future.current, past.current), count: () => past.current.length }
+  return { /** call right before a change */ note, undo: () => move(past.current, future.current), redo: () => move(future.current, past.current), count: () => past.current.length, ahead: () => future.current.length }
 }
 /** Ctrl+Z and the like, for a tool; `act` tells whether it was for that */
 export function useUndoKeys(on: boolean, act: (which: 'undo' | 'redo') => boolean) {

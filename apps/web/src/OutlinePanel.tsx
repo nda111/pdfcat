@@ -1,3 +1,4 @@
+import { CrossFade } from '@pdfcat/ui/components/cross-fade'
 import { Button } from '@pdfcat/ui/components/button'
 import { GlideList, type Placed } from '@pdfcat/ui/components/glide-list'
 import { ScrollArea, type ScrollAreaHandle } from '@pdfcat/ui/components/scroll-area'
@@ -67,13 +68,13 @@ export function OutlinePanel({ doc, onGo }: { doc: OpenDocument; onGo: Go }) {
       )}
     >
       {(width) => (
-        <div className="relative min-h-0 flex-1">
+        <CrossFade of={doc.id} ready={(box) => !box.querySelector('[data-spinner]')} className="relative min-h-0 flex-1">
         <AnimatePresence initial={false}>
           <motion.div key={shown === 'pages' ? 'pages' : now ? 'sections' : 'reading'} variants={fade} initial="hidden" animate="shown" exit="gone" className="absolute inset-0 flex flex-col">
             {shown === 'pages' ? <Small doc={doc} width={width} onGo={onGo} /> : now ? <Sections key={now.doc} doc={doc} rows={now.rows} onGo={onGo} /> : <span className="text-muted-foreground flex items-center gap-2.5 px-4 py-3 text-xs"><Spinner className="size-4" /> {t('outlineReading')}</span>}
           </motion.div>
         </AnimatePresence>
-        </div>
+        </CrossFade>
       )}
     </SidePanel>
   )

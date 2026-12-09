@@ -4,7 +4,12 @@ import { isAlways, setAlways } from '../../always'
 const say = (name: string) => browser.i18n.getMessage(name as never), sites = document.querySelector<HTMLButtonElement>('#sites')!, files = document.querySelector<HTMLButtonElement>('#files')!
 document.documentElement.lang = browser.i18n.getUILanguage()
 for (const e of document.querySelectorAll<HTMLElement>('[data-say]')) e.textContent = say(e.dataset.say!)
-document.title = say('setupTitle')
+// (its name in its own colour)
+const title = document.querySelector('h1')!, name = document.createElement('span')
+name.className = 'name'
+name.textContent = 'pdfcat'
+title.replaceChildren(...title.textContent!.split('pdfcat').flatMap((part, i) => (i ? [name, part] : [part])))
+document.title = say('settings')
 
 const CHECK = 'M20 6 9 17l-5-5', still = matchMedia('(prefers-reduced-motion: reduce)'), soft = 'cubic-bezier(.35, .1, .15, 1)'
 /** What a button says: switched on or off, the one fades into the other, the button goes to its size, and the tick is drawn */

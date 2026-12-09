@@ -1,5 +1,5 @@
 // The editor, and the viewer: the same app, told apart by the address for as long as the page is there. The editor has many documents, the same ones in
-// every tab of it. A viewer has one file, and a window of its own with all that belongs to it: what's kept for it is under its own name, so nothing that's
+// every tab of it. A viewer is opened with one file, in a window of its own with all that belongs to it (others opened there are tabs of it): what's kept for it is under its own name, so nothing that's
 // read is in the editor. From one to the other only a file goes, when that's asked for, as it is at that moment.
 import type { LockInfo } from './pdf/protect'
 import type { Signature } from './pdf/signs'
@@ -43,7 +43,9 @@ listenFor((data, say) => {
 })
 /** Opens a window with a file in it (right after a click: the browser lets no others be opened). False: it didn't let it. */
 export function openWindow(mode: 'view' | 'edit', make: () => Promise<Handed>): boolean {
-  const id = crypto.randomUUID(), opened = window.open(`${location.pathname}#${mode}/${id}`, mode === 'edit' ? 'pdfcat-editor' : '_blank')
+  const id = crypto.randomUUID(), url = `${location.pathname}#${mode}/${id}`
+  // (from the installed app, the browser opens it in a window of the app; from a tab, in a tab: see README)
+  const opened = window.open(url, mode === 'edit' ? 'pdfcat-editor' : '_blank')
   if (!opened) return false
   const file = make()
   file.catch(console.error)

@@ -5,7 +5,9 @@ import { cn } from 'cn'
 import { X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { calm } from './calm'
 import { t } from './i18n'
+import { isQr, useCodes, type Code } from './pdf/codes'
 import { seenLinks } from './pdf/named'
 import { layText, type PageLink, type Source } from './pdf/source'
 
@@ -17,8 +19,9 @@ export function TextLayer({ source, index, width }: LayerProps & { width: number
   useEffect(() => {
     const stop = new AbortController(), element = layer.current!
     // (not for pages only scrolled past)
-    const timer = setTimeout(() => {
-      layText(source, index, element, stop.signal).catch((e) => { if (!stop.signal.aborted) console.error(e) })
+    const timer = setTimeout(async () => {
+      await calm()
+      if (!stop.signal.aborted) layText(source, index, element, stop.signal).catch((e) => { if (!stop.signal.aborted) console.error(e) })
     }, 120)
     return () => {
       clearTimeout(timer)
@@ -44,6 +47,8 @@ export function LinkLayer({ source, index, onFollow, onPeek }: LayerProps & { on
     let gone = false
     const timer = setTimeout(async () => {
       try {
+        await calm()
+        if (gone) return
         const found = await seenLinks(source, index)
         if (!gone) setLinks(found)
       } catch (e) {
@@ -109,3 +114,16 @@ export const FlashLayer = ({ parts, time }: { parts?: Spot['parts']; time?: numb
     {parts.map((p, i) => <span key={i} className="absolute rounded-[3px] bg-[#ffec9e]" style={{ left: `${p.left * 100}%`, top: `${p.top * 100}%`, width: `${p.width * 100}%`, height: `${p.height * 100}%` }} />)}
   </motion.div>
 )
+
+/** The codes on a page (QR, bars), as links are: what's in one is told, and opened or copied once it's clicked */
+export function CodeLayer({ source, index, onOpen }: LayerProps & { onOpen: (code: Code) => void }) {
+  const down = useRef({ x: 0, y: 0 }), part = (n: number) => `${n * 100}%`
+  return useCodes(source, index).map((c, i) => (
+    <button
+      key={i} type="button" data-link data-code={c.format} aria-label={`${t(isQr(c.format) ? 'codeQr' : 'codeBars')}: ${c.text}`} title={`${t(isQr(c.format) ? 'codeQr' : 'codeBars')}\n${c.text.length > 300 ? `${c.text.slice(0, 300)}…` : c.text}`}
+      onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY } }} onClick={(e) => { if (e.detail === 0 || Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) < 4) onOpen(c) }}
+      className="focus-visible:ring-ring hover:bg-primary/12 hover:ring-primary/50 animate-in fade-in absolute cursor-pointer rounded-[3px] ring-1 ring-transparent transition-[background-color,box-shadow] duration-200 outline-none focus-visible:ring-2"
+      style={{ left: part(c.part.left), top: part(c.part.top), width: part(c.part.width), height: part(c.part.height) }}
+    />
+  ))
+}

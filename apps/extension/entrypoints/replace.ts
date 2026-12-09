@@ -1,25 +1,39 @@
 // In every page, once the user has made pdfcat what PDFs are opened with (see always.ts): where the page is a PDF, pdfcat's viewer is shown in place of the
 // browser's own. The address stays what it is, and so do going back, loading again and what's signed in. The file is read by the background, from here.
 // What can't be shown so is left as the browser shows it.
-import { EDITOR_URL } from '../editor'
+import { EDITOR_URL, nameOf } from '../editor'
 
 // (Not a content script by name: the build would have the extension ask for all sites as it's installed.)
 export default defineUnlistedScript({
   main() {
     if (document.contentType !== 'application/pdf' || window.top !== window) return
+    // (it couldn't be shown a moment ago: the browser's own viewer has it, this once)
+    const not = `pdfcat not ${location.href}`
+    try {
+      if (sessionStorage.getItem(not)) return sessionStorage.removeItem(not)
+    } catch { /* not allowed there */ }
     // (loaded again, the same viewer: with what wasn't saved in it)
     const key = `pdfcat ${location.href}`
     let id: string = crypto.randomUUID()
     try {
       sessionStorage.setItem(key, (id = sessionStorage.getItem(key) ?? id))
     } catch { /* not allowed there */ }
-    const frame = document.createElement('iframe')
+    // (what tells this page's viewer from the one before it was loaded again, which may speak up late)
+    const frame = document.createElement('iframe'), mine = (frame.name = `pdfcat ${crypto.randomUUID()}`)
     frame.src = `${EDITOR_URL}#view/${id}`
     frame.allow = 'clipboard-read; clipboard-write; fullscreen'
     frame.style.cssText = 'position: fixed !important; inset: 0 !important; z-index: 2147483647 !important; width: 100% !important; height: 100% !important; border: 0 !important; margin: 0 !important; background: light-dark(#f4f2ef, #18171a); color-scheme: light dark'
     // (a page may let nothing from elsewhere be shown in it: that's told at once, rather than waited for)
-    document.addEventListener('securitypolicyviolation', (e) => { if (EDITOR_URL.startsWith(e.blockedURI) || e.blockedURI.startsWith(EDITOR_URL)) void browser.runtime.sendMessage({ type: 'blocked' }).catch(() => {}) })
+    document.addEventListener('securitypolicyviolation', (e) => { if (EDITOR_URL.startsWith(e.blockedURI) || e.blockedURI.startsWith(EDITOR_URL)) void browser.runtime.sendMessage({ type: 'blocked', frame: mine }).catch(() => {}) })
+    // (the file's name, as it is there; the browser's own viewer gives the title in the file once it has read it)
+    const empty = document.createElement('body'), name = nameOf(location.href), called = () => { if (document.title !== name) document.title = name }, titles = new MutationObserver(() => {
+      // (and it isn't to begin with it at all: it would give the page another name, and read the file a second time)
+      if (document.body && document.body !== empty) document.body.replaceWith(empty) // (it's in there, where it can't be seen from here)
+      called()
+    })
+    titles.observe(document, { childList: true, subtree: true, characterData: true })
     const put = () => {
+      called()
       if (!document.documentElement) return false
       document.documentElement.append(frame)
       return true
@@ -28,14 +42,19 @@ export default defineUnlistedScript({
       const waiting = new MutationObserver(() => { if (put()) waiting.disconnect() })
       waiting.observe(document, { childList: true })
     }
-    browser.runtime.onMessage.addListener((message: { type: string; name?: string }) => {
+    browser.runtime.onMessage.addListener((message: { type: string }) => {
       if (message.type === 'shown') {
-        document.body?.remove() // (with the browser's own viewer, which would go on under it)
-        document.title = message.name ?? document.title
+        called()
         frame.focus()
       }
-      if (message.type === 'not shown') frame.remove()
+      if (message.type === 'not shown') {
+        titles.disconnect()
+        try {
+          sessionStorage.setItem(not, '1')
+          location.reload()
+        } catch { frame.remove() }
+      }
     })
-    void browser.runtime.sendMessage({ type: 'replace' }).catch(() => frame.remove())
+    void browser.runtime.sendMessage({ type: 'replace', frame: mine }).catch(() => frame.remove())
   },
 })

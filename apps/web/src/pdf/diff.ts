@@ -4,12 +4,13 @@ import type { OpenDocument, Page } from '../documents'
 import { tIn, type Lang } from '../i18n'
 import { loadFor, shownSizeOf, textWidth, type Extra } from '../marks'
 import { quarters, turnedOn, wrapped, type Markup } from '../markup'
+import { shapeIn } from '../shapes'
 import type { Compared, Change } from './compare'
 import type { Part } from './find'
 import { build } from './save'
 import { getSource } from './source'
 
-const ADDED = '#8fe3a8', GONE = '#ffb1a8', RED = '#c3170f', DIM = '#6b645d', PAPER = '#f7f5f2', LINE = '#d6d0c8'
+const ADDED = '#8fe3a8', GONE = '#ffb1a8', RED = '#c3170f', DIM = '#6b645d', FRAME = '#2f62e0', PAPER = '#f7f5f2', LINE = '#d6d0c8'
 const SIDE = 176, PAD = 12, LEADING = 1.35, GAP = 7
 type Of = Pick<OpenDocument, 'name' | 'pages' | 'baseId'>
 type Entry = { change: Change; text: string; x: number; y: number; high: number }
@@ -35,7 +36,9 @@ export async function diffPdf(before: Of, after: Of, { changes, rows, gone }: Co
       continue
     }
     const page = after.pages[row.after]!, size = shownSizeOf(page, getSource(page.sourceId)!), lines: Extra['lines'] = [], rules: Extra['rules'] = [paper(size)], markups: Markup[] = []
-    const added = changes.flatMap((c) => c.after?.at.flatMap((a) => (a.page === row.after ? a.parts : [])) ?? [])
+    const added = changes.flatMap((c) => (c.look ? [] : (c.after?.at.flatMap((a) => (a.page === row.after ? a.parts : [])) ?? []))), file = getSource(page.sourceId)!.sizes[page.index]!
+    // (what looks otherwise has a frame around it)
+    for (const c of changes) if (c.look) for (const part of c.after?.at.flatMap((a) => (a.page === row.after ? a.parts : [])) ?? []) markups.push({ id: crypto.randomUUID(), kind: 'shape', shape: 'rect', color: FRAME, opacity: 1, time: Date.now(), width: 1, contours: shapeIn('rect', part, file.width / file.height) })
     if (added.length) markups.push(marked(added, ADDED, ''))
     // What each page begins with beside it: what the colours are (and whose they are, on the first)
     let top = 20
@@ -49,11 +52,14 @@ export async function diffPdf(before: Of, after: Of, { changes, rows, gone }: Co
       tell(`${before.name} → ${after.name}`, DIM)
       tell(t('diffAdded'), DIM, ADDED)
       tell(t('diffGone'), DIM, GONE)
+      if (changes.some((c) => c.look)) tell(t('diffLook'), DIM, FRAME)
       top += 6
     }
     const entries = changes.flatMap((change): Entry[] => {
+      const set = change.look === 'set' ? change.after?.at[0] : undefined
+      if (set?.page === row.after && set!.parts[0]) { const at = shownAt(page, set!.parts[0]); return [{ change, text: `${change.before!.set} → ${change.after!.set}`, x: at.left, y: (at.top + at.bottom) / 2, high: at.bottom - at.top }] }
       if (!change.before || change.spot?.page !== row.after || change.before.at.every((a) => whole.has(a.page))) return []
-      const at = shownAt(page, change.spot.part), text = change.before.text
+      const at = shownAt(page, change.spot.part), text = change.look ? t(change.after ? 'diffLookOther' : 'diffLookGone') : change.before.text
       // (right after what's before it, or at the start of what came instead)
       return [{ change, text, x: change.after || change.spot.start ? at.left : at.right, y: (at.top + at.bottom) / 2, high: at.bottom - at.top }]
     }).sort((a, b) => a.y - b.y || a.x - b.x)
@@ -74,8 +80,8 @@ export async function diffPdf(before: Of, after: Of, { changes, rows, gone }: Co
       const y = ys[i]!, x = size.width + PAD
       sets[i]!.lines.forEach((text, k) => {
         const at = y + (k + 0.5) * big * LEADING
-        lines.push({ ...plain, text, x, y: at, size: big, color: RED })
-        rules.push({ x0: x, y0: at, x1: x + textWidth(text.trimEnd(), big), y1: at, width: 0.5, color: RED })
+        lines.push({ ...plain, text, x, y: at, size: big, color: e.change.look ? FRAME : RED })
+        if (!e.change.look) rules.push({ x0: x, y0: at, x1: x + textWidth(text.trimEnd(), big), y1: at, width: 0.5, color: RED })
       })
       // (a stroke where it was, and a line from there)
       const low = e.y + e.high / 2

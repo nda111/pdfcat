@@ -1,5 +1,5 @@
 """What the editor's tests share: the built editor in Chromium, and what's done in it again and again. Each test starts with a browser of its own."""
-import contextlib, functools, http.server, io, pathlib, shutil, sys, tempfile, threading
+import contextlib, functools, re, http.server, io, os, pathlib, shutil, sys, tempfile, threading, time
 from playwright.sync_api import expect, sync_playwright
 from pypdf import PdfWriter
 from pypdf.annotations import Link
@@ -44,8 +44,38 @@ def file(name, data, mime='application/pdf'):
     return {'name': name, 'mimeType': mime, 'buffer': data}
 
 
+def scans(pictures):
+    """A PDF with a picture on each page"""
+    objects = {1: b'<</Type/Catalog/Pages 2 0 R>>', 2: f'<</Type/Pages/Count {len(pictures)}/Kids[{" ".join(f"{3 + 4 * i} 0 R" for i in range(len(pictures)))}]>>'.encode()}
+    for i, (jpeg, w, h) in enumerate(pictures):
+        k, pw, ph = 3 + 4 * i, w * 72 / 150, h * 72 / 150; code = f'q {pw} 0 0 {ph} 0 0 cm /I Do Q'.encode()
+        objects[k] = f'<</Type/Page/Parent 2 0 R/MediaBox[0 0 {pw} {ph}]/Resources<</XObject<</I {k + 1} 0 R>>>>/Contents {k + 2} 0 R/Annots[{k + 3} 0 R]>>'.encode()
+        objects[k + 1] = f'<</Type/XObject/Subtype/Image/Width {w}/Height {h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length {len(jpeg)}>>stream\n'.encode() + jpeg + b'\nendstream'
+        objects[k + 2] = f'<</Length {len(code)}>>stream\n'.encode() + code + b'\nendstream'
+        objects[k + 3] = f'<</Type/Annot/Subtype/Link/Rect[{pw - 80} {ph / 2 - 10} {pw - 20} {ph / 2 + 10}]/Border[0 0 0]/A<</S/URI/URI(https://example.org/)>>>>'.encode()
+    out, at = bytearray(b'%PDF-1.7\n'), {}
+    for k, body in objects.items(): at[k] = len(out); out += f'{k} 0 obj\n'.encode() + body + b'\nendobj\n'
+    start = len(out); out += f'xref\n0 {len(objects) + 1}\n0000000000 65535 f \n'.encode() + b''.join(f'{at[k]:010} 00000 n \n'.encode() for k in sorted(at)) + f'trailer<</Size {len(objects) + 1}/Root 1 0 R>>\nstartxref\n{start}\n%%EOF'.encode()
+    return bytes(out)
+
+
+# What text reading needs is asked about the first time: yes, unless the test itself is to answer (window.asksOcr)
+SAY_YES = """new MutationObserver(() => { if (window.asksOcr) return; const yes = [...document.querySelectorAll('[data-ocr-coming] button')].find((b) => b.textContent.startsWith('받기')); yes?.click() }).observe(document, { childList: true, subtree: true })"""
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    """As a static site is served: also from a place in a file on (Range); the text reader's files as slowly as `slow` says (seconds for each 256 KB)"""
+    slow, asked = 0.0, []
     def log_message(self, *a): pass
+    def do_GET(self):
+        path, wanted = self.translate_path(self.path), self.headers.get('Range')
+        if not path.endswith('.bin') or not os.path.isfile(path): return super().do_GET()
+        data = open(path, 'rb').read(); start = int(wanted[6:].split('-')[0]) if wanted and wanted.startswith('bytes=') else 0; Quiet.asked.append((self.path.split('?')[0], start))
+        self.send_response(206 if start else 200); self.send_header('Content-Type', 'application/octet-stream'); self.send_header('Content-Length', str(len(data) - start))
+        if start: self.send_header('Content-Range', f'bytes {start}-{len(data) - 1}/{len(data)}')
+        self.end_headers()
+        try:
+            for at in range(start, len(data), 262144): self.wfile.write(data[at:at + 262144]); self.wfile.flush(); time.sleep(Quiet.slow)
+        except (BrokenPipeError, ConnectionResetError): pass
 
 
 class Editor:
@@ -54,10 +84,11 @@ class Editor:
         self.page = page = ctx.new_page()
         page.on('pageerror', lambda e: (self.problems.append(str(e)), print('page error:', str(e)[:600], flush=True)))
         page.on('console', lambda m: (self.problems.append(m.text), print(m.type, m.text[:600], flush=True)) if m.type in ('error', 'warning') else None)
+        self.ocr_yes = page.locator('[data-ocr-coming]').get_by_role('button', name=re.compile('^받기'))
         page.goto(url)
         expect(page.get_by_role('heading', name='PDF를 열어 시작하세요')).to_be_visible()
         self.picker = page.locator('input[type=file]')
-        self.tabs = page.get_by_role('complementary', name='열린 문서')
+        self.tabs = page.get_by_role('complementary', name='문서', exact=True)
         self.chosen = page.locator('[aria-selected=true]')
         self.dialog, self.menu = page.get_by_role('dialog'), page.get_by_role('menu')
         self.area = page.locator('main [data-scroller]')
@@ -101,7 +132,7 @@ class Editor:
         self.picker.set_input_files([file('b.pdf', make_pdf(2)), file('보고서.pdf', make_pdf(5))]); expect(self.page.get_by_role('option')).to_have_count(5); self.call('ABCDE')
         self.only(4); self.page.keyboard.press('Delete'); self.order(*'ABCE')
         self.only(4); self.page.keyboard.press('Alt+ArrowLeft'); self.page.keyboard.press('Alt+ArrowLeft'); self.order(*'AEBC')
-        self.only(1); self.button('시계 방향으로 회전').click(); self.only(4); self.button('반시계 방향으로 회전').click(); self.esc()
+        self.only(1); self.page.keyboard.press(']'); self.only(4); self.page.keyboard.press('['); self.esc()
         self.save(); expect(self.tabs.get_by_role('img', name='저장 안 됨')).to_have_count(0)
 
 
@@ -116,6 +147,7 @@ def editor():
         ctx = p.chromium.launch_persistent_context(
             f'{tmp}/profile', channel='chromium', headless=True, locale='ko-KR', viewport={'width': 1500, 'height': 800}, permissions=['clipboard-read', 'clipboard-write'])
         # (the system's dialogs can't be driven: files come through an input, and saving downloads; the preview as wide as the checks count on)
+        ctx.add_init_script(SAY_YES)
         ctx.add_init_script("delete window.showSaveFilePicker; delete window.showOpenFilePicker; try { localStorage['pdfcat:side:preview'] ??= '{\"width\":340,\"open\":true}' } catch {}")
         ed = Editor(ctx, f'http://localhost:{srv.server_port}/pdfcat/')
         yield ed

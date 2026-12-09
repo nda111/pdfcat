@@ -207,10 +207,10 @@ export async function writtenOn(doc: Pick<OpenDocument, 'pages'>, all: Page[][],
   const said = new Set<string>()
   for (const p of doc.pages) if (p.fields) for (const f of await fieldsOn(getSource(p.sourceId)!, p.index)) {
     const value = p.fields[f.name]
-    if (value === undefined || f.kind === 'check' || f.kind === 'radio') continue
+    if (value === undefined || f.kind === 'check' || f.kind === 'radio' || f.kind === 'sign') continue
     said.add((f.kind === 'list' ? f.options.map((o) => o.value) : [value].flat()).map((v) => ('options' in f ? (f.options.find((o) => o.value === v)?.label ?? v) : v)).join('\n'))
   }
-  for (const p of doc.pages) for (const m of p.markups ?? []) if (m.kind === 'field') said.add([p.fields?.[m.name] ?? m.value].flat().join('\n'))
+  for (const p of doc.pages) for (const m of p.markups ?? []) if (m.kind === 'field' && !/^(check|radio|sign)$/.test(m.type ?? '')) said.add((m.type === 'list' ? (m.options ?? []) : [p.fields?.[m.name] ?? m.value].flat()).join('\n'))
   for (const text of said) if (text) note(boxFont(text), text)
   const names = [...characters.keys()], fonts: MarkFont[] = []
   for (const name of names) {

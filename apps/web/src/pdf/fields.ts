@@ -1,5 +1,6 @@
 // The form fields on a page, as they can be filled in
 import { useEffect, useState } from 'react'
+import { fromBytes } from '../form'
 import type { FieldMarkup } from '../markup'
 import { getPage, type Source } from './source'
 
@@ -14,7 +15,8 @@ export type Field = {
   made?: boolean; way?: number
 } & (
   | { kind: 'text'; multiline: boolean; maxLen: number; comb: boolean; size: number; color: string; align: 'left' | 'center' | 'right' }
-  | { kind: 'check' | 'radio'; /** its value when it's ticked */ on: string }
+  | { kind: 'check' | 'radio'; /** its value when it's ticked */ on: string; color?: string }
+  | { /** a place for a signature */ kind: 'sign' }
   | { kind: 'choice' | 'list'; several: boolean; options: { value: string; label: string }[]; size: number; color: string }
 )
 type Found = {
@@ -43,7 +45,8 @@ async function read(source: Source, index: number): Promise<Field[]> {
     const base = { behind: hex(a.backgroundColor), edge: hex(a.borderColor), edgeWidth: a.borderStyle?.width ?? 1, id: a.id, name: a.fieldName, part: { left: Math.min(x0, x1) / viewport.width, top: Math.min(y0, y1) / viewport.height, width: width / viewport.width, height: height / viewport.height }, value: said(a.fieldValue), hint: [said(a.defaultFieldValue)].flat().join(', ') || (a.alternativeText && a.alternativeText !== a.fieldName ? a.alternativeText : ''), readOnly: !!a.readOnly, required: !!a.required, width, height }
     // (one with nothing entered is said to have its default, though that isn't on the page)
     if (a.fieldType === 'Tx') return [{ ...base, value: !a.hasAppearance && a.fieldValue === a.defaultFieldValue ? '' : base.value, kind: 'text', multiline: !!a.multiLine, maxLen: a.maxLen ?? 0, comb: !!a.comb, size, color, align: (['left', 'center', 'right'] as const)[a.textAlignment ?? 0] ?? 'left' }]
-    if (a.fieldType === 'Btn' && (a.checkBox || a.radioButton)) return [{ ...base, value: String(a.fieldValue ?? 'Off'), kind: a.checkBox ? 'check' : 'radio', on: (a.checkBox ? a.exportValue : a.buttonValue) ?? 'Yes' }]
+    if (a.fieldType === 'Btn' && (a.checkBox || a.radioButton)) return [{ ...base, value: fromBytes(String(a.fieldValue ?? 'Off')), kind: a.checkBox ? 'check' : 'radio', on: fromBytes((a.checkBox ? a.exportValue : a.buttonValue) ?? 'Yes') }]
+    if (a.fieldType === 'Sig') return a.fieldValue ? [] : [{ ...base, value: '', kind: 'sign' }]
     if (a.fieldType === 'Ch') return [{ ...base, value: a.combo ? ([said(a.fieldValue)].flat()[0] ?? '') : [said(a.fieldValue)].flat(), kind: a.combo ? 'choice' : 'list', several: !!a.multiSelect, options: (a.options ?? []).map((o) => ({ value: o.exportValue, label: o.displayValue })), size, color }]
     return []
   })
@@ -62,7 +65,10 @@ export function useFields(source: Source, index: number, on: boolean): Field[] {
 }
 
 /** One put on a page, or changed, here */
-export const asField = (m: FieldMarkup, page: { width: number; height: number }): Field => ({
-  id: m.id, name: m.name, part: m.box, value: m.value, hint: m.initial || m.hint || '', readOnly: false, required: false, width: m.box.width * page.width, height: m.box.height * page.height, behind: m.fill, edge: m.edge, edgeWidth: m.width, made: true, way: m.way,
-  kind: 'text', multiline: !!m.multiline, maxLen: 0, comb: false, size: m.size, color: m.color, align: m.align,
-})
+export const asField = (m: FieldMarkup, page: { width: number; height: number }): Field => {
+  const base = { id: m.id, name: m.name, part: m.box, value: m.value, hint: m.initial || m.hint || '', readOnly: false, required: false, width: m.box.width * page.width, height: m.box.height * page.height, behind: m.fill, edge: m.edge, edgeWidth: m.width, made: true, way: m.way }
+  if (m.type === 'sign') return { ...base, kind: m.type }
+  if (m.type === 'check' || m.type === 'radio') return { ...base, kind: m.type, on: m.on || 'Yes', color: m.color }
+  if (m.type) return { ...base, kind: m.type, several: !!m.several, options: (m.options ?? []).map((o) => ({ value: o, label: o })), size: m.size, color: m.color }
+  return { ...base, kind: 'text', multiline: !!m.multiline, maxLen: 0, comb: false, size: m.size, color: m.color, align: m.align }
+}

@@ -1,8 +1,9 @@
 // Fills in a file's form fields: their values, and how they're drawn, in fonts put into the file
 import { PDFArray, PDFDict, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString, type PDFDocument, type PDFObject } from '@cantoo/pdf-lib'
-import { PAD, setIn, type FieldValue } from '../form'
+import { PAD, ROUND, setIn, type FieldValue } from '../form'
 import type { Written } from '../marks'
 import { LEADING } from '../markup'
+import { OURS, rounded, stateText } from './form-fields'
 import { textWriter } from './real-text'
 
 const N = (name: string) => PDFName.of(name)
@@ -27,7 +28,7 @@ export function fillIn(doc: PDFDocument, values: Record<string, FieldValue>, wri
       // (each has a state for when it's on; what that's called may be its value, or only which of the values it is)
       const opt = given(d, 'Opt'), states = widgets.map((w, i) => {
         const looks = w.lookup(N('AP')), normal = looks instanceof PDFDict ? looks.lookup(N('N')) : undefined, on = normal instanceof PDFDict ? normal.keys().find((k) => k !== N('Off')) : undefined
-        return on && (on.decodeText() === value || (opt instanceof PDFArray && text(opt.lookup(i)) === value)) ? on : N('Off')
+        return on && (stateText(on) === value || (opt instanceof PDFArray && text(opt.lookup(i)) === value)) ? on : N('Off')
       })
       d.set(N('V'), states.find((state) => state !== N('Off')) ?? N('Off'))
       widgets.forEach((w, i) => w.set(N('AS'), states[i]!))
@@ -55,7 +56,8 @@ export function fillIn(doc: PDFDocument, values: Record<string, FieldValue>, wri
     const face = written.said[said] ?? 0, font = written.fonts[face], widthOf = (t: string, size: number) => (font ? [...t].reduce((sum, c) => sum + (font.widths[font.glyphs.get(c.codePointAt(0)!) ?? 0] ?? 0), 0) * size : 0)
     const paint = (key: string, op: 'rg' | 'RG') => { const c = mk(key), v = c instanceof PDFArray ? c.asArray().map((_, i) => num(c.lookup(i), 0)) : []; return v.length === 1 ? `${v[0]} ${v[0]} ${v[0]} ${op}` : v.length === 3 ? `${v.join(' ')} ${op}` : v.length === 4 ? `${v.join(' ')} ${op === 'rg' ? 'k' : 'K'}` : '' }
     const border = w.lookup(N('BS')), edge = border instanceof PDFDict ? num(border.lookup(N('W')), 1) : 1, behind = paint('BG', 'rg'), around = paint('BC', 'RG')
-    let code = `${behind ? `${behind} 0 0 ${n(width)} ${n(height)} re f` : ''} ${around && edge ? `${around} ${n(edge)} w ${n(edge / 2)} ${n(edge / 2)} ${n(width - edge)} ${n(height - edge)} re S` : ''}`
+    const corner = w.has(N(OURS)) ? ROUND : 0
+    let code = `${behind ? `${behind} ${rounded(0, 0, width, height, corner)} f` : ''} ${around && edge ? `${around} ${n(edge)} w ${rounded(edge / 2, edge / 2, width - edge, height - edge, corner)} S` : ''}`
     const fonts: Record<string, PDFRef> = {}
     if (said && font) {
       const { size, lines } = setIn(said, { size: Number(/([\d.]+)\s+Tf/.exec(da)?.[1] ?? 0), ...how }, width, height, widthOf), across = num(given(w, 'Q'), 0), total = lines.length * size * LEADING
@@ -74,7 +76,7 @@ export function fillIn(doc: PDFDocument, values: Record<string, FieldValue>, wri
         const x = how.comb && how.maxLen ? 0 : across === 1 ? (width - end * size) / 2 : across === 2 ? width - PAD - end * size : PAD
         return glyphs.length ? [{ face, glyphs, end, matrix: [size, 0, 0, -size, x, down] as [number, number, number, number, number, number], color, alpha: 1, space: false }] : []
       })
-      for (const i of marked) code += ` 0.75 0.83 0.95 rg ${n(edge)} ${n(height - PAD - (i + 1) * size * LEADING)} ${n(width - 2 * edge)} ${n(size * LEADING)} re f`
+      for (const i of marked) code += ` 0.984 0.878 0.871 rg ${n(edge)} ${n(height - PAD - (i + 1) * size * LEADING)} ${n(width - 2 * edge)} ${n(size * LEADING)} re f`
       code += ` /Tx BMC q 1 1 ${n(width - 2)} ${n(height - 2)} re W n ${writer.code(runs, height, { font: (r) => { const name = `F${Object.keys(fonts).length}`; fonts[name] = r; return `/${name}` }, shade: () => '/GS' })} Q EMC`
     }
     const look = context.register(context.flateStream(code, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, width, height], Matrix: matrix, Resources: { Font: fonts } as never } as never))

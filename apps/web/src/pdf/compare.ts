@@ -1,12 +1,16 @@
-// Two documents compared by their words, whole: text that has only moved on to the next page is the same text.
+// Two documents compared by their words, whole: text that has only moved on to the next page is the same text. And by what else is on their pages
+// (see looks.ts), and how words that are the same are set.
 import type { Page } from '../documents'
+import { t } from '../i18n'
+import { isWrittenOn } from '../marks'
 import { partsOf, readText, type Part, type Read } from './find'
-import { getSource } from './source'
+import { othersOf, seenOn, type Seen } from './looks'
+import { closeSource, getSource, openSource, pageText, type Source, type TextPiece } from './source'
 
 type Word = { text: string; page: number; read: Read; from: number; to: number }
-export type Side = { text: string; /** by pages' places in the document */ at: { page: number; parts: Part[] }[] }
+export type Side = { text: string; /** what a picture or a drawing looks like */ picture?: string; /** how its words are set, where that's the difference */ set?: string; /** by pages' places in the document */ at: { page: number; parts: Part[] }[] }
 /** Words that are in one of them, the other, or other ones in each */
-export type Change = { key: string; before: Side | null; after: Side | null; /** where in the later one it is, or was: after that word (`start`: before it) */ spot: { page: number; part: Part; start: boolean } | null }
+export type Change = { key: string; /** not its words: a picture or a drawing, or how they're set */ look?: 'picture' | 'set'; before: Side | null; after: Side | null; /** where in the later one it is, or was: after that word (`start`: before it) */ spot: { page: number; part: Part; start: boolean } | null }
 export type Row = { before: number | null; after: number | null }
 export type Compared = { changes: Change[]; /** which page is beside which */ rows: Row[]; /** pages of the first with hardly a word that's in the other */ gone: number[]; /** pages without text */ bare: number }
 
@@ -106,7 +110,7 @@ function rowsOf(before: number, after: number, common: Map<string, number>): Row
 
 export async function compare(before: Page[], after: Page[], progress: (done: number) => void, signal: AbortSignal): Promise<Compared> {
   let read = 0
-  const done = () => progress(++read / (before.length + after.length)), a = await wordsOf(before, done, signal), b = await wordsOf(after, done, signal)
+  const done = () => progress(++read / (before.length + after.length) / 4), a = await wordsOf(before, done, signal), b = await wordsOf(after, done, signal)
   const ids = new Map<string, number>(), idsOf = (words: Word[]) => words.map((w) => { const text = w.text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"'); if (!ids.has(text)) ids.set(text, ids.size); return ids.get(text)! })
   const pairs = matched(idsOf(a.words), idsOf(b.words)), common = new Map<string, number>()
   for (const [i, j] of pairs) { const key = `${a.words[i]!.page} ${b.words[j]!.page}`; common.set(key, (common.get(key) ?? 0) + 1) }
@@ -134,10 +138,65 @@ export async function compare(before: Page[], after: Page[], progress: (done: nu
   const on = before.map(() => 0), same = before.map(() => 0)
   for (const w of a.words) on[w.page]!++
   for (const [i] of pairs) same[a.words[i]!.page]!++
-  return {
-    changes: gaps.map((g, i) => ({ key: String(i), before: side(a.words.slice(...g.a)), after: side(b.words.slice(...g.b)), spot: spot(g.b) })),
-    gone: before.flatMap((_, i) => (on[i]! && same[i]! / on[i]! < 0.2 ? i : [])), rows: rowsOf(before.length, after.length, common), bare: a.bare + b.bare,
+  const rows = rowsOf(before.length, after.length, common), words = gaps.map((g, i): Change => ({ key: String(i), before: side(a.words.slice(...g.a)), after: side(b.words.slice(...g.b)), spot: spot(g.b) }))
+
+  // Words that are the same, set otherwise: bolder, aslant, bigger
+  const sets = new Map<Read, Promise<TextPiece[]>>(), set = async (w: Word, pages: Page[]) => {
+    const page = pages[w.page]!, own = [page, ...(page.over ? [page.over] : [])]
+    if (!sets.has(w.read)) sets.set(w.read, (async () => { for (const { sourceId, index } of own) { const source = getSource(sourceId); if (source && (await readText(source, index)) === w.read) return pageText(source, index) } return [] })())
+    const all = await sets.get(w.read)!, at = w.read.at[w.from]
+    return at && all.length === w.read.pieces.length ? all[at[0]] : undefined
   }
+  const tell = (p: TextPiece, o: TextPiece) => [p.bold !== o.bold && t(p.bold ? 'compareBold' : 'compareLight'), p.italic !== o.italic && t(p.italic ? 'compareItalic' : 'compareUpright'), bigger(p, o) && `${Math.round(p.size * 10) / 10} pt`].filter(Boolean).join(', ')
+  const runs: { a: Word[]; b: Word[]; how: [string, string]; i: number; j: number }[] = []
+  for (const [i, j] of pairs) {
+    const [x, y] = [a.words[i]!, b.words[j]!], [p, o] = [await set(x, before), await set(y, after)]
+    if (!p || !o || (p.bold === o.bold && p.italic === o.italic && !bigger(p, o))) continue
+    const how: [string, string] = [tell(p, o), tell(o, p)], last = runs.at(-1)
+    if (last && last.i === i - 1 && last.j === j - 1 && last.how.join() === how.join()) { last.a.push(x); last.b.push(y); last.i = i; last.j = j } else runs.push({ a: [x], b: [y], how, i, j })
+  }
+  signal.throwIfAborted()
+  const restyled = runs.map((r): Change => ({ key: '', look: 'set', before: { ...side(r.a)!, set: r.how[0] }, after: { ...side(r.b)!, set: r.how[1] }, spot: null }))
+
+  // And all that isn't text
+  let drawn = 0
+  const drew = () => progress(0.25 + (0.75 * ++drawn) / (before.length + after.length)), [one, other] = [await looksOf(before, a.words, drew, signal), await looksOf(after, b.words, drew, signal)], to = new Map(rows.map((r) => [r.before, r.after]))
+  const alone = (which: 'before' | 'after', page: number, bare: ReadonlySet<number>) => !bare.has(page) && rows.some((r) => r[which] === page && r[which === 'before' ? 'after' : 'before'] === null)
+  // (of a page that's only in one of them, its text tells that)
+  const seen = othersOf(one.seen, other.seen, (p) => to.get(p) ?? -1).filter((o) => (o.before && o.after) || (o.before ? !alone('before', o.before.page, one.bare) : !alone('after', o.after!.page, other.bare)))
+  const pictured = seen.map((o): Change => {
+    const as = (s: typeof o.before): Side | null => s && { text: '', picture: s.picture, at: [{ page: s.page, parts: s.parts }] }, at = o.after ?? (o.before && typeof to.get(o.before.page) === 'number' ? { page: to.get(o.before.page)!, parts: o.before.parts } : null), first = at?.parts[0]
+    return { key: '', look: 'picture', before: as(o.before), after: as(o.after), spot: at && first ? { page: at.page, part: { ...first, height: Math.min(first.height, 0.02) }, start: true } : null }
+  })
+  // Each before the first of the words' that comes after it
+  const rowOf = (c: Change) => rows.findIndex((r) => (c.after ? r.after === c.after.at[0]?.page : r.before === c.before?.at[0]?.page)), downOf = (c: Change) => (c.after ?? c.before)!.at[0]?.parts[0]?.top ?? 0, changes = [...words]
+  for (const c of [...restyled, ...pictured]) {
+    const at = changes.findIndex((o) => rowOf(o) > rowOf(c) || (rowOf(o) === rowOf(c) && o.look && downOf(o) > downOf(c)))
+    changes.splice(at < 0 ? changes.length : at, 0, c)
+  }
+  return {
+    changes: changes.map((c, i) => ({ ...c, key: String(i) })),
+    gone: before.flatMap((_, i) => (on[i]! && same[i]! / on[i]! < 0.2 ? i : [])), rows, bare: a.bare + b.bare,
+  }
+}
+const bigger = (p: TextPiece, o: TextPiece) => Math.abs(p.size - o.size) > 0.06 * Math.max(p.size, o.size)
+
+/** What's on a document's pages but text; `bare`: those without any */
+async function looksOf(pages: Page[], words: Word[], done: () => void, signal: AbortSignal): Promise<{ seen: Seen[]; bare: ReadonlySet<number> }> {
+  const seen: Seen[] = [], texts = new Set(words.map((w) => w.page))
+  // (what's been marked or written on them here is there too: in a file made for that)
+  let made: Source | null = null
+  if (pages.some(isWrittenOn)) made = await openSource(await (await import('./save')).build({ pages: pages.map((p) => ({ ...p, rotation: 0, crop: undefined })), original: null, baseId: pages[0]!.sourceId, mergedFrom: null, name: '' }))
+  try {
+    for (const [n, page] of pages.entries()) {
+      const source = made ?? getSource(page.sourceId)
+      if (source) seen.push(...(await seenOn(source, made ? n : page.index, n, page.crop ?? { left: 0, top: 0, width: 1, height: 1 }, signal)))
+      done()
+    }
+  } finally {
+    if (made) closeSource(made.id)
+  }
+  return { seen, bare: new Set(pages.flatMap((_, i) => (texts.has(i) ? [] : i))) }
 }
 
 /** The same the other way round, as far as it's shown (what's gone is elsewhere then) */

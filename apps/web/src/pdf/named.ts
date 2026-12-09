@@ -1,12 +1,12 @@
-// Links as they're read: with "Fig. 4", where LaTeX makes a link of the 4 alone, the word before it belongs to the link. Only
-// the number is in colour, also where the file has both in the link.
+// Links as they're read: with "Fig. 4", where LaTeX makes a link of the 4 alone, the word before it belongs to the link,
+// and is in its colour with it.
 import { pageLinks, pageText, type PageLink, type Source, type TextPiece } from './source'
 
 type Part = PageLink['parts'][number]
-/** `ink`: the parts whose writing is in colour; `cut`: where in a part (0 to 1, about) that starts, between two words */
-export type SeenLink = PageLink & { ink: (Part & { cut?: number })[] }
+/** `ink`: the parts whose writing is in colour */
+export type SeenLink = PageLink & { ink: Part[] }
 
-const WORD = String.raw`(?:figures?|figs?\.?|tables?|tabs?\.?|equations?|eqs?n?s?\.?|algorithms?|algs?\.?|그림|표|수식|식)`
+const WORD = String.raw`(?:figures?|figs?\.?|tables?|tabs?\.?|equations?|eqs?n?s?\.?|algorithms?|algs?\.?|sections?|secs?\.?|subsections?|§{1,2}|appendix|appendices|apps?\.|chapters?|chaps?\.|theorems?|thms?\.|lemmas?|definitions?|defs?\.|propositions?|props?\.|corollar(?:y|ies)|listings?|그림|표|수식|식|알고리즘|부록)`
 const BEFORE = new RegExp(String.raw`(?:^|[^\p{L}])(${WORD}[\s~]*\(?)$`, 'iu'), WHOLE = new RegExp(String.raw`^\s*(${WORD}[\s~]*)(?=[\(\dA-Z])`, 'iu')
 
 const known = new WeakMap<Source, Map<number, Promise<SeenLink[]>>>()
@@ -38,8 +38,8 @@ function trimmed(text: string) {
   for (const [open, close] of ['()', '[]', '{}']) while (end.endsWith(close!) && end.split(open!).length < end.split(close!).length) end = end.slice(0, -1).replace(/[.,;:]+$/, '')
   return end
 }
-async function written(source: Source, index: number, links: PageLink[]): Promise<SeenLink[]> {
-  const pieces = (await pageText(source, index)).filter((p) => p.text && Math.abs(p.angle) < 1), { width, height } = source.sizes[index]!, lines: TextPiece[][] = []
+async function written(source: Source, index: number, links: PageLink[], pieces: TextPiece[]): Promise<SeenLink[]> {
+  const { width, height } = source.sizes[index]!, lines: TextPiece[][] = []
   for (const p of pieces) {
     const line = lines.at(-1), last = line?.at(-1)
     if (last && Math.abs(last.y - p.y) < p.size * 0.35 && p.x - last.x - last.width < p.size * 1.5 && p.x > last.x - 1) line!.push(p)
@@ -81,17 +81,32 @@ async function written(source: Source, index: number, links: PageLink[]): Promis
 
 async function find(source: Source, index: number): Promise<SeenLink[]> {
   const links = await pageLinks(source, index)
-  return [...(await withWords(source, index, links)), ...(await written(source, index, links).catch((e) => { console.error(e); return [] }))]
+  // (once for both, and without what its fonts are called: that would have all the page's pictures unpacked, for every page that's scrolled to)
+  const pieces = (await pageText(source, index, 0, false)).filter((p) => p.text && Math.abs(p.angle) < 1)
+  return [...(await withWords(source, index, links, pieces)), ...(await written(source, index, links, pieces).catch((e) => { console.error(e); return [] }))]
 }
 
-async function withWords(source: Source, index: number, links: PageLink[]): Promise<SeenLink[]> {
+async function withWords(source: Source, index: number, links: PageLink[], pieces: TextPiece[]): Promise<SeenLink[]> {
   if (!links.some((l) => !l.url)) return links.map((l) => ({ ...l, ink: l.parts }))
-  const pieces = (await pageText(source, index)).filter((p) => p.text && Math.abs(p.angle) < 1), { width, height } = source.sizes[index]!
+  const { width, height } = source.sizes[index]!
   const boxOf = (p: TextPiece, from: number, to: number): Part => {
     const x0 = p.x + p.width * along(p, from), x1 = p.x + p.width * along(p, to)
     return { left: x0 / width, width: (x1 - x0) / width, top: (p.y - p.size * 0.8) / height, height: p.size / height }
   }
   return links.map((link) => {
+    const seen = withWord(link)
+    return link.url ? seen : closed(seen)
+  })
+  /** ("Eqn. (1": the bracket after it belongs to it, if it opens one) */
+  function closed(link: SeenLink): SeenLink {
+    const last = link.parts.at(-1)!, right = (last.left + last.width) * width, middle = (last.top + last.height / 2) * height, on = pieces.filter((p) => p.text.trim() && middle > p.y - p.size && middle < p.y + p.size * 0.3)
+    const letters = on.flatMap((p) => [...p.text].map((c, i) => ({ c, p, i, x0: p.x + p.width * along(p, i), x1: p.x + p.width * along(p, i + 1) }))).filter((l) => l.c.trim()).sort((a, b) => a.x0 - b.x0)
+    const inside = letters.filter((l) => (l.x0 + l.x1) / 2 > last.left * width && (l.x0 + l.x1) / 2 < right), next = letters.find((l) => (l.x0 + l.x1) / 2 >= right), open = inside.filter((l) => l.c === '(').length > inside.filter((l) => l.c === ')').length
+    if (!open || next?.c !== ')' || next.x0 - right > next.p.size * 0.4) return link
+    const wider = { ...last, width: next.x1 / width - last.left + 0.3 / width }, swap = (parts: Part[]) => parts.map((p) => (p === last ? wider : p))
+    return { ...link, parts: swap(link.parts), ink: swap(link.ink) }
+  }
+  function withWord(link: PageLink): SeenLink {
     const first = link.parts[0]!
     if (link.url) return { ...link, ink: link.parts }
     const left = first.left * width, middle = (first.top + first.height / 2) * height
@@ -101,13 +116,8 @@ async function withWords(source: Source, index: number, links: PageLink[]): Prom
     const piece = pieces[at]!, starts = Array.from({ length: piece.text.length }, (_, i) => Math.abs(piece.x + piece.width * along(piece, i) - left))
     let start = starts.indexOf(Math.min(...starts))
     while (piece.text[start] === ' ') start++
-    const whole = WHOLE.exec(piece.text.slice(start) + (pieces[at + 1]?.text ?? ''))
-    if (whole) {
-      // (the number in the same piece or the next, on the same line: else all that's in the first part is the word)
-      const x = start + whole[1]!.length < piece.text.length ? piece.x + piece.width * along(piece, start + whole[1]!.length) : (pieces[at + 1]?.x ?? 0), cut = (x - left) / (first.width * width)
-      if (cut > 0.05 && cut < 0.97) return { ...link, ink: [{ ...first, cut }, ...link.parts.slice(1)] }
-      return { ...link, ink: link.parts.length > 1 ? link.parts.slice(1) : link.parts }
-    }
+    // (with the word in it already, that's all)
+    if (WHOLE.test(piece.text.slice(start) + (pieces[at + 1]?.text ?? ''))) return { ...link, ink: link.parts }
     // The word before it: in the same piece, or in those right before (the line above too)
     let text = piece.text.slice(0, start), from = at
     const ends = [{ i: at, length: text.length }]
@@ -133,6 +143,7 @@ async function withWords(source: Source, index: number, links: PageLink[]): Prom
     const line = reach.filter((r) => Math.abs(r.top + r.height / 2 - first.top - first.height / 2) < first.height * 0.7)
     reach = reach.filter((r) => !line.includes(r))
     const x0 = Math.min(first.left, ...line.map((r) => r.left))
-    return { ...link, parts: [...reach, { ...first, left: x0, width: first.left + first.width - x0 }, ...link.parts.slice(1)], ink: link.parts }
-  })
+    const parts = [...reach, { ...first, left: x0, width: first.left + first.width - x0 }, ...link.parts.slice(1)]
+    return { ...link, parts, ink: parts }
+  }
 }

@@ -75,8 +75,8 @@ with editor() as ed:
 
     # by keyboard: A one place on; then turned, and D deleted
     only(1); page.keyboard.press('Alt+ArrowRight'); order(*'DAEBC')
-    button('시계 방향으로 회전').click()
-    only(5); button('반시계 방향으로 회전').click()
+    page.keyboard.press(']')
+    only(5); page.keyboard.press('[')
     only(1); page.keyboard.press('Delete'); order(*'AEBC')
     shot(page, 'edited')
     page.emulate_media(color_scheme='dark'); option(2).click(); shot(page, 'dark'); esc()

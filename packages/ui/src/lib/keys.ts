@@ -11,4 +11,4 @@ export const isKey = (e: KeyboardEvent, key: Key) =>
   e.altKey === !!key.alt && keyOf(e) === key.key && (e.ctrlKey || e.metaKey) === !!key.ctrl && e.shiftKey === !!key.shift
 
 /** Whether keys pressed there are for a field, not shortcuts */
-export const isTyping = (target: EventTarget | null) => target instanceof Element && !!target.closest('input, textarea, [contenteditable]')
+export const isTyping = (target: EventTarget | null) => target instanceof Element && !!target.closest('input:not([type=checkbox], [type=radio]), textarea, [contenteditable]')

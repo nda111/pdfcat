@@ -22,6 +22,7 @@ async function read(source: Source): Promise<Section[]> {
     const to = dest ? await whereTo(source, dest).catch(() => null) : null
     return { title: title.replace(/\s+/g, ' ').trim() || '–', at: to && { index: to.index, down: to.down }, inside: await listed(items ?? []) }
   }))
+  await drawnFirst()
   const given = (await getOutline(source)) as Given[] | null
   if (given?.length) return listed(given)
   return source.sizes.length <= 200 ? guess(source) : []
@@ -31,7 +32,6 @@ async function read(source: Source): Promise<Section[]> {
 const NUMBERED = /^(?:(?:chapter|section|appendix)\s+)?((?:\d{1,2}|[A-Z]|[IVX]{1,5})(?:\.\d{1,2}){0,3})[.:)]?\s+(?=[\p{Lu}가-힣“"(])/iu, NAMED = /^(abstract|introduction|related works?|background|methods?|experiments?|results|discussion|conclusions?|acknowledge?ments?|references|bibliography|appendix|appendices|impact statement|초록|요약|서론|본론|결론|참고\s*문헌|부록|제\s*\d+\s*[장절])/i
 async function guess(source: Source): Promise<Section[]> {
   const pages = []
-  await drawnFirst()
   for (const [index, size] of source.sizes.entries()) {
     const pieces = await pageText(source, index), numbers = lineNumbers(pieces, size)
     pages.push({ pieces: numbers ? pieces.filter((p) => !numbers.numbers.has(p)) : pieces, height: size.height })

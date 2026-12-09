@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
@@ -29,6 +29,8 @@ const offline: Plugin = {
   name: 'pdfcat-offline',
   apply: 'build',
   generateBundle(_, bundle) {
+    // (the text reader's engine is fetched packed, from ocr/)
+    for (const file of Object.keys(bundle)) if (/ort-wasm.*\.wasm$/.test(file)) delete bundle[file]
     const core = ['./', 'privacy.html', 'app.webmanifest', 'logo.svg', ...Object.keys(bundle).filter((f) => /\.(m?js|css)$/.test(f))]
     this.emitFile({ type: 'asset', fileName: 'offline.js', source: readFileSync(here('src/offline.js'), 'utf8').replace('__VERSION__', createHash('sha256').update(core.join()).update(String(Date.now())).digest('hex').slice(0, 12)).replace('__CORE__', JSON.stringify(core)) })
   },
@@ -43,14 +45,22 @@ const pdfjs = packageDir('pdfjs-dist')
 for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
   cpSync(`${pdfjs}/${dir}`, here(`public/pdfjs/${dir}`), { recursive: true })
 }
-// Tesseract (reading text in images): its worker, the engine (one of three, as the browser can), Korean (across and downwards) and English
+// The worker pages are drawn in, as pdf.js has it, but for one thing: their canvases may be see-through. Of an opaque one, the browser draws letters for the
+// screen's red, green and blue each (LCD text), which, the page being moved or made smaller by a part of a pixel, or the screen another, looks blurred and coloured.
+const renderer = readFileSync(`${pdfjs}/legacy/build/pdf.renderer.min.mjs`, 'utf8'), opaque = 'getNoAlphaContext(t){return t.getContext("2d",{alpha:!1,'
+if (!renderer.includes(opaque)) throw new Error('pdf.js draws pages otherwise now: see vite.config.ts')
+writeFileSync(here('public/pdfjs/renderer.mjs'), renderer.replace(opaque, opaque.replace('alpha:!1', 'alpha:!0')))
+
+// Reading text in images: the engine, and what it reads with (models/README.md tells where that's from), packed. What each is recognised by is told the page (src/ocr/files.ts).
 mkdirSync(here('public/ocr'), { recursive: true })
-const ocr: [string, string][] = [
-  ['tesseract.js', 'dist/worker.min.js'],
-  ...['', '-simd', '-relaxedsimd'].map((kind): [string, string] => ['tesseract.js-core', `tesseract-core${kind}-lstm.wasm.js`]),
-  ...['eng', 'kor', 'kor_vert'].map((lang): [string, string] => [`@tesseract.js-data/${lang}`, `4.0.0_best_int/${lang}.traineddata.gz`]),
-]
-for (const [name, file] of ocr) cpSync(`${packageDir(name)}/${file}`, here(`public/ocr/${file.split('/').at(-1)}`))
+const ocr: Record<string, { size: number; hash: string }> = {}, reads = { letters: here('models/letters.txt'), words: here('models/words.txt'), engine: fileURLToPath(import.meta.resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm')), find: here('models/find.onnx'), read: here('models/read.onnx') }
+for (const [name, from] of Object.entries(reads)) {
+  const bytes = readFileSync(from), mark = here(`public/ocr/${name}.from`), of = createHash('sha256').update(bytes).digest('hex'), to = here(`public/ocr/${name}.bin`)
+  if (!existsSync(to) || !existsSync(mark) || readFileSync(mark, 'utf8') !== of) { writeFileSync(to, gzipSync(bytes, { level: 9 })); writeFileSync(mark, of) }
+  const packed = readFileSync(to)
+  ocr[name] = { size: packed.length, hash: createHash('sha256').update(packed).digest('hex') }
+}
+for (const old of readdirSync(here('public/ocr')).filter((f) => !/\.(bin|from)$/.test(f))) rmSync(here(`public/ocr/${old}`))
 // The fonts for PDFs made of other files (see src/pdf/fonts.ts), packed, each with its licence
 mkdirSync(here('public/fonts'), { recursive: true })
 for (const name of ['carlito', 'caladea', 'arimo', 'tinos', 'cousine', 'noto-sans-kr', 'nanum-myeongjo', 'noto-sans-symbols-2', 'nanum-pen-script', 'nanum-brush-script', 'great-vibes', 'dancing-script']) {
@@ -81,19 +91,23 @@ function note(dir: string, name: string) {
 }
 for (const name of Object.keys((JSON.parse(readFileSync(here('package.json'), 'utf8')) as Package).dependencies ?? {})) note(here('.'), name)
 for (const dir of ['wasm', 'standard_fonts', 'iccs', 'cmaps']) for (const f of readdirSync(`${pdfjs}/${dir}`).filter((f) => /^LICENSE/.test(f))) notices.set(`pdfjs-dist ${dir}/${f}`, `pdfjs-dist: ${dir}/${f}\n\n${readFileSync(`${pdfjs}/${dir}/${f}`, 'utf8').trim()}`)
-notices.set('tessdata_best', 'Tesseract trained data: English, Korean, Korean (vertical) (Apache-2.0)\n\nhttps://github.com/tesseract-ocr/tessdata_best, by Google Inc. and the Tesseract developers.\nLicensed under the Apache License, version 2.0: https://www.apache.org/licenses/LICENSE-2.0')
+notices.set('paddleocr', `PP-OCR models: PP-OCRv6_small_det, korean_PP-OCRv5_mobile_rec (Apache-2.0)\n\nhttps://github.com/PaddlePaddle/PaddleOCR, by the PaddlePaddle authors. The files are as published, but packed (gzip).\n\n${readFileSync(here('models/LICENSE'), 'utf8').trim()}`)
+notices.set('frequencywords', 'Word frequencies, Korean and English, which corrections of text read in scans are chosen by (CC-BY-SA-4.0)\\n\\nhttps://github.com/hermitdave/FrequencyWords, by Hermit Dave, from OpenSubtitles (http://www.opensubtitles.org). Licensed under the Creative Commons Attribution-ShareAlike 4.0 International License: https://creativecommons.org/licenses/by-sa/4.0/. models/words.txt is the 50,000 most frequent words of each, as they are.')
+// (the package comes without its licence, and without those of what its engine is made of)
+for (const key of [...notices.keys()].filter((k) => /^onnxruntime-/.test(k))) notices.set(key, `${key} (MIT)\n\n${readFileSync(here('models/onnxruntime-LICENSE'), 'utf8').trim()}`)
+notices.set('onnxruntime: third parties', `ONNX Runtime: what it's made of\n\n${readFileSync(here('models/onnxruntime-ThirdPartyNotices.txt'), 'utf8').trim()}`)
 notices.set('simple-icons', 'Simple Icons: the marks of Word, PowerPoint, Excel, Markdown and HTML (CC0-1.0)\n\nhttps://github.com/simple-icons/simple-icons. The marks are their owners\' trademarks.')
 // (in the repository, where what's changed is seen; and beside the page, with which it has to come)
 const told = `THIRD-PARTY NOTICES\n\npdfcat is made with the software, fonts and data below, each under its own licence.\npdfcat's own licence is another: the GNU Affero General Public License, version 3 (the file LICENSE).\nThis file is written by the build (apps/web/vite.config.ts).\n\n${[...notices].sort(([a], [b]) => a.localeCompare(b)).flatMap(([, text]) => text || []).join(`\n\n${'-'.repeat(80)}\n\n`)}\n`
 for (const to of [here('../../THIRD_PARTY_NOTICES.txt'), here('public/licenses.txt')]) if (!existsSync(to) || readFileSync(to, 'utf8') !== told) writeFileSync(to, told)
 
 export default defineConfig({
-  define: { __VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')).version), __BUILT__: JSON.stringify(new Date().toISOString()) },
+  define: { __OCR__: JSON.stringify(ocr), __VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')).version), __BUILT__: JSON.stringify(new Date().toISOString()) },
   worker: { format: 'es' },
   build: { rollupOptions: { input: [here('index.html'), here('privacy.html')] } },
   base: './', // works at a domain's root and under /pdfcat/ alike
   plugins: [react(), tailwindcss(), csp, offline],
   // (found only once a file is saved, it would be prepared then, and the page loaded again: the changes lost)
-  optimizeDeps: { include: ['@cantoo/pdf-lib', 'tesseract.js', 'pptxgenjs', 'marked', 'docx-preview', '@aiden0z/pptx-renderer', 'echarts/core', 'echarts/renderers', 'jszip', 'numfmt', 'path-bool', 'node-forge', '@noble/post-quantum/ml-kem.js', '@noble/hashes/scrypt.js', '@noble/hashes/hkdf.js', '@noble/hashes/sha2.js'] },
+  optimizeDeps: { exclude: ['@okathira/ghostpdl-wasm', 'zxing-wasm', 'onnxruntime-web'], include: ['@cantoo/pdf-lib', 'fflate', '@embedpdf/pdfium', 'pptxgenjs', 'marked', 'docx-preview', '@aiden0z/pptx-renderer', 'echarts/core', 'echarts/renderers', 'jszip', 'numfmt', 'path-bool', 'node-forge', '@noble/post-quantum/ml-kem.js', '@noble/hashes/scrypt.js', '@noble/hashes/hkdf.js', '@noble/hashes/sha2.js'] },
   server: { port: 5173, strictPort: true }, // (the extension's development build opens this address)
 })

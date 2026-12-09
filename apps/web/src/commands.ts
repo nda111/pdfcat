@@ -1,13 +1,13 @@
 // What can be done to pages and documents, once for all the places it's offered: the tools, the menu, the keyboard.
 import type { MenuItem } from '@pdfcat/ui/components/action-menu'
 import { isKey, type Key } from '@pdfcat/ui/lib/keys'
-import { BookCheck, BookOpenText, CheckCheck, Combine, Crop, FileDown, FileOutput, FileUp, GitCompareArrows, Hash, Highlighter, Image, PencilRuler, Printer, RotateCcw, RotateCw, ScanEye, Scissors, Share, ShieldCheck, Signature, Stamp, Trash2 } from 'lucide-react'
+import { BookCheck, BookOpenText, CheckCheck, Combine, Crop, DraftingCompass, FileDown, FileOutput, FileUp, GitCompareArrows, Globe, Hash, Highlighter, Image, Layers2, Minimize2, PencilRuler, Printer, RotateCcw, RotateCw, ScanEye, ScanLine, SpellCheck, Scissors, Share, ShieldCheck, Signature, Stamp, Trash2, Workflow } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { t, type TextKey } from './i18n'
 import { OcrIcon } from './icons'
 
 type Icon = ComponentType<{ className?: string }>
-export type CommandId = 'toView' | 'toEdit' | 'rotateLeft' | 'rotateRight' | 'crop' | 'markup' | 'watermark' | 'numbering' | 'extract' | 'split' | 'merge' | 'makePdf' | 'exportAs' | 'ocr' | 'sign' | 'protect' | 'references' | 'hidden' | 'compare' | 'print' | 'copyImage' | 'saveAsFile' | 'selectAll' | 'remove'
+export type CommandId = 'toView' | 'toEdit' | 'rotateLeft' | 'rotateRight' | 'tilt' | 'scan' | 'ocrReview' | 'crop' | 'markup' | 'watermark' | 'numbering' | 'extract' | 'split' | 'merge' | 'makePdf' | 'exportAs' | 'ocr' | 'sign' | 'protect' | 'compress' | 'flatten' | 'pipeline' | 'web' | 'references' | 'hidden' | 'compare' | 'print' | 'copyImage' | 'saveAsFile' | 'selectAll' | 'remove'
 type Command = {
   label: TextKey
   icon: Icon
@@ -21,6 +21,9 @@ export const COMMANDS: Record<CommandId, Command> = {
   toEdit: { label: 'toEdit', icon: PencilRuler },
   rotateLeft: { label: 'rotateLeft', icon: RotateCcw, shortcut: '[', key: { key: '[' } },
   rotateRight: { label: 'rotateRight', icon: RotateCw, shortcut: ']', key: { key: ']' } },
+  tilt: { label: 'tilt', icon: DraftingCompass, shortcut: 'T', key: { key: 't' } },
+  scan: { label: 'scanFix', icon: ScanLine, shortcut: 'J', key: { key: 'j' } },
+  ocrReview: { label: 'ocrReview', icon: SpellCheck, shortcut: 'Shift+O', key: { key: 'o', shift: true } },
   crop: { label: 'crop', icon: Crop, shortcut: 'C', key: { key: 'c' } },
   markup: { label: 'markup', icon: Highlighter, shortcut: 'H', key: { key: 'h' } },
   watermark: { label: 'watermark', icon: Stamp, shortcut: 'W', key: { key: 'w' } },
@@ -36,6 +39,10 @@ export const COMMANDS: Record<CommandId, Command> = {
   compare: { label: 'compare', icon: GitCompareArrows, shortcut: 'B', key: { key: 'b' } },
   sign: { label: 'sign', icon: Signature, shortcut: 'G', key: { key: 'g' } },
   protect: { label: 'protect', icon: ShieldCheck, shortcut: 'K', key: { key: 'k' } },
+  compress: { label: 'compress', icon: Minimize2, shortcut: 'Z', key: { key: 'z' } },
+  flatten: { label: 'flatten', icon: Layers2, shortcut: 'L', key: { key: 'l' } },
+  web: { label: 'web', icon: Globe, shortcut: 'U', key: { key: 'u' } },
+  pipeline: { label: 'pipeline', icon: Workflow, shortcut: 'Q', key: { key: 'q' } },
   print: { label: 'print', icon: Printer, shortcut: 'Ctrl+P', key: { key: 'p', ctrl: true } },
   copyImage: { label: 'copyImage', icon: Image, shortcut: 'Ctrl+C', key: { key: 'c', ctrl: true } },
   saveAsFile: { label: 'saveAsFile', icon: FileDown, shortcut: 'Ctrl+Shift+S', key: { key: 's', ctrl: true, shift: true } },
@@ -49,7 +56,7 @@ export type Actions = Partial<Record<CommandId, () => void>>
 export const commandFor = (e: KeyboardEvent) =>
   (Object.keys(COMMANDS) as CommandId[]).find((id) => COMMANDS[id].key && isKey(e, COMMANDS[id].key))
 /** What's offered to who reads a document */
-export const FOR_READING: ReadonlySet<CommandId> = new Set(['toEdit', 'markup', 'sign', 'ocr', 'references', 'hidden', 'compare', 'print', 'copyImage', 'saveAsFile'])
+export const FOR_READING: ReadonlySet<CommandId> = new Set(['toEdit', 'markup', 'sign', 'ocr', 'ocrReview', 'scan', 'tilt', 'references', 'hidden', 'compare', 'print', 'copyImage', 'saveAsFile'])
 
 /** Commands as items of a menu; those in `hide` aren't there at all when they can't be used */
 export const commandItems = (ids: CommandId[], actions: Actions, hide: CommandId[] = []): MenuItem[] => ids

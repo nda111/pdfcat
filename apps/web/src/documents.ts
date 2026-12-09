@@ -14,12 +14,16 @@ export type Page = Marks & {
   /** a page of another file laid over it: its text, read by OCR */
   over?: { sourceId: string; index: number }
   crop?: Crop
+  fixed?: Fixed
   /** annotations its file has on it that are changed, and among its markups then, or taken away */
   without?: string[]
   /** what's filled into its file's form, by the fields' names (the same on all the pages of that file) */
   fields?: Record<string, FieldValue>
   rotation: number // degrees clockwise from how it was; goes past 360 rather than back to 0, so it turns on smoothly
 }
+
+/** A page straightened, or its light evened out: its file is a copy made for that, of the one it's `from` */
+export type Fixed = { from: string; /** clockwise, in degrees */ angle: number; /** the page is bigger for it, rather than its corners cut off; or smaller, with nothing empty in it */ fits?: 'grows' | 'cuts'; /** more or less than what's found to be right (-50 to 50) */ tone?: { bright: number; contrast: number } }
 
 /** What's told about a document, where that's not as its file has it (empty: it's taken out). `bare`: without its programs and dates too. */
 export type Info = { title?: string; author?: string; subject?: string; keywords?: string; bare?: boolean }
@@ -97,6 +101,7 @@ export type Action =
   | { type: 'close'; ids: ReadonlySet<string> }
   | { type: 'show'; id: string; mode: 'only' | 'toggle' | 'range' }
   | { type: 'moveDocs'; parentId: string | null; ids: ReadonlySet<string>; to: number } // to a place among those under that parent
+  | { type: 'orderDocs'; ids: string[] } // all of them, side by side (the viewer's tabs)
   | { type: 'rename'; id: string; name: string }
   | { type: 'describe'; id: string; info: Info }
   | { type: 'saved'; id: string; pages: Page[]; info?: Info; size: number }
@@ -107,6 +112,7 @@ export type Action =
   | { type: 'undo' | 'redo'; /** what was done to the documents there are, not their closing */ within?: boolean }
   | { type: 'rotate'; ids: ReadonlySet<string>; by: 90 | -90 }
   | { type: 'lay'; over: ReadonlyMap<string, NonNullable<Page['over']>> } // text over pages, by their ids
+  | { type: 'replace'; pages: ReadonlyMap<string, Page> } // by their ids: the same, of other files (straightened, say)
   | { type: 'crop'; crops: ReadonlyMap<string, Crop | null> } // by pages' ids; null: as they were
   | { type: 'mark'; ids: ReadonlySet<string>; marks: Marks } // (undefined: taken away; a key that isn't there: as it is)
   | { type: 'markup'; pageId: string; markups: Markup[]; /** its file's own that are changed or taken away (see Page) */ without?: string[] }
@@ -150,6 +156,7 @@ export function usedSources(docs: OpenDocument[]) {
   for (const d of docs) for (const { pages } of [d, ...d.past, ...d.future]) for (const p of pages) {
     ids.add(p.sourceId)
     if (p.over) ids.add(p.over.sourceId)
+    if (p.fixed) ids.add(p.fixed.from)
   }
   return ids
 }
@@ -260,6 +267,10 @@ export function reduce(state: State, action: Action): State {
       const order = [...there.slice(0, to).filter(stays), ...moving, ...there.slice(to).filter(stays)]
       return { ...state, docs: treeOrder([...docs.filter((d) => stays(d) && d.parentId !== parentId), ...order]) }
     }
+    case 'orderDocs': {
+      const placed = action.ids.flatMap((id) => docs.find((d) => d.id === id) ?? [])
+      return { ...state, docs: [...placed, ...docs.filter((d) => !placed.includes(d))].map((d) => (d.parentId === null ? d : { ...d, parentId: null })) }
+    }
     case 'rename':
       return edit((d) => (d.id === action.id && d.name !== action.name ? { name: action.name } : null))
     case 'describe':
@@ -289,6 +300,8 @@ export function reduce(state: State, action: Action): State {
         ? { pages: d.pages.map((p) => (action.ids.has(p.id) ? { ...p, rotation: p.rotation + action.by } : p)) } : null))
     case 'lay':
       return edit((d) => (d.pages.some((p) => action.over.has(p.id)) ? { pages: d.pages.map((p) => (action.over.has(p.id) ? { ...p, over: action.over.get(p.id)! } : p)) } : null))
+    case 'replace':
+      return edit((d) => (d.pages.some((p) => action.pages.has(p.id)) ? { pages: d.pages.map((p) => action.pages.get(p.id) ?? p) } : null))
     case 'crop':
       return edit((d) => (d.pages.some((p) => action.crops.has(p.id)) ? { pages: d.pages.map((p) => (action.crops.has(p.id) ? { ...p, crop: action.crops.get(p.id) ?? undefined } : p)) } : null))
     case 'mark':

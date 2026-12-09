@@ -2,21 +2,25 @@ import { Button } from '@pdfcat/ui/components/button'
 import { Checkbox } from '@pdfcat/ui/components/checkbox'
 import { CopyBox } from '@pdfcat/ui/components/copy-box'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@pdfcat/ui/components/dialog'
+import { Grows } from '@pdfcat/ui/components/grows'
 import { Input } from '@pdfcat/ui/components/input'
 import { Radio } from '@pdfcat/ui/components/radio'
 import { SortableList } from '@pdfcat/ui/components/sortable-list'
 import { cn } from 'cn'
-import { FileImage, FileText, ImagePlus, Images, Plus, X } from 'lucide-react'
+import { Archive, FileImage, FileText, ImagePlus, Images, Plus, Spline, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
 import type { OpenDocument } from './documents'
 import { t } from './i18n'
+import { isQr, type Code } from './pdf/codes'
 import type { ImageLayout } from './pdf/images'
 import { DocxIcon, HtmlIcon, MarkdownIcon, PptxIcon, XlsxIcon } from './icons'
 import type { Export, ImageType, Picked } from './pdf/save'
 import { formatRanges, parseRanges } from './ranges'
+import type { Edges, Tone } from './scan/flatten'
+import { ScanEditor, ScanThumb } from './scan/ScanEditor'
 
 type FrameProps = { open: boolean; title: string; text?: string; /** as wide as what's in it (long names, say), from a third to two thirds of the window */ stretches?: boolean; onClose: () => void; children: ReactNode }
 
@@ -170,7 +174,7 @@ function Choice<T extends string | number>({ label, value, options, onChange }: 
   )
 }
 
-export type PickedImage = { id: string; file: File }
+export type PickedImage = { id: string; file: File; /** a photo of a sheet: where that is, set by hand */ edges?: Edges }
 
 type ImagesProps = {
   images: PickedImage[] | null
@@ -179,25 +183,31 @@ type ImagesProps = {
   onChange: (images: PickedImage[]) => void
   onAdd: () => void
   onClose: () => void
-  onMake: (images: PickedImage[], layout: ImageLayout, ocr: boolean) => void
+  onMake: (images: PickedImage[], layout: ImageLayout, ocr: boolean, /** they're photos of sheets, to be laid flat */ scan: Tone | null) => void
 }
 
 /** Making a PDF of images: in what order, and on what pages */
 export function ImagesDialog({ images, over, onChange, onAdd, onClose, onMake }: ImagesProps) {
   const which = useLast(images)
   const [layout, setLayout] = useState<ImageLayout>({ paper: 'image', margin: 0 })
-  const [ocr, setOcr] = useState(false)
+  const [ocr, setOcr] = useState(false), [scan, setScan] = useState(false), [tone, setTone] = useState<Tone>('color'), [adjusting, setAdjusting] = useState<string | null>(null), now = which?.find((i) => i.id === adjusting)
   if (!which) return null
+  if (now) return (
+    <Frame open={!!images} stretches title={t('scanAdjust')} onClose={() => setAdjusting(null)}>
+      <ScanEditor file={now.file} edges={now.edges} tone={tone} onBack={() => setAdjusting(null)} onDone={(edges) => { onChange(which.map((i) => (i.id === now.id ? { ...i, edges } : i))); setAdjusting(null) }} />
+    </Frame>
+  )
   return (
     <Frame open={!!images} stretches title={t('imagesToPdf')} text={t('imagesText')} onClose={onClose}>
-      <form className="flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (which.length) onMake(which, layout, ocr) }}>
+      <form className="flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (which.length) onMake(which, layout, ocr, scan ? tone : null) }}>
         <div className="relative">
         {which.length > 0 && (
           <SortableList items={which} onChange={onChange} handleLabel={({ file }) => t('reorder', { name: file.name })} className="max-h-80">
-            {({ id, file }) => (
+            {({ id, file, edges }) => (
               <>
-                <Thumb file={file} />
+                {scan ? <ScanThumb file={file} edges={edges} tone={tone} /> : <Thumb file={file} />}
                 <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                {scan && <Button type="button" variant="ghost" size="xs" aria-label={`${t('scanAdjustShort')}: ${file.name}`} onClick={() => setAdjusting(id)}><Spline /> {t('scanAdjustShort')}</Button>}
                 <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/25" aria-label={t('removeItem', { name: file.name })} onClick={() => onChange(which.filter((i) => i.id !== id))}><X /></Button>
               </>
             )}
@@ -216,6 +226,10 @@ export function ImagesDialog({ images, over, onChange, onAdd, onClose, onMake }:
         </AnimatePresence>
         </div>
         <Button type="button" variant="outline" size="sm" className="self-start" onClick={onAdd}><Plus /> {t('addImages')}</Button>
+        <div>
+          <label className="flex cursor-pointer items-center gap-2 leading-4"><Checkbox checked={scan} onCheckedChange={(on) => setScan(on === true)} /> <span>{t('scan')}</span></label>
+          <Grows when={scan}><div className="flex flex-col gap-2 pt-3 pl-6"><p className="text-muted-foreground text-xs break-keep">{t('scanText')}</p><Choice label={t('scanTone')} value={tone} onChange={setTone} options={[{ value: 'color', label: t('scanColor') }, { value: 'gray', label: t('scanGray') }, { value: 'photo', label: t('scanPhoto') }]} /></div></Grows>
+        </div>
         <Choice label={t('paper')} value={layout.paper} onChange={(paper) => setLayout({ ...layout, paper })} options={[{ value: 'image', label: t('paperImage') }, { value: 'a4', label: t('paperA4') }]} />
         <Choice label={t('margin')} value={layout.margin} onChange={(margin) => setLayout({ ...layout, margin })} options={[{ value: 0, label: t('marginNone') }, { value: 10, label: t('marginSmall') }, { value: 20, label: t('marginBig') }]} />
         <label className="flex cursor-pointer items-center gap-2 leading-4">
@@ -308,7 +322,7 @@ function ExportForm({ docs, picked, onClose, onExport }: Omit<ExportProps, 'docs
         tiles={[
           { value: 'image/png', label: 'PNG', icon: FileImage }, { value: 'image/jpeg', label: 'JPG', icon: FileImage }, { value: 'text', label: t('formatText'), icon: FileText },
           { value: 'docx', label: 'Word', icon: DocxIcon }, { value: 'pptx', label: 'PowerPoint', icon: PptxIcon }, { value: 'xlsx', label: 'Excel', icon: XlsxIcon },
-          { value: 'markdown', label: 'Markdown', icon: MarkdownIcon }, { value: 'html', label: 'HTML', icon: HtmlIcon },
+          { value: 'markdown', label: 'Markdown', icon: MarkdownIcon }, { value: 'html', label: 'HTML', icon: HtmlIcon }, { value: 'pdfa', label: 'PDF/A', icon: Archive },
         ]}
       />
       <Choice label={t('choosePages')} value={only} onChange={setOnly} options={[{ value: 'all', label: t('allPages', { n: String(all) }) }, { value: 'picked', label: t('selectedPages', { n: String(picked.size) }), disabled: !picked.size }]} />
@@ -329,13 +343,25 @@ function ExportForm({ docs, picked, onClose, onExport }: Omit<ExportProps, 'docs
             {tableChoice}
             <p className="text-muted-foreground text-xs">{t('exportWord')}</p>
           </>
-        ) : <p className="text-muted-foreground text-xs">{t(as === 'xlsx' ? 'exportCells' : 'exportLayout')}</p>}
+        ) : <p className="text-muted-foreground text-xs">{t(as === 'xlsx' ? 'exportCells' : as === 'pdfa' ? 'exportArchive' : 'exportLayout')}</p>}
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button>
         <Button disabled={!from.length}>{t('exportDo')}</Button>
       </DialogFooter>
     </form>
+  )
+}
+
+/** What's in a QR code or a barcode, to be copied (an address is followed as a link is: see LinkDialog) */
+export function CodeDialog({ code, onClose }: { code: Code | null; onClose: () => void }) {
+  const which = useLast(code)
+  if (!which) return null
+  return (
+    <Frame open={!!code} title={t(isQr(which.format) ? 'codeQr' : 'codeBars')} text={isQr(which.format) ? undefined : which.format} onClose={onClose}>
+      <CopyBox text={which.text} label={t('codeCopy')} done={t('copied')} onFailed={() => toast.error(t('copyFailed'))} />
+      <DialogFooter><Button autoFocus onClick={onClose}>{t('closeIt')}</Button></DialogFooter>
+    </Frame>
   )
 }
 

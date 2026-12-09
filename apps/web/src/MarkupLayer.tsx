@@ -2,13 +2,15 @@ import { fade } from '@pdfcat/ui/motion'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { Page } from './documents'
+import { t } from './i18n'
+import { FIELD_INK, ROUND } from './form'
 import { cssFamily, loadFor, textWidth, urlOf } from './marks'
 import { boundsOf, canMove, frameOf, headed, headOf, isOpen, layoutOf, LEADING, lineEnds, middleOf, NOTE, NOTE_PATH, smooth, type Markup, type Point, type Shaped, type Size, type TextBox } from './markup'
 import { stepsOf, turnedBy } from './shapes'
 import type { Source } from './pdf/source'
 
 /** What's pressed of one: a side or corner of its frame (-1, 0 or 1 across and down), an end of a line, or of a shape a point, one of its handles, or the line itself; what it's turned by */
-export type Grip = { side: readonly [number, number] } | { end: 'from' | 'to' } | { c: number; i: number; which: 'at' | 'in' | 'out' } | 'line' | 'turn'
+export type Grip = { side: readonly [number, number] } | { end: 'from' | 'to' } | { c: number; i: number; which: 'at' | 'in' | 'out' } | 'line' | 'turn' | 'round'
 export type MarkupEvents = {
   /** those picked: they have a frame; a single one also handles to change it by */
   picked: ReadonlySet<string>
@@ -32,10 +34,12 @@ type Props = {
   marking?: boolean
   /** text being written on it */
   writing?: ReactNode
+  /** what's dragged is in line with that (in parts of the page) */
+  guides?: { x?: number; y?: number }
 }
 
 /** What's marked up on a page. It's on the whole page, and turns and grows with that. */
-export function MarkupLayer({ page, source, markups = page.markups ?? [], unit, drawn, own, events, onNote, marking, writing }: Props) {
+export function MarkupLayer({ page, source, markups = page.markups ?? [], unit, drawn, own, events, onNote, marking, writing, guides }: Props) {
   const size = source.sizes[page.index]!, [, setLoaded] = useState('')
   const needed = [...new Set(markups.flatMap((m) => (m.kind === 'text' ? cssFamily(m.text) : [])))].join()
   useEffect(() => {
@@ -74,6 +78,12 @@ export function MarkupLayer({ page, source, markups = page.markups ?? [], unit, 
         <svg viewBox={`0 0 ${size.width} ${size.height}`} className="pointer-events-none absolute inset-0 size-full overflow-visible">
           {/* (those picked last, over the others) */}
           {[...markups].sort((a, b) => Number(events.picked.has(a.id)) - Number(events.picked.has(b.id))).map((m) => <Held key={m.id} markup={m} size={size} unit={unit} rotation={page.rotation} {...events} />)}
+        </svg>
+      )}
+      {guides && (
+        <svg data-guides aria-hidden viewBox={`0 0 ${size.width} ${size.height}`} className="pointer-events-none absolute inset-0 size-full">
+          {guides.x !== undefined && <path d={`M${guides.x * size.width} 0V${size.height}`} stroke="#1f8fff" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
+          {guides.y !== undefined && <path d={`M0 ${guides.y * size.height}H${size.width}`} stroke="#1f8fff" strokeWidth={1} vectorEffect="non-scaling-stroke" />}
         </svg>
       )}
       {/* (its letters are as big as the page is wide) */}
@@ -129,10 +139,10 @@ function Drawn({ markup: m, page, size }: { markup: Markup; page: Page; size: Si
       case 'field': {
         const b = { x: m.box.left * size.width, y: m.box.top * size.height, width: m.box.width * size.width, height: m.box.height * size.height }, [cx, cy] = at(middleOf(m.box)), [wide, high] = m.way % 2 ? [b.height, b.width] : [b.width, b.height], big = Math.max(5, Math.min(9, high * 0.5))
         return (
-          <g color="#2f62e0">
-            <rect {...b} fill="currentColor" fillOpacity={0.1} stroke="currentColor" strokeOpacity={0.6} strokeWidth={0.75} strokeDasharray="3 2" />
+          <g color={FIELD_INK}>
+            <rect {...b} rx={m.type === 'radio' ? Math.min(b.width, b.height) / 2 : Math.min(ROUND, b.width / 4, b.height / 4)} fill="currentColor" fillOpacity={0.06} stroke="currentColor" strokeOpacity={0.6} strokeWidth={0.75} strokeDasharray="3 2" />
             {/* (what it's called, where nothing's in it) */}
-            {!(page.fields?.[m.name] ?? m.value) && <svg x={cx - wide / 2} y={cy - high / 2} width={wide} height={high} transform={m.way ? `rotate(${-90 * m.way} ${cx} ${cy})` : undefined}><text x={4} y={m.multiline ? big * 1.4 : high / 2 + big * 0.36} fontSize={big} fill="currentColor" fillOpacity={0.85}>{m.name}</text></svg>}
+            {!(page.fields?.[m.name] ?? m.value) && m.type !== 'list' && m.type !== 'check' && m.type !== 'radio' && <svg x={cx - wide / 2} y={cy - high / 2} width={wide} height={high} transform={m.way ? `rotate(${-90 * m.way} ${cx} ${cy})` : undefined}><text {...(m.type === 'sign' ? { x: wide / 2, textAnchor: 'middle' } : { x: 4 })} y={m.multiline ? big * 1.4 : high / 2 + big * 0.36} fontSize={big} fill="currentColor" fillOpacity={0.85}>{m.name}</text></svg>}
           </g>
         )
       }
@@ -230,6 +240,10 @@ function Held({ markup: m, size, unit, rotation, picked, path, onDown }: { marku
           <path d={`M${around.x + around.w / 2} ${around.y}v${-px(22)}`} stroke="var(--primary)" strokeWidth={px(1)} />
           <circle data-handle="turn" cx={around.x + around.w / 2} cy={around.y - px(22)} r={px(5)} fill="#fff" stroke="var(--primary)" strokeWidth={px(1.75)} className="pointer-events-auto cursor-grab active:cursor-grabbing" onPointerDown={(e) => onDown(e, m, 'turn')} />
         </g>
+      )}
+      {/* (how round its corners are) */}
+      {single && m.kind === 'shape' && m.shape === 'round' && around && Math.min(around.w, around.h) > px(40) && (
+        <g transform={turned}><circle data-handle="round" cx={around.x + Math.max(px(12), (m.round ?? 0.2) * Math.min(around.w, around.h))} cy={around.y + Math.max(px(12), (m.round ?? 0.2) * Math.min(around.w, around.h))} r={px(4.5)} fill="#fff" stroke="var(--primary)" strokeWidth={px(1.75)} className="pointer-events-auto cursor-nwse-resize" onPointerDown={(e) => onDown(e, m, 'round')}><title>{t('roundness')}</title></circle></g>
       )}
       {around && <g transform={turned}>{sides.map((side) => <circle key={side.join()} data-handle={side.join(' ')} cx={around.x + ((side[0] + 1) / 2) * around.w} cy={around.y + ((side[1] + 1) / 2) * around.h} r={px(side[0] && side[1] ? 5 : 4)} {...grip} className={`pointer-events-auto ${cursorOf(side, rotation)}`} onPointerDown={(e) => onDown(e, m, { side })} />)}</g>}
     </g>

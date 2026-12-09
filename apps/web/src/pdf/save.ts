@@ -9,7 +9,8 @@ import { t } from '../i18n'
 import { FRAMED } from '../windows'
 import type { Lock, Signing } from './protect'
 import { closeSource, drawPage, getSource, openSource, pageText, type FileHandle, type TextPiece } from './source'
-import { write } from './write'
+import type { Flattened } from './flatten'
+import { flattened, write } from './write'
 
 type FolderHandle = FileSystemDirectoryHandle
 type Pickers = { showSaveFilePicker?: (o: object) => Promise<FileHandle>; showDirectoryPicker?: (o: object) => Promise<FolderHandle> }
@@ -60,6 +61,26 @@ export async function saveDocuments(docs: OpenDocument[], done: (doc: OpenDocume
     done(doc, blob.size)
   }
   return true
+}
+
+/** Asks where files that are yet to be made go: one, or a folder for several (where the browser can't ask, one is downloaded, several in a ZIP file). Null: nowhere */
+export async function askForPlace(doc: OpenDocument | /** one that isn't open: what it's called */ string, name: string, one: boolean): Promise<{ put: (files: { name: string; blob: Blob }[]) => Promise<void> } | null> {
+  const open = typeof doc === 'string' ? undefined : doc, startIn = open && getSource(open.baseId)?.handle, suggested = fileName(`${open ? stem(open) : fileName(String(doc)).replace(/\.pdf$/, '')} (${name})`), file = one ? await askForFile(open, suggested, [PDF]) : undefined
+  const folder = one ? undefined : await ask(pickers().showDirectoryPicker?.call(window, { mode: 'readwrite', ...(startIn ? { startIn } : { id: 'pdfcat' }) }))
+  if (file === null || folder === null) return null
+  return {
+    put: async (files) => {
+      if (folder) for (const f of files) await putInto(await freshFile(folder, f.name), f.blob)
+      else if (file) await putInto(file, files[0]!.blob)
+      else if (one || files.length === 1) download(files[0]!.blob, one ? suggested : files[0]!.name)
+      else {
+        const parts: Blob[] = [], pack = zip(async (part) => { parts.push(part) })
+        for (const f of files) await pack.add(f.name, f.blob)
+        await pack.end()
+        download(new Blob(parts, { type: 'application/zip' }), `${fileName(name).replace(/\.pdf$/, '')}.zip`)
+      }
+    },
+  }
 }
 
 /** A new file in a folder: one already there is never written over, the new one is numbered */
@@ -122,11 +143,37 @@ export async function putInto(handle: FileHandle, blob: Blob) {
   await out.close()
 }
 
+/** Some pages of documents, as one */
+function together(from: OpenDocument[], picked: ReadonlySet<string>) {
+  const parts = from.map((d) => partOf(d, d.pages.flatMap((p, i) => (picked.has(p.id) ? [i + 1] : []))))
+  return parts.length > 1 ? merge(parts, parts.map((d) => d.name).join(', ')) : parts[0]!
+}
+
+/** Saves what was made of a document beside it, its name with `what` after it. That name; null if the user changed their mind. */
+export async function saveCopy(doc: OpenDocument, blob: Blob, what: string): Promise<string | null> {
+  const name = `${stem(doc)} (${what}).pdf`, handle = await askForFile(doc, name, [PDF])
+  if (handle === null) return null
+  if (handle) await putInto(handle, blob)
+  else download(blob, name)
+  return handle?.name ?? name
+}
+
+/** A document with its fields and marks drawn into its pages, and how many there were */
+export async function flat(file: Blob): Promise<{ blob: Blob; flat: Flattened }> {
+  const first = await flattened(file)
+  if (!Object.keys(first.flat.bare).length) return first
+  // (what's entered in some of them is drawn by who shows the file, not by the file: that's done here first, as if it were entered now)
+  const source = await openSource(file)
+  try {
+    const doc = newDocument('', source.id, source.sizes.length), filled = await build({ ...doc, pages: doc.pages.map((p, i) => (i ? p : { ...p, fields: first.flat.bare })) })
+    return await flattened(filled)
+  } finally { closeSource(source.id) }
+}
+
 /** Saves some pages as a file of their own: a PDF, or a single page as a picture too. Its name; null if the user changed their mind. */
 export async function savePages(docs: OpenDocument[], picked: ReadonlySet<string>): Promise<string | null> {
   const from = docs.filter((d) => d.pages.some((p) => picked.has(p.id)))
-  const parts = from.map((d) => partOf(d, d.pages.flatMap((p, i) => (picked.has(p.id) ? [i + 1] : []))))
-  const made = parts.length > 1 ? merge(parts, parts.map((d) => d.name).join(', ')) : parts[0]!
+  const made = together(from, picked)
   const single = made.pages.length === 1
   const handle = await askForFile(from[0], fileName(made.name), single ? [PDF, PNG, JPEG] : [PDF])
   if (handle === null) return null
@@ -141,7 +188,7 @@ export async function savePages(docs: OpenDocument[], picked: ReadonlySet<string
 /** The documents, with the pages picked of each */
 export type Picked = { doc: OpenDocument; pages: { page: Page; number: number }[] }[]
 type TextExport = Extract<Export, { as: 'pptx' | keyof typeof FORMATS }>
-export type Export = { from: Picked } & ({ as: ImageType; dpi: number } | { as: 'pptx'; editable: boolean; /** tables are tables, not pictures of them */ tables: boolean } | { as: 'docx'; tables: boolean } | { as: 'xlsx' | 'markdown' | 'html' | 'text' })
+export type Export = { from: Picked } & ({ as: ImageType; dpi: number } | { as: 'pptx'; editable: boolean; /** tables are tables, not pictures of them */ tables: boolean } | { as: 'docx'; tables: boolean } | { as: 'xlsx' | 'markdown' | 'html' | 'text' } | { as: 'pdfa' })
 
 const stem = (doc: OpenDocument) => fileName(doc.name).replace(/\.pdf$/, '')
 const FORMATS = {
@@ -161,6 +208,13 @@ export async function textOfPage(page: Page): Promise<TextPiece[]> {
   return over ? [...own, ...(await pageText(over, page.over!.index, page.rotation))] : own
 }
 
+/** All that's written on pages, as plain text */
+export async function plainText(pages: Page[]): Promise<string> {
+  const layout = await import('./layout'), read: { pieces: TextPiece[]; height: number }[] = []
+  for (const page of pages) read.push({ pieces: await textOfPage(page), height: heightOf(page) })
+  return layout.toText(layout.blocksOf(read))
+}
+
 /** Asks where to save what's to be exported (right after the click: the browser allows it only then); null: not at all */
 export async function askForExport(what: Export): Promise<{ handle?: FileHandle; name: string } | null> {
   const first = what.from[0]!
@@ -169,6 +223,9 @@ export async function askForExport(what: Export): Promise<{ handle?: FileHandle;
     const single = what.from.length === 1 && first.pages.length === 1, ending = what.as === 'image/png' ? 'png' : 'jpg'
     name = single ? `${stem(first.doc)}-${String(first.pages[0]!.number).padStart(String(first.doc.pages.length).length, '0')}.${ending}` : `${stem(first.doc)}.zip`
     types = single ? [what.as === 'image/png' ? PNG : JPEG] : [{ description: 'ZIP', accept: { 'application/zip': ['.zip'] } }]
+  } else if (what.as === 'pdfa') {
+    name = `${stem(first.doc)} (PDF-A).pdf`
+    types = [PDF]
   } else {
     const { ending, mime, description } = FORMATS[what.as]
     name = `${stem(first.doc)}.${ending}`
@@ -181,6 +238,12 @@ export async function askForExport(what: Export): Promise<{ handle?: FileHandle;
 /** Writes it there, or has it downloaded; `progress` is told how far it is (0 to 1) */
 export async function exportAs(what: Export, { handle, name }: { handle?: FileHandle; name: string }, progress: (done: number) => void, signal: AbortSignal) {
   if (what.as === 'image/png' || what.as === 'image/jpeg') return exportImages(what.as, what.dpi, what.from, { handle, name }, progress, signal)
+  if (what.as === 'pdfa') {
+    const whole = what.from.length === 1 && what.from[0]!.pages.length === what.from[0]!.doc.pages.length
+    const file = await build(whole ? what.from[0]!.doc : together(what.from.map((f) => f.doc), new Set(what.from.flatMap((f) => f.pages.map((p) => p.page.id)))))
+    const blob = await (await import('./ghost')).toArchive(file, progress, signal)
+    return handle ? putInto(handle, blob) : download(blob, name)
+  }
   const given = what.from.flatMap((f) => f.pages.map((p) => p.page))
   // (those cropped or written on are taken from a file where they are so: everything on them is then where it's seen)
   const cropped = given.some((p) => p.crop || isWrittenOn(p)) ? await openSource(await build({ ...asOne, pages: given }, { all: what.from.map((f) => f.doc.pages) })) : null
@@ -309,7 +372,8 @@ export async function build(doc: Pick<OpenDocument, 'pages' | 'original' | 'base
     pages: doc.pages.map(({ sourceId, index, rotation, crop, markups, without, fields, over }, i) => ({
       margin: extras?.[i]?.margin, source: ids.indexOf(sourceId), index, rotation, crop, markups, without, fields, over: over && { source: ids.indexOf(over.sourceId), index: over.index },
     })),
-    base: Math.max(0, ids.indexOf(doc.baseId)), derived: !doc.original,
+    // (of a file with pages straightened, what there is is a copy)
+    base: Math.max(0, ids.indexOf(ids.includes(doc.baseId) ? doc.baseId : doc.pages.find((p) => p.fixed?.from === doc.baseId)?.sourceId ?? '')), derived: !doc.original,
     written: await writtenOn(doc, all.length ? all : [doc.pages], extras),
     title: doc.mergedFrom ? doc.name.replace(/\.pdf$/i, '') : undefined, info: doc.info,
   }
