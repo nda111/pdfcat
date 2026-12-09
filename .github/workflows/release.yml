@@ -1,0 +1,31 @@
+# A release, for a tag v*: the extension's ZIP for the Chrome Web Store, attached to it, with the notes in .github/release-notes/<tag>.md
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: The tag is the version
+        run: |
+          for file in package.json apps/web/package.json apps/extension/package.json; do
+            test "v$(node -p "require('./$file').version")" = "$GITHUB_REF_NAME" || { echo "$file is not $GITHUB_REF_NAME"; exit 1; }
+          done
+      - run: npm run typecheck
+      - run: npm run zip -w @pdfcat/extension
+      - name: The release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" apps/extension/.output/*-chrome.zip --title "$GITHUB_REF_NAME" --notes-file ".github/release-notes/$GITHUB_REF_NAME.md"

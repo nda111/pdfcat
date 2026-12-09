@@ -1,5 +1,5 @@
-# Publishes the editor (apps/web) to GitHub Pages on every push to main.
-# Once, in the repository: Settings → Pages → Source: GitHub Actions.
+# Publishes the editor (apps/web) on every push to main: built, and put on the branch "pages" as one commit, which GitHub Pages serves at the domain in CNAME.
+# Once, in the repository: Settings → Pages → Source: Deploy from a branch, "pages", / (root).
 name: Pages
 
 on:
@@ -8,19 +8,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
 
 jobs:
-  deploy:
+  publish:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,8 +25,14 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build -w @pdfcat/web
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: apps/web/dist
-      - id: deploy
-        uses: actions/deploy-pages@v4
+      - name: Put it on the branch "pages"
+        working-directory: apps/web/dist
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo pdfcat.ghyeok.com > CNAME
+          touch .nojekyll
+          git init -q -b pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Publish ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pages

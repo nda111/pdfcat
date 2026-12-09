@@ -1,6 +1,7 @@
 import { defineConfig } from 'wxt'
 
 export default defineConfig({
+  zip: { artifactTemplate: 'pdfcat-{{version}}-{{browser}}.zip' }, // (for the Chrome Web Store, and the release: see .github/workflows/release.yml)
   manifest: ({ mode }) => ({
     name: 'pdfcat',
     description: '__MSG_extDescription__',
