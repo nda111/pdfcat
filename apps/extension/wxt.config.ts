@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'wxt'
+import { FAMILY, hello } from './family'
+
+const version: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 
 export default defineConfig({
   zip: { artifactTemplate: 'pdfcat-{{version}}-{{browser}}.zip' }, // (for the Chrome Web Store, and the release: see .github/workflows/release.yml)
@@ -14,5 +18,11 @@ export default defineConfig({
     // (files on this computer, once the user has switched that on in the extension's settings)
     host_permissions: ['file:///*', ...(mode === 'test' ? ['http://localhost/*'] : [])], // (the tests can't click the button, which is what allows a tab)
     optional_host_permissions: ['https://*/*', 'http://*/*'],
+    // (the family's apps: see family.ts. Neither asks the user for anything.)
+    externally_connectable: { matches: [...FAMILY, ...(mode === 'test' || mode === 'development' ? ['http://localhost/*'] : [])] },
+    web_accessible_resources: [{ resources: ['hello.json'], matches: ['<all_urls>'] }],
   }),
+  hooks: {
+    'build:publicAssets': (_wxt, files) => void files.push({ relativeDest: 'hello.json', contents: JSON.stringify(hello(version)) }),
+  },
 })

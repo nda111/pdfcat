@@ -157,5 +157,16 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     with editor.expect_download() as d: editor.keyboard.press('Control+s')
     r = PdfReader(d.value.path()); text = ' '.join(q.extract_text() for q in r.pages); links = [a.get_object()['/A']['/URI'] for q in r.pages for a in q.get('/Annots') or []]; assert len(r.pages) > 1 and all(w in text for w in ('제목입니다', 'Hello web page', 'by script', '마지막 줄')) and '메뉴 막대' not in text and links == [f'{site}/page'] and r.pages[0].images, (len(r.pages), text[:300], links)
     if len(sys.argv) > 1: d.value.save_as(sys.argv[1] + '/web.pdf')
+    # the family's apps (see apps/extension/family.ts): at *.ghyeok.com they may ask it what it is and what it does, and have a PDF opened in pdfcat where reading it is allowed; anywhere, only that it's there
+    ext_id = sw.url.split('/')[2]; ask = "([id, m]) => new Promise((done) => chrome.runtime.sendMessage(id, m, done))"
+    for host in ('https://bibcat.ghyeok.com', 'https://other.example'): ctx.route(f'{host}/**', lambda r: r.fulfill(content_type='text/html', body='<h1>cat</h1>'))
+    fam = ctx.new_page(); fam.goto('https://bibcat.ghyeok.com/'); said = fam.evaluate(ask, [ext_id, {'type': 'hello'}])
+    assert said['app'] == 'pdfcat' and said['version'] == version and said['protocol'] == 1 and said['caps'] == ['hello', 'open'] and said['editor'], said
+    said = fam.evaluate(ask, [ext_id, {'type': 'meow'}]); assert said == {'ok': False, 'reason': 'unknown'}, said
+    said = fam.evaluate(ask, [ext_id, {'type': 'open', 'url': 'https://example.org/x.pdf'}]); assert said == {'ok': False, 'reason': 'permission'}, said
+    count = len(names(editor)); fam.goto(f'{site}/page'); said = fam.evaluate(ask, [ext_id, {'type': 'open', 'url': f'{site}/paper?id=7', 'mode': 'edit'}]); assert said == {'ok': True}, said
+    expect(editor.locator('[data-tab]')).to_have_count(count + 1, timeout=15_000); assert names(editor)[-1] == 'paper.pdf', names(editor)
+    fam.goto('https://other.example/'); assert fam.evaluate('() => typeof globalThis.chrome?.runtime?.sendMessage') == 'undefined'
+    said = fam.evaluate("id => fetch(`chrome-extension://${id}/hello.json`).then((r) => r.json())", ext_id); assert said == {'app': 'pdfcat', 'version': version, 'protocol': 1, 'caps': ['hello', 'open']}, said; fam.close()
     ctx.close()
 print('all passed')

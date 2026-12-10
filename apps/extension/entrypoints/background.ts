@@ -6,6 +6,7 @@
 import { isAlways, putInPages, setAlways } from '../always'
 import { packPage } from '../page'
 import { originsOf } from '../web'
+import { CAPS, hello, isFamily } from '../family'
 import { EDITOR_URL, nameOf, PIECE, type Moved, type Mode, type ToEditor, type Trouble } from '../editor'
 
 
@@ -324,6 +325,24 @@ export default defineBackground(() => {
       if (waiting.get(key) === mine!) waiting.delete(key) // (not another's, that came since)
     }
   }
+  // ---- the family's apps (see family.ts): what one of them may ask, from its page
+  browser.runtime.onMessageExternal.addListener((message, sender, answer) => {
+    const origin = sender.origin ?? (sender.url ? new URL(sender.url).origin : '')
+    const here = (import.meta.env.MODE === 'test' || import.meta.env.DEV) && /^http:\/\/localhost(:\d+)?$/.test(origin) // (see wxt.config.ts)
+    if (!isFamily(origin) && !here) return void answer({ ok: false, reason: 'origin' })
+    const type = String(message?.type ?? '')
+    if (type === 'hello') return void answer({ ...hello(browser.runtime.getManifest().version), editor: EDITOR_URL })
+    if (!(CAPS as readonly string[]).includes(type)) return void answer({ ok: false, reason: 'unknown' })
+    // (a PDF at an address, read as the user, into pdfcat: only where reading that site is already allowed, as no one has clicked here)
+    if (type === 'open') {
+      const url = String(message.url ?? ''), mode: Mode = message.mode === 'edit' ? 'edit' : 'view', origins = originsOf(url)
+      if (!origins) return void answer({ ok: false, reason: 'address' })
+      return void browser.permissions.contains({ origins }).then((allowed) => {
+        answer(allowed ? { ok: true } : { ok: false, reason: 'permission' })
+        if (allowed) void send(() => read(url), url, mode)
+      }), true
+    }
+  })
   const waiting = new Map<string, (frameId: number | null) => void>()
   browser.runtime.onMessage.addListener((message, sender, answer) => {
     // (asked by the viewer, which offers it)
