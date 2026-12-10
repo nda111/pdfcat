@@ -52,6 +52,8 @@ import { useTurnAgain } from './TurnAgain'
 import { isCompact, useCompact } from './compact'
 
 const PREVIEW_ZOOM = { min: 10, max: 400 }
+/** How far from the middle the pages were moved sideways, the last time: where they are when they're shown again */
+let keptAside = 0
 const PILL = 100 // (px, the choice of fits)
 const REAL = 96 / 72 // (px for a point, at 100%: as big as on paper)
 
@@ -425,7 +427,7 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
     const { element } = area.current!
     const listen = () => {
       see()
-      aside.current = element.scrollLeft - (element.scrollWidth - element.clientWidth) / 2
+      if (element.clientWidth) keptAside = aside.current = element.scrollLeft - (element.scrollWidth - element.clientWidth) / 2
       latestTell.current()
     }
     element.addEventListener('scroll', listen, { passive: true })
@@ -455,7 +457,17 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
 
   // With a page wider than the panel among them, the others are in the middle of that: what's in sight stays the middle of
   // the whole when its width changes (a page turned on its side, say), and the page at the top stays there
-  const aside = useRef(0), list = useRef<GlideListHandle>(null)
+  const aside = useRef(fitTo === 'free' ? keptAside : 0), list = useRef<GlideListHandle>(null)
+  // (shown again, or come back to: where it was sideways, from the middle; else the middle, not its left end)
+  useLayoutEffect(() => {
+    const { element } = area.current!
+    const place = () => { if (element.clientWidth && element.scrollWidth > element.clientWidth) element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2 + aside.current }
+    place()
+    let seen = element.clientWidth > 0
+    const watch = new ResizeObserver(() => { const now = element.clientWidth > 0; if (now && !seen) place(); seen = now })
+    watch.observe(element)
+    return () => watch.disconnect()
+  }, [])
   const widths = useRef({ width, panelWidth, fitTo, items, reveal })
   useLayoutEffect(() => {
     const was = widths.current, { element } = area.current!
@@ -467,9 +479,11 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
       element.scrollTop = there.y + (reveal.down ?? 0) * there.fitted!.box.height - 8
       return list.current?.look()
     }
-    if (was.items === items || was.panelWidth !== panelWidth || was.fitTo !== fitTo || spot.current) return
-    // (fitted, it's always the middle; at a zoom of one's own, as far from it as it was moved by hand)
-    if (was.width !== width) element.scrollLeft = (width - panelWidth) / 2 + (fitTo === 'free' ? aside.current : 0)
+    if ((was.items === items && was.width === width && was.panelWidth === panelWidth) || spot.current) return
+    // (fitted, it's always the middle; at a zoom of one's own, as far from it as it was moved by hand: also as a zoom's
+    // typed in or slid to, from a fit, and as the panel's room changes)
+    if (was.width !== width || was.panelWidth !== panelWidth) element.scrollLeft = (width - panelWidth) / 2 + (fitTo === 'free' ? aside.current : 0)
+    if (was.items === items || was.panelWidth !== panelWidth || was.fitTo !== fitTo) return
     const top = was.items.findLast((i) => i.page && i.y <= element.scrollTop + 8), now = top && items.find((i) => i.key === top.key)
     if (now && was.items.length === items.length && now.y !== top.y) {
       const from = element.scrollTop

@@ -47,6 +47,13 @@ with editor(PHONE) as ed:
     picker.set_input_files([file('둘.pdf', make_pdf(2))]); expect(page.locator('[data-tab]')).to_have_count(2)
     menu.click(); drawer.get_by_role('tab', name='문서').click(); expect(drawer.locator('[data-closes]').first).to_have_css('opacity', '1'); drawer.get_by_text('책.pdf').click(); expect(drawer).to_have_count(0)
     # (the pages one by one, and back; a tool put away by the button beside the menu, or by Back)
+    # (zoomed in by a number there, the pages are in the middle sideways, not at their left end; moved by hand, they're there again as the page view comes back)
+    page.get_by_role('button', name='페이지 보기만', exact=True).click(); expect(page.locator('[data-preview]').first).to_be_visible()
+    zoom = page.get_by_role('group', name='페이지 보기의 크기').get_by_role('textbox', name='배율'); zoom.fill('250'); zoom.press('Enter'); page.wait_for_timeout(800)
+    seen = page.locator('[data-preview]').first.locator('xpath=ancestor::*[@data-scroller][1]'); centre = seen.evaluate('e => (e.scrollWidth - e.clientWidth) / 2'); assert centre > 100 and abs(seen.evaluate('e => e.scrollLeft') - centre) < 2, (seen.evaluate('e => e.scrollLeft'), centre)
+    seen.evaluate('e => e.scrollLeft -= 150'); page.wait_for_timeout(200); page.get_by_role('button', name='워크스페이스만', exact=True).click(); page.wait_for_timeout(400)
+    page.get_by_role('button', name='페이지 보기만', exact=True).click(); page.wait_for_timeout(700); assert abs(seen.evaluate('e => e.scrollLeft') - (centre - 150)) < 2, seen.evaluate('e => e.scrollLeft')
+    page.locator('[data-preview]').first.dblclick(); page.wait_for_timeout(600); assert seen.evaluate('e => e.scrollWidth <= e.clientWidth'); page.get_by_role('button', name='워크스페이스만', exact=True).click(); page.wait_for_timeout(300)
     page.get_by_role('button', name='페이지 보기만', exact=True).click(); expect(page.locator('[data-preview]').first).to_be_visible(); page.get_by_role('button', name='워크스페이스만', exact=True).click(); expect(page.get_by_role('button', name='페이지 보기만', exact=True)).to_be_visible()
     menu.click(); drawer.get_by_role('tab', name='도구').click(); drawer.get_by_role('button', name='페이지 번호').click(); off = page.get_by_role('button', name='도구 끄기'); expect(off).to_be_visible(); off.click(); expect(off).to_have_count(0)
     menu.click(); drawer.get_by_role('button', name='페이지 번호').click(); expect(off).to_be_visible(); page.go_back(); expect(off).to_have_count(0); assert '/pdfcat/' in page.url
