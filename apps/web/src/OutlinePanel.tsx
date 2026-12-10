@@ -8,6 +8,7 @@ import { Spinner } from '@pdfcat/ui/components/spinner'
 import { draggedPanel } from '@pdfcat/ui/lib/folding'
 import { fade, transitions } from '@pdfcat/ui/motion'
 import { cn } from 'cn'
+import { Fading } from './Fading'
 import { ChevronRight, GalleryVertical, TableOfContents } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -124,7 +125,7 @@ function Sections({ doc, rows, onGo }: { doc: OpenDocument; rows: Row[]; onGo: G
                   }}
                   className="focus-visible:ring-ring flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1.5 pr-2 text-left text-[13px] leading-snug outline-none focus-visible:ring-2"
                 >
-                  <span className={cn('line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]', !r.depth && 'font-medium')}>{r.title}</span>
+                  <Fading title={r.title} className={cn('flex-1', !r.depth && 'font-medium')}>{r.title}</Fading>
                   {r.page && <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">{r.number}</span>}
                 </button>
               </div>

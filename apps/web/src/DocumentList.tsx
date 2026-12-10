@@ -10,6 +10,7 @@ import { dropLine } from '@pdfcat/ui/lib/drop-line'
 import { press } from '@pdfcat/ui/lib/press'
 import { fade, transitions } from '@pdfcat/ui/motion'
 import { cn } from 'cn'
+import { Fading } from './Fading'
 import { BookOpenText, ChevronRight, Combine, CornerLeftUp, GitCompareArrows, FileText, FileX, Info, ListX, PencilLine, Plus, Printer, Save, Scissors, Share, ShieldCheck, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
@@ -237,7 +238,7 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
                           className="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md py-1 pl-2 text-left outline-none focus-visible:ring-2"
                         >
                           <span className="min-w-0 flex-1">
-                            <Name>{doc.name}</Name>
+                            <Fading>{doc.name}</Fading>
                             {about && <span className="text-muted-foreground block truncate text-[11px] leading-tight">{about}</span>}
                           </span>
                           {isDirty(doc) && !doc.missing && <span role="img" aria-label={t('unsaved')} title={t('unsaved')} className="bg-primary size-1.5 shrink-0 rounded-full" />}
@@ -273,12 +274,3 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
   )
 }
 
-/** A name cut in its middle where there's no room: how it ends (which pages, which version) tells it from others */
-function Name({ children: name }: { children: string }) {
-  if (name.length <= 16) return <span className="block truncate">{name}</span>
-  return (
-    <span className="block">
-      <span className="flex overflow-hidden whitespace-pre"><span className="truncate">{name.slice(0, -10)}</span><span className="shrink-0">{name.slice(-10)}</span></span>
-    </span>
-  )
-}

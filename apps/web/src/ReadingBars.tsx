@@ -4,6 +4,7 @@ import { Button } from '@pdfcat/ui/components/button'
 import { Segmented } from '@pdfcat/ui/components/segmented'
 import { BookOpen, ChevronLeft, ChevronRight, File as OnePage, FileUp, Link2, Moon, NotebookText, Plus, RotateCcw, RotateCw, Sun, SunDim } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Fading } from './Fading'
 import type { OpenDocument } from './documents'
 import { t } from './i18n'
 import { usePageInSight, type Paper, type Spread } from './reading'
@@ -21,7 +22,7 @@ export const OpenMore = ({ more, size, className }: { more: More; size: 'icon-xs
 /** Over what's read: which file it is, and another to be opened beside it */
 export const ReadingHead = ({ doc, more }: { doc: OpenDocument; more?: More }) => (
   <span className="flex min-w-0 items-center gap-1">
-    <span data-reading-name className="text-foreground truncate text-sm font-semibold">{doc.name}</span>
+    <Fading data-reading-name title={doc.name} className="text-foreground text-sm font-semibold">{doc.name}</Fading>
     {more && <OpenMore more={more} size="icon-xs" className="text-muted-foreground shrink-0" />}
   </span>
 )
