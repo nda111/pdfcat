@@ -88,5 +88,62 @@
   },
   "trouble_fileAccess": {
     "message": "이 컴퓨터의 파일을 열려면 확장 설정에서 \"파일 URL에 대한 액세스 허용\"을 켜 주세요."
+  },
+  "linkTitle": {
+    "message": "앱을 pdfcat과 연결"
+  },
+  "linkAllow": {
+    "message": "이 주소가 pdfcat을 쓰도록 허용"
+  },
+  "linkAllowText": {
+    "message": "직접 운영하는 서버의 CSW Studio family 앱(bibcat 등)이 확장의 버전을 묻고, 이미 허용한 사이트의 PDF를 pdfcat으로 열 수 있게 됩니다. 확장 설정에서 해제할 수 있습니다."
+  },
+  "linkGo": {
+    "message": "허용하고 연결"
+  },
+  "linkDone": {
+    "message": "연결됨"
+  },
+  "linkWrong": {
+    "message": "연결할 수 있는 주소가 아닙니다."
+  },
+  "setupLinked": {
+    "message": "연결된 주소"
+  },
+  "setupLinkedText": {
+    "message": "확장을 쓸 수 있는 직접 운영하는 서버의 CSW Studio family 앱입니다. 앱 주소를 넣어 연결하세요."
+  },
+  "setupUnlink": {
+    "message": "해제"
+  },
+  "setupLink": {
+    "message": "연결"
+  },
+  "setupLinkHint": {
+    "message": "https://내-서버.example"
+  },
+  "setupFind": {
+    "message": "찾기"
+  },
+  "setupFinding": {
+    "message": "찾는 중…"
+  },
+  "setupFoundNone": {
+    "message": "새 서버를 찾지 못했습니다. 이미 연결된 서버를 통해 찾습니다."
+  },
+  "setupIgnore": {
+    "message": "무시"
+  },
+  "menuLinked": {
+    "message": "연결된 주소"
+  },
+  "menuLinkHere": {
+    "message": "이 사이트 연결"
+  },
+  "menuFind": {
+    "message": "이 네트워크에서 찾기"
+  },
+  "menuManage": {
+    "message": "관리…"
   }
 }

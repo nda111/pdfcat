@@ -88,5 +88,62 @@
   },
   "trouble_fileAccess": {
     "message": "Files on this computer need \"Allow access to file URLs\" in the extension's settings."
+  },
+  "linkTitle": {
+    "message": "Link an app with pdfcat"
+  },
+  "linkAllow": {
+    "message": "Let this address use pdfcat"
+  },
+  "linkAllowText": {
+    "message": "An app of the CSW Studio family (such as bibcat) on a server of your own can then ask which version the extension is, and have it open PDFs in pdfcat from sites you’ve already allowed. You can undo this in the extension’s settings."
+  },
+  "linkGo": {
+    "message": "Allow and link"
+  },
+  "linkDone": {
+    "message": "Linked"
+  },
+  "linkWrong": {
+    "message": "This isn’t an address that can be linked."
+  },
+  "setupLinked": {
+    "message": "Linked addresses"
+  },
+  "setupLinkedText": {
+    "message": "Apps of the CSW Studio family on servers of your own that may use the extension. Type an app’s address to link it."
+  },
+  "setupUnlink": {
+    "message": "Unlink"
+  },
+  "setupLink": {
+    "message": "Link"
+  },
+  "setupLinkHint": {
+    "message": "https://my-server.example"
+  },
+  "setupFind": {
+    "message": "Find"
+  },
+  "setupFinding": {
+    "message": "Finding…"
+  },
+  "setupFoundNone": {
+    "message": "No new servers found. They’re found through the servers linked already."
+  },
+  "setupIgnore": {
+    "message": "Ignore"
+  },
+  "menuLinked": {
+    "message": "Linked addresses"
+  },
+  "menuLinkHere": {
+    "message": "Link this site"
+  },
+  "menuFind": {
+    "message": "Find on this network"
+  },
+  "menuManage": {
+    "message": "Manage…"
   }
 }

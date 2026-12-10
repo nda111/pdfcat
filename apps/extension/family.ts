@@ -1,4 +1,4 @@
-// What the cat family's apps (bibcat, tabcat, …) can ask this extension, without it being updated for each of them:
+// What the CSW Studio family's apps (bibcat, tabcat, …) can ask this extension, without it being updated for each of them:
 // pages at *.ghyeok.com send messages straight to it (externally_connectable); a page anywhere else can only read hello.json,
 // to know it's there. What's handed between the apps goes between their pages; this does only what a page can't.
 export const PROTOCOL = 1

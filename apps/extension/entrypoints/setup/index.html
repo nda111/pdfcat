@@ -28,6 +28,30 @@ button svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke
 button:hover { opacity: .88; } button:active { scale: .97; }
 button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
 button[data-on=true] { background: transparent; color: var(--on); box-shadow: inset 0 0 0 1px currentColor; }
+[hidden] { display: none !important; }
+#linked form { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 10px; }
+#linked input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font: inherit; }
+#linked input:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 1px; }
+#linked button { grid: unset; min-width: 0; display: grid; }
+#linked button.quiet { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--border); }
+#linked button.quiet:hover { color: var(--text); opacity: 1; }
+#linked button:disabled { opacity: .6; cursor: default; }
+#linked .wrong, #linked .note { grid-column: 1 / -1; font-size: 12.5px; margin-top: 6px; }
+#linked .wrong { color: var(--accent); }
+#linked .box { grid-column: 1 / -1; position: relative; margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+#linked ul { list-style: none; margin: 0; padding: 0; max-height: calc(5 * 44px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+#linked li { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 12px; border-top: 1px solid var(--border); overflow: hidden; box-sizing: border-box; }
+#linked li:first-child { border-top-color: transparent; }
+#linked li[data-found] { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+#linked li .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; color: var(--muted); font-size: 13px; }
+#linked li .what b { color: var(--text); font-weight: 600; }
+#linked li .what[data-long=true] { mask-image: linear-gradient(to right, #000 calc(100% - 2.5em), transparent); }
+#linked li .tools { display: flex; gap: 6px; flex: none; }
+#linked li button { height: 28px; padding: 0 12px; font-size: 13px; }
+#linked .thumb { position: absolute; top: 0; right: 0; width: 12px; padding: 0 3px; display: flex; justify-content: flex-end; opacity: 0; pointer-events: none; transition: opacity .3s; touch-action: none; }
+#linked .thumb[data-shown] { opacity: 1; pointer-events: auto; transition-duration: .15s; }
+#linked .thumb > div { width: 4px; height: 100%; border-radius: 99px; background: color-mix(in srgb, var(--muted) 40%, transparent); transition: width .2s ease-out, background-color .2s ease-out; }
+#linked .thumb:hover > div, #linked .thumb[data-held] > div { width: 6px; background: color-mix(in srgb, var(--accent) 60%, transparent); }
 .foot { padding-top: 16px; border-top: 1px solid var(--border); font-size: 12.5px; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -39,6 +63,7 @@ button[data-on=true] { background: transparent; color: var(--on); box-shadow: in
   <p data-say="setupText"></p>
   <section><h2 data-say="setupSites"></h2><p data-say="setupSitesText"></p><button id="sites"></button></section>
   <section><h2 data-say="setupFiles"></h2><p data-say="setupFilesText"></p><button id="files"></button></section>
+  <section id="linked"><h2 id="linked-title" data-say="setupLinked"></h2><p data-say="setupLinkedText"></p><form novalidate><input type="url" name="address" data-hint="setupLinkHint" aria-labelledby="linked-title"><button data-say="setupLink"></button><button type="button" id="find" class="quiet" data-say="setupFind"></button></form><p class="wrong" data-say="linkWrong" hidden></p><p class="note" data-say="setupFoundNone" hidden></p><div class="box" hidden><ul aria-labelledby="linked-title"></ul><div class="thumb" hidden><div></div></div></div></section>
   <p class="foot" data-say="setupFoot"></p>
 </main>
 <script type="module" src="./main.ts"></script>

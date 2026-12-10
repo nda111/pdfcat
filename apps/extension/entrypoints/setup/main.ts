@@ -1,5 +1,6 @@
 // Where pdfcat is made what the browser opens PDFs with: the user has to allow that, once for sites and once for files
 import { isAlways, setAlways } from '../../always'
+import { look, render } from './linked-list'
 
 const say = (name: string) => browser.i18n.getMessage(name as never), sites = document.querySelector<HTMLButtonElement>('#sites')!, files = document.querySelector<HTMLButtonElement>('#files')!
 document.documentElement.lang = browser.i18n.getUILanguage()
@@ -41,6 +42,7 @@ function label(button: HTMLButtonElement, on: boolean, text: string) {
   }
 }
 async function show() {
+  await render()
   for (const [button, on, name] of [[sites, await isAlways(), 'setupAllow'], [files, await browser.extension.isAllowedFileSchemeAccess(), 'setupOpen']] as const) label(button, on, say(on ? 'setupOn' : name))
 }
 sites.addEventListener('click', async () => {
@@ -52,3 +54,6 @@ files.addEventListener('click', () => void browser.tabs.create({ url: `chrome://
 window.addEventListener('focus', () => void show())
 browser.storage.onChanged.addListener(() => void show())
 void show()
+// (come for the linked addresses, from the button's menu: there; to find more, too)
+if (location.hash === '#find') void look()
+if (location.hash === '#linked' || location.hash === '#find') document.querySelector('#linked')!.scrollIntoView({ block: 'center' })
