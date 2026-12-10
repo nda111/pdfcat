@@ -31,9 +31,12 @@ const hands = new BroadcastChannel('pdfcat-hands'), held = new Map<string, Promi
 // (one within another site's page is apart from the others, and only the window it opened can reach it: that asks it directly, too)
 const listenFor = (listen: (data: Message, say: (m: Message) => void) => void) => {
   const channel = (e: MessageEvent<Message>) => listen(e.data, (m) => hands.postMessage(m)), direct = (e: MessageEvent<Message>) => { if (e.origin === location.origin && e.source && ['want', 'coming', 'given', 'failed'].includes(e.data?.type)) listen(e.data, (m) => (e.source as Window).postMessage(m, location.origin)) }
+  // (another site's page that opened this one (bibcat, with a reference's PDF): only its answers, to what this one asked it, about its file)
+  const opener = (e: MessageEvent<Message>) => { if (e.origin !== location.origin && e.source && e.source === window.opener && ['coming', 'given', 'failed'].includes(e.data?.type)) listen(e.data, () => {}) }
   hands.addEventListener('message', channel)
   window.addEventListener('message', direct)
-  return () => { hands.removeEventListener('message', channel); window.removeEventListener('message', direct) }
+  window.addEventListener('message', opener)
+  return () => { hands.removeEventListener('message', channel); window.removeEventListener('message', direct); window.removeEventListener('message', opener) }
 }
 listenFor((data, say) => {
   const file = data.type === 'want' && held.get(data.id)
@@ -109,6 +112,8 @@ async function take(id: string): Promise<Handed | null> {
     timer = window.setTimeout(() => done(null), 1500)
     hands.postMessage({ type: 'want', id } satisfies Message)
     ;(window.opener as Window | null)?.postMessage({ type: 'want', id } satisfies Message, location.origin)
+    // (opened by another site's page: asked there too; what's asked is only this id, which that page made up)
+    try { if (window.opener && (window.opener as Window).origin !== location.origin) (window.opener as Window).postMessage({ type: 'want', id } satisfies Message, '*') } catch { (window.opener as Window | null)?.postMessage({ type: 'want', id } satisfies Message, '*') }
   })
 }
 /** Tells of each file handed to this window: the one it was opened with (`none`: there's none), and in the editor those that come later */

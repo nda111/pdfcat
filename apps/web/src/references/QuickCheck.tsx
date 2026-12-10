@@ -12,6 +12,10 @@ import { readReference } from './list'
 import { byDoi, SOURCES } from './lookup'
 import { remarksOn } from './report'
 import { LOOKS } from './verdicts'
+import { Copy } from 'lucide-react'
+import { toast } from 'sonner'
+import { BibcatButton } from '../bibcat'
+import { entryOf, namesIn, workOf, type Work as Cite } from './bibtex'
 
 /** A reference clicked in the text: whether there's such a work, at once. Asked about the first time, as that's sent elsewhere; the answer is kept. */
 export function QuickCheck({ text }: { text: string }) {
@@ -43,6 +47,22 @@ export function QuickCheck({ text }: { text: string }) {
         ) : may === 'ask' ? <Asks key="ask" text={t('refQuickAsk', { names })} onAnswer={setMay} />
           : <motion.div key="one" variants={fade} initial="hidden" animate="shown" exit="gone"><Button size="xs" variant="ghost" title={t('refSends', { names })} className="text-muted-foreground -ml-2" onClick={() => setOnce(true)}><LOOKS.confirmed.icon /> {t('refQuickOne')}</Button></motion.div>}
       </AnimatePresence>
+      <Cites work={() => {
+        // (as it was found, if it's it; else as it's written)
+        const found = result?.found && result.verdict !== 'missing' ? result.found : null, ref = readReference(text)
+        return found ? workOf(found, ref.arxiv) : { kind: ref.kind, title: ref.title, authors: namesIn(ref.authors), year: ref.year, venue: ref.venue, doi: ref.doi, arxiv: ref.arxiv }
+      }} />
+    </div>
+  )
+}
+
+/** It cited: as BibTeX, copied; or to bibcat */
+function Cites({ work }: { work: () => Cite }) {
+  const copy = () => { const w = work(); void navigator.clipboard.writeText(entryOf(w)).then(() => toast.success(t('copied')), () => toast.error(t('copyFailed'))) }
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t pt-2">
+      <Button size="sm" variant="outline" onClick={copy}><Copy /> {t('bibCopyEntry')}</Button>
+      <BibcatButton size="sm" works={() => [work()]} />
     </div>
   )
 }
@@ -77,6 +97,7 @@ export function Work({ doi }: { doi: string }) {
           <p className="leading-snug font-semibold text-balance break-words">{work.title}</p>
           <p className="text-primary text-xs font-medium break-words">{[authorsOf(work).split(', ').slice(0, 6).join(', '), outIn(work)].filter(Boolean).join(' · ')}</p>
           <p className={cn('mt-1 flex items-center gap-1.5 text-xs font-medium', LOOKS.confirmed.ink)}><Medal className="size-4" /> {t('refConfirmedBy', { name: SOURCES[work.source].name })}</p>
+          <Cites work={() => workOf(work)} />
         </motion.div>
       ) : work === null || work === 'failed' ? <p className="text-muted-foreground text-xs">{t(work === null ? 'ref_missing' : 'ref_unsure')}</p>
         : go ? <p className="text-muted-foreground flex items-center gap-1.5 text-xs"><Spinner className="size-3.5" /> {t('refChecking')}</p>

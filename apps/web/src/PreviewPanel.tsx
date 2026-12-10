@@ -223,6 +223,8 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
     under.pageId ? commandItems(['rotateLeft', 'rotateRight', 'tilt'], actions, hide) : [],
     under.pageId ? commandItems(['markup', 'crop', 'watermark', 'numbering'], actions, hide) : [],
     // (with text selected, Ctrl+C is for that)
+    // (what's in the paper the page is of: its references, checked; itself, to cite)
+    under.pageId ? commandItems(['references', 'bibtex', 'bibcat'], actions, hide) : [],
     under.pageId ? commandItems(['copyImage', 'saveAsFile', 'extract', 'ocr'], actions, [...hide, 'ocr']).map((i) => (under.text && i.key?.key === 'c' ? { ...i, shortcut: undefined, key: undefined } : i)) : [],
     [...commandItems(['toView', 'toEdit', 'print'], actions, ['toView', 'toEdit']), ...(docUnder ? [{ label: t('properties'), icon: Info, shortcut: 'I', key: { key: 'i' }, run: () => onProperties(docUnder) }] : [])],
     under.pageId ? commandItems(['remove'], actions, hide) : [],

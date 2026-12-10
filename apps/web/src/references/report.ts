@@ -1,5 +1,6 @@
 // What a report says, in the language it's to be in; how it looks is each format's own (report-*.ts)
 import { LANGS, tIn, type Lang, type TextKey } from '../i18n'
+import { bibOf, namesIn, workOf, type Work } from './bibtex'
 import { authorsOf, outIn } from './compare'
 import { VERDICTS, type Checked, type Verdict } from './check'
 import { SOURCES } from './lookup'
@@ -55,12 +56,28 @@ export const FORMATS = {
   pdf: { ending: 'pdf', mime: 'application/pdf', name: 'PDF' },
   html: { ending: 'html', mime: 'text/html', name: 'HTML' },
   markdown: { ending: 'md', mime: 'text/markdown', name: 'Markdown' },
+  bib: { ending: 'bib', mime: 'application/x-bibtex', name: 'BibTeX' },
 }
 export type ReportFormat = keyof typeof FORMATS
 export async function writeReport(review: Review, as: ReportFormat, lang: Lang): Promise<Blob> {
+  if (as === 'bib') return bibFile(review, review.items.filter((i) => i.result))
   return writeData(reportOf(review, lang), as)
 }
-export async function writeData(data: ReportData, as: ReportFormat): Promise<Blob> {
+/** The references as BibTeX (`items`: those; all of them, but for those that say nothing it can be made of): each as it was found where it's
+ * looked up, if it was found to be it, else as it's written */
+export function bibFile(review: Review, items = review.items) {
+  return new Blob([bibOf(worksOf(items))], { type: 'application/x-bibtex;charset=utf-8' })
+}
+/** Each as it was found where it's looked up, if it was found to be it, else as it's written (those that say nothing, left out) */
+export function worksOf(items: Item[]) {
+  return items.flatMap((i): Work[] => {
+    const found = i.result?.found, verdict = i.own ?? i.result?.verdict
+    if (found && verdict !== 'missing') return [workOf(found, i.ref.arxiv)]
+    const { ref } = i
+    return ref.title ? [{ kind: ref.kind, title: ref.title, authors: namesIn(ref.authors), year: ref.year, venue: ref.venue, doi: ref.doi, arxiv: ref.arxiv }] : []
+  })
+}
+export async function writeData(data: ReportData, as: Exclude<ReportFormat, 'bib'>): Promise<Blob> {
   if (as === 'docx') return (await import('./report-docx')).toDocx(data)
   if (as === 'xlsx') return (await import('./report-xlsx')).toXlsx(data)
   if (as === 'pdf') return (await import('./report-pdf')).toPdf(data)

@@ -120,3 +120,9 @@ export const bySearch: Record<SourceId, (sought: Sought, signal: AbortSignal) =>
   },
   semantic: async (sought, signal) => ((await ask<{ data: Paper[] }>('semantic', `/graph/v1/paper/search/match?query=${encodeURIComponent(asWritten(sought).replace(/[^\p{L}\p{N}]+/gu, ' ').trim())}&fields=title,year,venue,externalIds,authors,publicationTypes,publicationVenue,journal`, signal))?.data ?? []).map(fromSemantic),
 }
+
+/** The work an arXiv number is of (as Semantic Scholar has it: arXiv's own can't be asked from here); null: none */
+export const byArxiv = async (id: string, signal: AbortSignal) => {
+  const a = await ask<Paper>('semantic', `/graph/v1/paper/arXiv:${encodeURIComponent(id.replace(/v\d+$/, ''))}?fields=title,year,venue,externalIds,authors,publicationTypes,publicationVenue,journal`, signal)
+  return a && fromSemantic(a)
+}

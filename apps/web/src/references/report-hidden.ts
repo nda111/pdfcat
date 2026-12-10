@@ -12,6 +12,7 @@ const INSTEAD: Partial<Record<TextKey, TextKey>> = {
 }
 
 export function writeHiddenReport(doc: OpenDocument, { found, bare }: { found: Hidden[]; bare: number }, as: ReportFormat, lang: Lang): Promise<Blob> {
+  if (as === 'bib') throw new Error('not a report of references')
   const t: ReportData['t'] = (key, vars) => tIn(lang, INSTEAD[key] ?? key, vars)
   const all = found.map((h, i): Row => ({
     n: String(i + 1), verdict: VERDICT[rank(h)]!, byHand: false, text: h.text, title: '', authors: '', year: '', doi: '', differences: [], remarks: [], note: '',

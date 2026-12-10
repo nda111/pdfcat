@@ -4,6 +4,7 @@ import { Checkbox } from '@pdfcat/ui/components/checkbox'
 import { EditableText } from '@pdfcat/ui/components/editable-text'
 import { ScrollArea, type ScrollAreaHandle } from '@pdfcat/ui/components/scroll-area'
 import { SidePanel } from '@pdfcat/ui/components/side-panel'
+import { COMMANDS } from './commands'
 import { isKey, isTyping } from '@pdfcat/ui/lib/keys'
 import { dropLine } from '@pdfcat/ui/lib/drop-line'
 import { press } from '@pdfcat/ui/lib/press'
@@ -17,13 +18,13 @@ import { t } from './i18n'
 
 const INDENT = 18, LEAST = 4 // (px a level is set in: less, the more there are)
 
-type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onCompare: (before: OpenDocument, after: OpenDocument) => void; onView: (doc: OpenDocument) => void; onExport: (docs: OpenDocument[]) => void; onProperties: (doc: OpenDocument) => void; onLock: (doc: OpenDocument) => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void; /** all the room there is (in a drawer) */ full?: number }
+type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onCompare: (before: OpenDocument, after: OpenDocument) => void; onView: (doc: OpenDocument) => void; onExport: (docs: OpenDocument[]) => void; onProperties: (doc: OpenDocument) => void; onLock: (doc: OpenDocument) => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void; /** its references checked; itself to cite, as BibTeX */ onReferences: (doc: OpenDocument) => void; onBibtex: (doc: OpenDocument) => void; onBibcat: (doc: OpenDocument) => void; /** all the room there is (in a drawer) */ full?: number }
 
 /**
  * The open documents as a tree: those split or extracted from one are under it. Clicked to show one, with Shift or Ctrl
  * several; dragged into order among those under the same one, or out from under it. (Pages dragged here from the workspace: see there.)
  */
-export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onCompare, onView, onExport, onProperties, onLock, onSplit, onPrint, onOpen, full }: Props) {
+export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onCompare, onView, onExport, onProperties, onLock, onSplit, onPrint, onOpen, onReferences, onBibtex, onBibcat, full }: Props) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const area = useRef<ScrollAreaHandle>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -111,6 +112,11 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
         ...(several ? [] : [{ label: t('rename'), icon: PencilLine, shortcut: 'F2', key: { key: 'f2' }, focuses: true, run: doc.missing ? undefined : () => setRenaming(doc.id) }]),
         ...(several ? [] : [{ label: t('protect'), icon: ShieldCheck, shortcut: 'K', key: { key: 'k' }, run: doc.missing ? undefined : () => onLock(doc) }]),
         { label: t('properties'), icon: Info, shortcut: 'I', key: { key: 'i' }, run: doc.missing ? undefined : () => onProperties(doc) },
+      ],
+      several ? [] : [
+        { ...COMMANDS.references, label: t('references'), run: doc.missing ? undefined : () => onReferences(doc) },
+        { ...COMMANDS.bibtex, label: t('bibtex'), run: doc.missing ? undefined : () => onBibtex(doc) },
+        { ...COMMANDS.bibcat, label: t('bibcatAdd'), run: doc.missing ? undefined : () => onBibcat(doc) },
       ],
       [
         ...(several ? [] : [{ label: t('splitDoc'), icon: Scissors, shortcut: 'S', key: { key: 's' }, run: !doc.missing && doc.pages.length > 1 ? () => onSplit(doc) : undefined }]),

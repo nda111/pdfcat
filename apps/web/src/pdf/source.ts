@@ -7,6 +7,7 @@ import { pdfiumDraw, pdfiumForget } from './pdfium'
 import type { LockInfo } from './protect'
 import type { Signature } from './signs'
 import type { TextPage } from './unseen-text'
+import { isMade } from './made-links'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 pdfjs.GlobalWorkerOptions.rendererSrc = new URL('pdfjs/renderer.mjs', document.baseURI).href // (pages are drawn in a worker too: drawing one here would hold up scrolling. See vite.config.ts.)
@@ -272,6 +273,7 @@ export async function pageLinks(source: Source, index: number): Promise<PageLink
 
 /** Where a link in the file leads: which page of it, and how far down that (0 to 1) */
 export async function destination(source: Source, dest: unknown): Promise<{ index: number; down: number; x: number | null } | null> {
+  if (isMade(dest)) return dest.made // (one made from how the paper's written, not the file's own: see made-links.ts)
   const pdf = await pdfOf(source)
   const place = (typeof dest === 'string' ? await pdf.getDestination(dest) : dest) as [object | number, { name: string }, ...(number | null)[]] | null
   if (!Array.isArray(place)) return null

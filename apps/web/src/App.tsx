@@ -16,7 +16,7 @@ import { AnimatePresence, motion, type Variants } from 'motion/react'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { allText } from './all-text'
-import { commandFor, FOR_READING, type Actions, type CommandId } from './commands'
+import { COMMANDS, commandFor, FOR_READING, type Actions, type CommandId } from './commands'
 import { CompareDialog } from './CompareView'
 import { Controls, type Level } from './Controls'
 import { CloseDialog, CodeDialog, ExportDialog, ImagesDialog, LinkDialog, MergeDialog, SplitDialog, type PickedImage } from './dialogs'
@@ -47,6 +47,8 @@ import { isWhole, isWrapped, mended, signaturesIn, unlocked, write } from './pdf
 import { fileId, keepPlace, onSight, recallPlace, sightNow, type Paper, type Place, type Spread } from './reading'
 import { PageNumber, ReadingFoot, ReadingHead } from './ReadingBars'
 import { ReferencesDialog } from './references/ReferencesDialog'
+import { BibDialog } from './BibDialog'
+import { paperToBibcat } from './bibcat'
 import { clearViewers, noteViewer, onHanded, openWindow, EXPECTING, FRAMED, IN_PLACE, VIEWING, type Handed } from './windows'
 import { BreaksDialog, ProtectDialog, UnlockDialog, type Locked } from './Locks'
 import type { Tone } from './scan/flatten'
@@ -86,7 +88,7 @@ const grow: Variants = {
 
 const asked = (key: string) => { try { return !!localStorage.getItem(key) } catch { return true } }
 
-type Asking = { what: 'fix'; how: 'scan' | 'tilt'; id: string; picked: ReadonlySet<string>; at?: string } | { what: 'close' | 'breaks'; ids: string[] } | { what: 'split'; id: string; picked: ReadonlySet<string> } | { what: 'merge' | 'pipeline' | 'web' | 'address' } | { what: 'properties' | 'protect' | 'compress' | 'flatten' | 'hidden'; id: string; /** what's to be pointed out in it */ point?: Hidden['field'] } | { what: 'compare'; ids: readonly [string, string] } | { what: 'link'; url: string } | { what: 'code'; code: Code } | { what: 'references'; id: string } | { what: 'export'; picked: ReadonlySet<string>; /** those alone, rather than the ones shown */ ids?: string[] }
+type Asking = { what: 'fix'; how: 'scan' | 'tilt'; id: string; picked: ReadonlySet<string>; at?: string } | { what: 'close' | 'breaks'; ids: string[] } | { what: 'split'; id: string; picked: ReadonlySet<string> } | { what: 'merge' | 'pipeline' | 'web' | 'address' } | { what: 'properties' | 'protect' | 'compress' | 'flatten' | 'hidden'; id: string; /** what's to be pointed out in it */ point?: Hidden['field'] } | { what: 'compare'; ids: readonly [string, string] } | { what: 'link'; url: string } | { what: 'code'; code: Code } | { what: 'references' | 'bibtex'; id: string } | { what: 'export'; picked: ReadonlySet<string>; /** those alone, rather than the ones shown */ ids?: string[] }
 
 export function App() {
   useLang()
@@ -628,6 +630,8 @@ export function App() {
       if (shown.some((d) => d.pages.some((p) => p.over))) actions.ocrReview = start('ocrReview')
       actions.hidden = () => setAsking({ what: 'hidden', id: active.id })
       actions.references = () => setAsking({ what: 'references', id: active.id })
+      actions.bibtex = () => setAsking({ what: 'bibtex', id: active.id })
+      actions.bibcat = () => void paperToBibcat(active)
       actions.protect = () => setAsking({ what: 'protect', id: active.id })
       actions.compress = () => setAsking({ what: 'compress', id: active.id })
       actions.scan = () => setAsking({ what: 'fix', how: 'scan', id: active.id, picked, at: sightNow()?.pageId })
@@ -820,6 +824,11 @@ export function App() {
         { label: t('toEdit'), icon: PencilRuler, run: one ? () => openElsewhere('edit', doc) : undefined },
         { label: t('properties'), icon: Info, focuses: true, run: one ? () => setAsking({ what: 'properties', id: doc.id }) : undefined },
       ],
+      [
+        { ...COMMANDS.references, label: t('references'), run: one ? () => setAsking({ what: 'references', id: doc.id }) : undefined },
+        { ...COMMANDS.bibtex, label: t('bibtex'), run: one ? () => setAsking({ what: 'bibtex', id: doc.id }) : undefined },
+        { ...COMMANDS.bibcat, label: t('bibcatAdd'), run: one ? () => void paperToBibcat(doc) : undefined },
+      ],
     ]
   }
   /** Another of the viewer's files (a tool in hand is put away: it was for that one) */
@@ -903,7 +912,7 @@ export function App() {
                     <DocumentList full={full}
                       state={state} head={layoutChoice} dispatch={dispatch} onOpen={() => choose('any')} onClose={askToClose}
                       onSave={(which) => void save(which)} onMerge={() => setAsking({ what: 'merge' })} onView={(doc) => openElsewhere('view', doc)} onCompare={(a, b) => setAsking({ what: 'compare', ids: [a.id, b.id] })} onProperties={(doc) => setAsking({ what: 'properties', id: doc.id })} onLock={(doc) => setAsking({ what: 'protect', id: doc.id })} onExport={(which) => setAsking({ what: 'export', picked: new Set(), ids: which.map((d) => d.id) })}
-                      onSplit={(doc) => setAsking({ what: 'split', id: doc.id, picked: doc.selected })} onPrint={(which) => void printDocs(which)}
+                      onSplit={(doc) => setAsking({ what: 'split', id: doc.id, picked: doc.selected })} onPrint={(which) => void printDocs(which)} onReferences={(doc) => setAsking({ what: 'references', id: doc.id })} onBibtex={(doc) => setAsking({ what: 'bibtex', id: doc.id })} onBibcat={(doc) => void paperToBibcat(doc)}
                     />
                     )
   )
@@ -1054,6 +1063,7 @@ export function App() {
         }}
       />
       <CompareDialog onOpen={(file) => { setAsking(null); void openFiles([{ file }]) }} docs={[...(other.current ? [other.current] : []), ...docs.filter((d) => !d.missing)]} first={asking?.what === 'compare' ? asking.ids : null} onClose={() => setAsking(null)} />
+      <BibDialog doc={(asking?.what === 'bibtex' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} />
       <ReferencesDialog doc={(asking?.what === 'references' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} onShow={async (pageId, down) => {
         const page = docs.flatMap((d) => d.pages).find((p) => p.id === pageId), source = page && getSource(page.sourceId)
         goTo(pageId || null, down, false, page && source ? await entryParts(source, page.index, down).catch(() => []) : undefined)

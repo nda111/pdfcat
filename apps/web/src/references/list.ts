@@ -75,7 +75,7 @@ export function doiIn(text: string) {
   const found = /\b10\.\d{4,9}\/\s?([^\s"<>]+(?:(?<=[/._-]) [^\s"<>]*\d[^\s"<>]*)?)/.exec(text)
   return found ? found[0].replace(/\s/g, '').replace(/[.,;:]+$/, '').replace(/\)$/, (c, at, all: string) => (all.includes('(') ? c : '')) : ''
 }
-const arxivIn = (text: string) => /(?:arxiv\s*[:.]?\s*(?:preprint\s*)?(?:arxiv\s*[:.]?\s*)?|arxiv\.org\/(?:abs|pdf)\/|abs\/)\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})/i.exec(text)?.[1] ?? ''
+export const arxivIn = (text: string) => /(?:arxiv\s*[:.]?\s*(?:preprint\s*)?(?:arxiv\s*[:.]?\s*)?|arxiv\.org\/(?:abs|pdf)\/|abs\/)\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})/i.exec(text)?.[1] ?? ''
 
 export function kindIn(text: string, rest: string, arxiv: string): Kind {
   const has = (pattern: RegExp) => pattern.test(rest)

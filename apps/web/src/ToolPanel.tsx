@@ -18,7 +18,7 @@ import { VIEWING } from './windows'
 import { NO_EXTENSIONS, usePhone } from './compact'
 
 type Group = { title: TextKey; tools: CommandId[] }
-const READING: Group[] = [{ title: 'reading', tools: ['markup', 'sign', 'tilt'] }, { title: 'scans', tools: ['scan', 'ocr', 'ocrReview'] }, { title: 'review', tools: ['compare', 'references', 'hidden'] }, { title: 'document', tools: ['print'] }]
+const READING: Group[] = [{ title: 'reading', tools: ['markup', 'sign', 'tilt'] }, { title: 'scans', tools: ['scan', 'ocr', 'ocrReview'] }, { title: 'review', tools: ['compare', 'references', 'bibtex', 'hidden'] }, { title: 'document', tools: ['print'] }]
 // (from what's done most, and first, to what's done with it in the end. Quarter turns are by their keys, and in the pages' menu.)
 const EDITING: Group[] = [
   { title: 'organize', tools: ['merge', 'split', 'extract', 'remove', 'tilt', 'crop'] },
@@ -26,7 +26,7 @@ const EDITING: Group[] = [
   { title: 'scans', tools: ['scan', 'ocr', 'ocrReview'] },
   { title: 'convert', tools: ['makePdf', 'web', 'exportAs'] },
   { title: 'document', tools: ['compress', 'flatten', 'protect'] },
-  { title: 'review', tools: ['compare', 'references', 'hidden'] },
+  { title: 'review', tools: ['compare', 'references', 'bibtex', 'hidden'] },
   { title: 'automate', tools: ['pipeline'] },
 ]
 const OPEN = 232, FOLDED = 56

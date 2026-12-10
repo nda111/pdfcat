@@ -9,7 +9,7 @@ import { Widest } from '@pdfcat/ui/components/widest'
 import { press } from '@pdfcat/ui/lib/press'
 import { fade, transitions } from '@pdfcat/ui/motion'
 import { cn } from 'cn'
-import { ArrowLeft, ChevronDown, ExternalLink, FileText, MessageSquarePlus, Pencil, RotateCw, Share, TextSearch } from 'lucide-react'
+import { ArrowLeft, BookText, ChevronDown, ExternalLink, FileText, MessageSquarePlus, Pencil, RotateCw, Share, TextSearch } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -21,7 +21,10 @@ import { recall, VERDICTS, type Verdict } from './check'
 import { authorsOf, outIn } from './compare'
 import type { Cited } from './list'
 import { SOURCES } from './lookup'
-import { remarksOn, writeReport } from './report'
+import { bibFile, remarksOn, worksOf, writeReport } from './report'
+import { BibcatButton } from '../bibcat'
+import { saveBib } from './bibtex'
+import { NO_EXTENSIONS } from '../compact'
 import { ReportMenu } from './ReportMenu'
 import { correct, mostlyElse, readList, setAll, setItem, setOn, setStep, start, useReview, verdictOf, type Item, type Review } from './store'
 import { LOOKS, VerdictBadge } from './verdicts'
@@ -156,6 +159,9 @@ function List({ review, doc, onClose, onLink }: { review: Review; doc: OpenDocum
       <div className="bg-muted/50 flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-t px-6 py-4">
         <p className="text-muted-foreground min-w-60 flex-1 text-xs leading-relaxed break-keep">{t('refSends', { names: NAMES })}</p>
         <div className="flex gap-2">
+          {/* (those taken in, as they're written: as found where they were looked up, for those checked) */}
+          <Button variant="outline" disabled={!on} title={t('bibRefsText')} onClick={() => void bibFile(review, review.items.filter((i) => i.on)).text().then((text) => saveBib(text, `${review.name} references`, doc)).then((saved) => { if (saved && !NO_EXTENSIONS) toast.success(t('bibSaved')) }, (e) => { console.error(e); toast.error(t('refReportFailed')) })}><BookText /> BibTeX</Button>
+          <BibcatButton works={() => worksOf(review.items.filter((i) => i.on))} />
           {checked && !todo ? <Button onClick={() => setStep(review.docId, 'results')}>{t('refSummary')}</Button> : <><Button variant="outline" onClick={onClose}>{t('cancel')}</Button><Button disabled={!todo} onClick={go}>{t('refStart', { n: String(todo) })}</Button></>}
         </div>
       </div>
@@ -204,7 +210,11 @@ function Results({ review, doc, onClose, onShow, onLink, onOpen }: { review: Rev
       <div className="bg-muted/50 flex shrink-0 flex-wrap items-center gap-2 border-t px-6 py-3.5">
         <Button variant="ghost" size="sm" disabled={review.running} onClick={() => setStep(review.docId, 'list')}><ArrowLeft /> {t('refBack')}</Button>
         {failed > 0 && !review.running && <Button variant="outline" size="sm" onClick={go}><RotateCw /> {t('refAgain', { n: String(failed) })}</Button>}
-        <div className="ml-auto flex gap-2"><Button variant="outline" onClick={onClose}>{t('refClose')}</Button><ReportMenu title={t('refReport')} name={review.name} from={doc} write={(as, lang) => writeReport(review, as, lang)} disabled={!done.length || !!review.running} onOpen={onOpen} /></div>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {/* (those of the kind chosen above, or all) */}
+          <Button variant="outline" disabled={!shown.some((i) => i.result)} title={t('bibShownText')} onClick={() => void bibFile(review, shown.filter((i) => i.result)).text().then((text) => saveBib(text, `${review.name} ${filter === 'all' ? 'references' : t(`ref_${filter}`)}`, doc)).then((saved) => { if (saved && !NO_EXTENSIONS) toast.success(t('bibSaved')) }, (e) => { console.error(e); toast.error(t('refReportFailed')) })}><BookText /> BibTeX</Button>
+          <BibcatButton works={() => worksOf(shown.filter((i) => i.result))} />
+          <Button variant="outline" onClick={onClose}>{t('refClose')}</Button><ReportMenu bib title={t('refReport')} name={review.name} from={doc} write={(as, lang) => writeReport(review, as, lang)} disabled={!done.length || !!review.running} onOpen={onOpen} /></div>
       </div>
     </>
   )

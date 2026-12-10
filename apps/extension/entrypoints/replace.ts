@@ -5,8 +5,11 @@ import { EDITOR_URL, nameOf } from '../editor'
 
 // (Not a content script by name: the build would have the extension ask for all sites as it's installed.)
 export default defineUnlistedScript({
-  main() {
-    if (document.contentType !== 'application/pdf' || window.top !== window) return
+  async main() {
+    if (document.contentType !== 'application/pdf') return
+    // (in a frame: only one that's most of the page, as some sites show their PDFs (IEEE, say), and not one shown small within it)
+    const inner = window.top !== window
+    if (inner && !(await browser.runtime.sendMessage({ type: 'big frame?', width: innerWidth, height: innerHeight }).catch(() => false))) return
     // (it couldn't be shown a moment ago: the browser's own viewer has it, this once)
     const not = `pdfcat not ${location.href}`
     try {
@@ -60,6 +63,6 @@ export default defineUnlistedScript({
         } catch { /* not allowed there: as it is */ }
       }
     })
-    void browser.runtime.sendMessage({ type: 'replace', frame: mine }).catch(() => frame.remove())
+    void browser.runtime.sendMessage({ type: 'replace', frame: mine, ...(inner && { url: location.href }) }).catch(() => frame.remove())
   },
 })

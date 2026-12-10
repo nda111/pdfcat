@@ -39,6 +39,10 @@ class Site(http.server.SimpleHTTPRequestHandler):
         if self.path == '/style.css': return self.give('text/css', b'h1 { color: #c00 } .bar { position: fixed; top: 0; background: #ff0 } .wide { width: 700px; height: 40px; background: url(/picture.svg) }')
         if self.path == '/picture.svg': return self.give('image/svg+xml', b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#0a0"/></svg>')
         if self.path == '/fake.pdf': return self.give('text/html', b'<h1>sign in first</h1>')
+        # (a PDF shown in a frame that's all the page, as IEEE has them; and one shown small in a page about it)
+        if self.path == '/stamp': return self.give('text/html', b'<title>An Embedded Paper</title><body style="margin:0"><iframe src="/inside.pdf" style="border:0;width:100vw;height:100vh"></iframe>')
+        if self.path == '/small': return self.give('text/html', b'<h1>about it</h1><iframe src="/inside.pdf" width="300" height="200"></iframe>')
+        if self.path == '/inside.pdf': return self.give('application/pdf', PAPER)
         # (a link that works once, as a bank's or a mail's attachment may: the second time, it's gone)
         if self.path == '/once.pdf': Site.once += 1; return self.give('application/pdf', PAPER, Cache_Control='no-store') if Site.once == 1 else self.give('text/plain', b'gone', 410)
         if not signed_in: return self.give('text/plain', b'no', 403)
@@ -142,6 +146,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     with own.expect_file_chooser() as fc: inner.get_by_role('button', name='파일을 탭으로 열기').click(); inner.get_by_role('menuitem', name='파일 열기').click()
     fc.value.set_files([{'name': '따로.pdf', 'mimeType': 'application/pdf', 'buffer': make_pdf(2)}]); expect(inner.get_by_text('확장이 응답하지 않습니다')).to_be_visible(); expect(inner.get_by_text('탭으로 여는 중')).to_have_count(0); own.close(); [q.close() for q in ctx.pages if q.url.startswith(f'{site}/pdfcat/#view/') and q.title() == '따로.pdf']
     plain.goto(f'{site}/page'); plain.wait_for_timeout(600); assert plain.url.endswith('/page') and plain.locator('iframe').count() == 0
+    # a PDF in a frame that's most of the page: the viewer there, called as the page is; one small in a page is left as it is
+    framed = ctx.new_page(); framed.goto(f'{site}/stamp'); there = framed.frame_locator('iframe').frame_locator('iframe'); expect(there.locator('[data-preview] canvas').first).to_be_visible(timeout=15_000)
+    assert framed.url.endswith('/stamp'); framed.close()
+    small = ctx.new_page(); small.goto(f'{site}/small'); small.wait_for_timeout(2500); assert not [f.url for f in small.frames if '/pdfcat/' in f.url], [f.url for f in small.frames]; small.close()
     # a web page as a PDF, by its address: read in a tab that's gone then, as it was shown, without what stays in the window. Its text is text.
     assert len(confirmed) > asked, confirmed  # (allowed already, and asked all the same)
     count = len(names(editor)); tabs = len(ctx.pages); editor.bring_to_front(); editor.evaluate('document.activeElement.blur()'); editor.evaluate('delete window.showSaveFilePicker'); editor.keyboard.press('u'); asks = editor.get_by_role('dialog'); asks.get_by_role('textbox', name='주소').fill(f'{site}/article'); asks.get_by_role('button', name='PDF 만들기').click()

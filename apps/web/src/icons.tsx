@@ -1,6 +1,7 @@
 import { cn } from 'cn'
 import { useId } from 'react'
 import logo from '../../assets/icons/logo.svg'
+import bibcatSvg from '../../assets/icons/bibcat.svg?raw'
 
 // Undo and Redo twice over, for all the way: one arrow (Lucide's Undo2) lies on another, of which only what sticks out
 // behind it is seen, a little apart from it. Redo is the same the other way round.
@@ -87,3 +88,7 @@ export const Logo = ({ className }: { className?: string }) => <span aria-hidden
 export const QIcon = ({ className }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden className={className}><circle cx="12" cy="12" r="10" /><circle cx="12" cy="11.6" r="4.4" /><path d="m13.4 13.6 3 3.2" /></svg>
 )
+
+// bibcat's own mark (apps/assets/icons/bibcat.svg, as bibcat has it: its cat), in the colour of what's around it, as icons are
+const BIBCAT_BOX = /viewBox="([^"]+)"/.exec(bibcatSvg)?.[1] ?? '0 0 24 24', BIBCAT_INSIDE = bibcatSvg.replace(/^[\s\S]*?<svg[^>]*>|<\/svg>\s*$/g, '')
+export const BibcatIcon = ({ className }: { className?: string }) => <svg xmlns="http://www.w3.org/2000/svg" viewBox={BIBCAT_BOX} aria-hidden className={cn('lucide', className)} dangerouslySetInnerHTML={{ __html: BIBCAT_INSIDE }} />

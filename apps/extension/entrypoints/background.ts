@@ -58,12 +58,15 @@ export default defineBackground(() => {
   // (an update of the extension takes the script out)
   browser.runtime.onStartup.addListener(() => void tick().then(putInPages))
 
-  /** A PDF's page with the viewer in it wants its file. (`page`: that very page. Loaded again, there's another in the tab, which asks for itself: nothing is done for the one before any more.) */
-  async function replace(tab: Browser.tabs.Tab, page: string, frame: string) {
-    const id = tab.id!, url = tab.url ?? '', name = nameOf(url), say = (message: object) => browser.tabs.sendMessage(id, message, { documentId: page })
+  /**
+   * A PDF's page with the viewer in it wants its file. (`page`: that very page. Loaded again, there's another in the tab, which asks for itself: nothing is done for the one
+   * before any more.) `inner`: it's a frame within the tab's page, whose PDF is at that address; it's read there, and called as the page is
+   */
+  async function replace(tab: Browser.tabs.Tab, page: string, frame: string, inner?: { url: string; frameId: number }) {
+    const id = tab.id!, url = inner?.url ?? tab.url ?? '', name = inner && tab.title?.trim() ? `${tab.title.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 120)}.pdf` : nameOf(url), say = (message: object) => browser.tabs.sendMessage(id, message, { documentId: page })
     latest.set(id, page)
     try {
-      const coming = comesUp(id, undefined, 20_000, frame), pieces = url.startsWith('file:') ? read(url) : readInTab(id, url)
+      const coming = comesUp(id, undefined, 20_000, frame), pieces = url.startsWith('file:') ? read(url) : readInTab(id, url, inner?.frameId)
       coming.catch(() => {})
       const first = await pieces.next()
       if (first.done || !isPdfAt(first.value)) throw new Error('not a PDF')
@@ -193,10 +196,11 @@ export default defineBackground(() => {
   }
 
   /** The same from within a tab: read there once, then handed over piece by piece */
-  async function* readInTab(tabId: number, url: string) {
-    const key = `pdfcat-${crypto.randomUUID()}`
+  /** (`frameId`: in that frame of it, where what's signed in for the file is) */
+  async function* readInTab(tabId: number, url: string, frameId?: number) {
+    const key = `pdfcat-${crypto.randomUUID()}`, target = frameId ? { tabId, frameIds: [frameId] } : { tabId }
     const run = async <A extends unknown[], R>(func: (...args: A) => R, ...args: A) =>
-      (await browser.scripting.executeScript({ target: { tabId }, func: func as never, args: args as never }))[0]?.result as Awaited<R> | null | undefined
+      (await browser.scripting.executeScript({ target, func: func as never, args: args as never }))[0]?.result as Awaited<R> | null | undefined
     const size = await run(async (key: string, url: string) => {
       try {
         // (as the browser had it already, if it can: a link that works once has been used; moved to another site, without what's signed in)
@@ -210,12 +214,13 @@ export default defineBackground(() => {
       }
     }, key, url)
     if (!size || size < 0) throw new Error('not read')
-    yield* piecesIn(tabId, key, size)
+    yield* piecesIn(tabId, key, size, frameId)
   }
   /** What's kept in a tab under that name, piece by piece; then it's gone there */
-  async function* piecesIn(tabId: number, key: string, size: number) {
+  async function* piecesIn(tabId: number, key: string, size: number, frameId?: number) {
+    const target = frameId ? { tabId, frameIds: [frameId] } : { tabId }
     const run = async <A extends unknown[], R>(func: (...args: A) => R, ...args: A) =>
-      (await browser.scripting.executeScript({ target: { tabId }, func: func as never, args: args as never }))[0]?.result as Awaited<R> | null | undefined
+      (await browser.scripting.executeScript({ target, func: func as never, args: args as never }))[0]?.result as Awaited<R> | null | undefined
     try {
       for (let at = 0; at < size; at += PIECE) {
         const piece = await run((key: string, at: number, length: number) => new Promise<string>((resolve) => {
@@ -323,7 +328,12 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener((message, sender, answer) => {
     // (asked by the viewer, which offers it)
     if (message?.type === 'default?') return void isAlways().then(answer, () => answer(true)), true
-    if (message?.type === 'replace' && sender.tab?.id !== undefined && sender.documentId) return void replace(sender.tab, sender.documentId, String(message.frame ?? ''))
+    if (message?.type === 'replace' && sender.tab?.id !== undefined && sender.documentId) return void replace(sender.tab, sender.documentId, String(message.frame ?? ''), sender.frameId && message.url ? { url: String(message.url), frameId: sender.frameId } : undefined)
+    // (a frame with a PDF in it is the page's own PDF if it's most of the tab: half of it, and most of its width)
+    if (message?.type === 'big frame?' && sender.tab?.id !== undefined) {
+      const { width = 0, height = 0 } = sender.tab, w = Number(message.width) || 0, h = Number(message.height) || 0
+      return answer(width > 0 && height > 0 && w * h >= 0.5 * width * height && w >= 0.6 * width), true
+    }
     if (message?.type === 'blocked' && sender.tab?.id !== undefined) return void waiting.get(`${sender.tab.id} ${message.frame}`)?.(null)
     if (message?.type === 'resource' && sender.id === browser.runtime.id && sender.tab?.id !== undefined && packing.has(sender.tab.id)) return void resource(String(message.url)).then(answer), true
     // (it comes back to the editor that asked)

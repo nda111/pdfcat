@@ -390,7 +390,7 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
 
   return (
     <div ref={frame} className="relative min-h-0 flex-1" onPointerDown={down}>
-      <ActionMenu groups={[['rotateLeft', 'rotateRight', 'tilt'], ['markup', 'crop', 'watermark', 'numbering'], ['copyImage', 'saveAsFile', 'exportAs'], ['ocr', 'scan'], ['extract', 'split'], ['selectAll'], ['remove']].map((ids) => commandItems(ids as CommandId[], actions, ['copyImage', 'ocr']))} onOpenChange={(open) => { if (!open) setPointed(null) }}>
+      <ActionMenu groups={[['rotateLeft', 'rotateRight', 'tilt'], ['markup', 'crop', 'watermark', 'numbering'], ['copyImage', 'saveAsFile', 'exportAs'], ['ocr', 'scan'], ['references', 'bibtex', 'bibcat'], ['extract', 'split'], ['selectAll'], ['remove']].map((ids) => commandItems(ids as CommandId[], actions, ['copyImage', 'ocr']))} onOpenChange={(open) => { if (!open) setPointed(null) }}>
         <div className="h-full" onContextMenuCapture={menu} onPointerOver={(e) => { const id = (e.target as Element).closest<HTMLElement>('[data-page]')?.dataset.page; if (id && !e.buttons) askUnread(pages.filter((p) => p.id === id)) }}>
           <ScrollArea ref={area} under={HEADER} settle={sections.map((d) => `${d.id} ${d.pages.length}`).join()} className="h-full">
             <div ref={content} className="relative flex-1">

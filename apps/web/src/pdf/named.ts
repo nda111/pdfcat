@@ -1,5 +1,6 @@
 // Links as they're read: with "Fig. 4", where LaTeX makes a link of the 4 alone, the word before it belongs to the link,
 // and is in its colour with it.
+import { CITED, kindOf, NAMED, placesIn, type MadeDest } from './made-links'
 import { pageLinks, pageText, type PageLink, type Source, type TextPiece } from './source'
 
 type Part = PageLink['parts'][number]
@@ -62,7 +63,7 @@ async function written(source: Source, index: number, links: PageLink[], pieces:
     return [{ left: x0 / width, width: (x1 - x0) / width, top: (y - size * 0.8) / height, height: size / height }]
   }
   const taken = (p: Part) => links.some((l) => l.parts.some((o) => Math.min(o.left + o.width, p.left + p.width) - Math.max(o.left, p.left) > 0.2 * Math.min(p.width, o.width) && Math.abs(o.top + o.height / 2 - p.top - p.height / 2) < p.height * 0.7))
-  return read.flatMap((line, i) => [...line.text.matchAll(ADDRESS)].flatMap((found): SeenLink[] => {
+  const addresses = read.flatMap((line, i) => [...line.text.matchAll(ADDRESS)].flatMap((found): SeenLink[] => {
     let text = found[0], parts = partsOf(line, found.index, found.index + text.length)
     // (broken at the line's end, it goes on in the next one: where what it ends with can't be its end)
     const next = read[i + 1], more = next && found.index + text.length >= line.text.trimEnd().length && /[/\-_=?&%.]$/.test(text) && next.line[0]!.y > line.line[0]!.y && next.line[0]!.y - line.line[0]!.y < 2 * line.line[0]!.size ? /^\s*([^\s<>"“”]+)/.exec(next.text) : null
@@ -77,6 +78,31 @@ async function written(source: Source, index: number, links: PageLink[], pieces:
     const url = addressOf(text)
     return parts.length && !parts.some(taken) && URL.canParse(url) && /\.\w/.test(new URL(url).hostname) ? [{ url, parts, ink: [] }] : []
   }))
+  // Citations and figures, tables, sections and formulas named in the writing, where the paper has no link for them: to where they are
+  // (see made-links.ts). Not those of the places themselves ("Figure 3:" over its own caption).
+  // (only where there's something to make them of, and where the page has no links within the paper: one that has, has them all, as LaTeX
+  // makes them. All of it is read for where they lead, once)
+  const mentions = (text: string) => new RegExp(CITED.source).test(text) || new RegExp(NAMED.source, 'iu').test(text)
+  if (links.some((l) => !l.url) || !read.some((line) => mentions(line.text))) return addresses
+  const places = await placesIn(source).catch((e) => { console.error(e); return null })
+  if (!places?.size) return addresses
+  const made: SeenLink[] = []
+  const link = (key: string, line: (typeof read)[number], from: number, to: number) => {
+    const place = places.get(key), parts = place ? partsOf(line, from, to) : []
+    if (!place || !parts.length || parts.some(taken) || (place.index === index && Math.abs(place.down - parts[0]!.top) < 0.03)) return
+    made.push({ dest: { made: place } satisfies MadeDest, parts, ink: [] })
+  }
+  for (const line of read) {
+    for (const cited of line.text.matchAll(CITED)) {
+      const inside = cited[1]!, start = cited.index + 1
+      for (const n of inside.matchAll(/\d+/g)) link(`cite ${n[0]}`, line, start + n.index, start + n.index + n[0].length)
+    }
+    for (const named of line.text.matchAll(NAMED)) {
+      const kind = kindOf(named[1]!)
+      if (kind) link(`${kind} ${named[2]}`, line, named.index, named.index + named[0].length)
+    }
+  }
+  return [...addresses, ...made]
 }
 
 async function find(source: Source, index: number): Promise<SeenLink[]> {
