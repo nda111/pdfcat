@@ -21,15 +21,29 @@ const given = () => { try { return localStorage.getItem(KEY) || '' } catch { ret
 // bibcat's extension, if it's there, tells this page where its bibcat is (its own setting: a server of one's own, say), unasked as the page
 // is loaded and again when it's asked; only from this page itself, as an extension's script in it says it. That's where works go then.
 type Told = { address: string; version: string }
+/** bibcat's extension in the Chrome Web Store: none yet (see bibcat's .claude/tasks/10_family.md) */
+const BIBCAT_EXTENSION = ''
+const ASKED = 'pdfcat bibcat?'
 let told: Told | null = null
 const listeners = new Set<() => void>()
 if (typeof window !== 'undefined') {
-  window.addEventListener('message', (e: MessageEvent<{ source?: string; type?: string; address?: unknown; version?: unknown }>) => {
-    if (e.source !== window || e.origin !== location.origin || e.data?.source !== 'bibcat-ext' || e.data.type !== 'bibcat' || typeof e.data.address !== 'string') return
-    try { told = { address: tidy(e.data.address), version: String(e.data.version ?? '') } } catch { return }
+  const heard = (address: unknown, version: unknown) => {
+    if (typeof address !== 'string') return
+    try { told = { address: tidy(address), version: String(version ?? '') } } catch { return }
     listeners.forEach((l) => l())
+  }
+  window.addEventListener('message', (e: MessageEvent<{ source?: string; type?: string; from?: string; id?: unknown; address?: unknown; version?: unknown; answer?: { app?: string; address?: unknown; version?: unknown } }>) => {
+    if (e.source !== window || e.origin !== location.origin) return
+    if (e.data?.source === 'bibcat-ext' && e.data.type === 'bibcat') heard(e.data.address, e.data.version)
+    // (the CSW Studio family's way, through its bridge, at an address the user has linked in bibcat's extension)
+    else if (e.data?.source === 'csw-family' && e.data.from === 'bibcat' && e.data.id === ASKED && e.data.answer?.app === 'bibcat') heard(e.data.answer.address, e.data.answer.version)
   })
   window.postMessage({ source: 'pdfcat', type: 'bibcat?' }, location.origin)
+  window.postMessage({ source: 'csw-family', to: 'bibcat', id: ASKED, message: { type: 'hello' } }, location.origin)
+  // (and straight, at *.ghyeok.com, if its ID is known: the store's, once there is one, or one built to be tried)
+  const id = (() => { try { return localStorage.getItem('pdfcat:ext-id:bibcat') || BIBCAT_EXTENSION } catch { return BIBCAT_EXTENSION } })()
+  const runtime = (globalThis as { chrome?: { runtime?: { sendMessage?: (id: string, m: object, done: (a?: { app?: string; address?: unknown; version?: unknown }) => void) => void; lastError?: unknown } } }).chrome?.runtime
+  if (id && runtime?.sendMessage) try { runtime.sendMessage(id, { type: 'hello' }, (a) => { void runtime.lastError; if (a?.app === 'bibcat') heard(a.address, a.version) }) } catch { /* not that one */ }
 }
 /** bibcat's extension, and where its bibcat is; null: it isn't there (or hasn't said so yet) */
 export const useBibcatExtension = () => useSyncExternalStore((l) => { listeners.add(l); return () => void listeners.delete(l) }, () => told)
