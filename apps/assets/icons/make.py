@@ -34,8 +34,13 @@ with sync_playwright() as p:
     # the installed app's: the cat by itself (a phone shows it on the app's colour as it starts, where a sheet would be a square box on
     # it); and one the system cuts to a shape of its own, so with that colour all around (background_color in app.webmanifest: white, as the screen it starts on)
     APP.mkdir(exist_ok=True)
-    alone = f'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><svg x="8" y="8" width="112" height="112" viewBox="0 0 1254 1254">{shapes}</svg></svg>'
-    maskable = f'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" fill="#fff"/><svg x="26" y="26" width="76" height="76" viewBox="0 0 1254 1254">{shapes}</svg></svg>'
+    # (the cat's own bounds, made square, as bibcat's make.py does: so the CSW Studio family's apps start with their pictures the same size)
+    page.set_content(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254"><g id="all">{shapes}</g></svg>')
+    b = page.evaluate("(() => { const r = document.getElementById('all').getBBox(); return [r.x, r.y, r.width, r.height] })()")
+    side = max(b[2], b[3]) * 1.02
+    box = f'{b[0] + b[2] / 2 - side / 2:.1f} {b[1] + b[3] / 2 - side / 2:.1f} {side:.1f} {side:.1f}'
+    alone = f'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><svg x="6" y="6" width="116" height="116" viewBox="{box}">{shapes}</svg></svg>'
+    maskable = f'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" fill="#fff"/><svg x="24" y="24" width="80" height="80" viewBox="{box}">{shapes}</svg></svg>'
     for name, svg, size in (('app-192', alone, 192), ('app-512', alone, 512), ('app-maskable-512', maskable, 512)):
         page.set_viewport_size({'width': size, 'height': size})
         page.set_content(f'<body style="margin:0">{svg.replace("width=%s128%s height=%s128%s" % ((chr(34),) * 4), f"width={chr(34)}{size}{chr(34)} height={chr(34)}{size}{chr(34)}", 1)}')
