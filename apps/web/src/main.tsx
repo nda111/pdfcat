@@ -1,19 +1,30 @@
 import { transitions } from '@pdfcat/ui/motion'
 import { MotionConfig } from 'motion/react'
-import { StrictMode } from 'react'
+import { StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import icon from '../../assets/icons/cat-32.svg'
 import { App } from './App'
+import { NO_EXTENSIONS, useCompact } from './compact'
 import './app.css'
 import './install' // (the browser may say at once that it can be)
 
 document.querySelector<HTMLLinkElement>('link[rel=icon]')!.href = icon
+// (a phone or a tablet: see hover in packages/ui/src/styles.css, and what's always shown there instead, in app.css)
+if (NO_EXTENSIONS) document.documentElement.dataset.touch = ''
+// Two fingers never zoom the browser's page, wherever they are (pdfcat zooms its own pages: see wheel-zoom.ts); nor does Safari's gesture
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault() }, { passive: false })
+document.addEventListener('gesturestart', (e) => e.preventDefault())
+
+/** On a small screen, things only fade: what would slide or grow there (the page view coming and going, all its pages laid out again) would stutter */
+function Motion({ children }: { children: ReactNode }) {
+  return <MotionConfig reducedMotion={useCompact() ? 'always' : 'user'} transition={transitions.base}>{children}</MotionConfig>
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <MotionConfig reducedMotion="user" transition={transitions.base}>
+    <Motion>
       <App />
-    </MotionConfig>
+    </Motion>
   </StrictMode>,
 )
 

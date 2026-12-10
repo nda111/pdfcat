@@ -1,3 +1,4 @@
+import { NO_EXTENSIONS } from './compact'
 import { Button } from '@pdfcat/ui/components/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@pdfcat/ui/components/dialog'
 import { Grows } from '@pdfcat/ui/components/grows'
@@ -55,7 +56,7 @@ function Form({ doc, onClose }: { doc: OpenDocument; onClose: () => void }) {
     try {
       const name = await saveCopy(doc, chosen!, t('compressedName'))
       if (!name) return
-      toast.success(t('saved', { name }))
+      if (!NO_EXTENSIONS) toast.success(t('saved', { name })) // (a phone's browser tells of the download itself)
       onClose()
     } catch (e) {
       console.error(e)

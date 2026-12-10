@@ -39,3 +39,30 @@
 
 /* What scrolls without a ScrollArea (a box with a little too much in it): as slim, and in the same colour */
 @layer base { * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted-foreground) 40%, transparent) transparent; } }
+
+/* A small screen: the menu's button is at the start of the heads, over them (see App.tsx); not those in the drawer, which it's not over */
+[data-compact] [data-head]:not([data-drawer-box] *) { padding-left: 3.25rem !important; }
+[data-compact=two] [data-head]:not([data-drawer-box] *) { padding-left: 5.75rem !important; }
+
+/* Fingers: what's grabbed on a markup is a little bigger to be seen, and what's hit under it bigger still (see MarkupLayer.tsx) */
+@media (pointer: coarse) {
+  :is([data-handle], [data-path-point], [data-path-handle]) { transform-box: fill-box; transform-origin: center; scale: 1.35; }
+  [data-hit] { transform-box: fill-box; transform-origin: center; scale: 1.8; }
+}
+
+/* Not the browser's swipe back, nor its pull to reload: a page swiped or the list pulled isn't to cost what's open */
+html, body { overscroll-behavior: none; }
+/* Fingers scroll, and pinch what pdfcat zooms itself (see wheel-zoom.ts): never the browser's whole page, which nothing here is for.
+   (Each element: what's in a box that scrolls goes by that box's, not the page's) */
+@layer base { * { touch-action: pan-x pan-y; } } /* (in the base layer: touch-none and the like are over it) */
+
+/* A phone, a tablet (see main.tsx): what shows on hover elsewhere is always there */
+[data-touch] [data-closes] { opacity: 1 !important; }
+[data-touch] [data-count] { opacity: 0 !important; }
+
+/* A dialog taller than the screen (a phone's, or one turned on its side) scrolls, what's in it as big as it is; those that scroll within
+   themselves say so (in the base layer: what each says of itself is over it) */
+@layer base { [data-slot=dialog-content] { max-height: calc(100dvh - 1rem); overflow-y: auto; overscroll-behavior: contain; } }
+
+/* Pinched (see pinch-layout.ts): what's under each page is out of sight until it's laid out again, where it stays as big as it is */
+[data-pinching] [data-caption] { opacity: 0; }

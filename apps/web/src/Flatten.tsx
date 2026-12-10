@@ -1,3 +1,4 @@
+import { NO_EXTENSIONS } from './compact'
 import { Button } from '@pdfcat/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@pdfcat/ui/components/dialog'
 import { Resizes } from '@pdfcat/ui/components/resizes'
@@ -15,7 +16,7 @@ export function FlattenDialog({ doc, onClose }: { doc: OpenDocument | null; onCl
   return (
     <Dialog open={!!doc} onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent showCloseButton={false} className="sm:max-w-md">
-        <DialogHeader><DialogTitle className="leading-snug">{t('flatten')}</DialogTitle><DialogDescription className="leading-relaxed break-keep">{t('flattenText')}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle className="leading-snug">{t('flatten')}</DialogTitle><DialogDescription className="leading-relaxed break-keep max-sm:sr-only">{t('flattenText')}</DialogDescription></DialogHeader>
         {which && <Form key={which.id} doc={which} onClose={onClose} />}
       </DialogContent>
     </Dialog>
@@ -36,7 +37,7 @@ function Form({ doc, onClose }: { doc: OpenDocument; onClose: () => void }) {
     try {
       const name = await saveCopy(doc, made!.blob, t('flattenedName'))
       if (!name) return
-      toast.success(t('saved', { name }))
+      if (!NO_EXTENSIONS) toast.success(t('saved', { name })) // (a phone's browser tells of the download itself)
       onClose()
     } catch (e) {
       console.error(e)

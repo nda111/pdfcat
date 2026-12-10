@@ -1,3 +1,4 @@
+import { NO_EXTENSIONS } from './compact'
 import { Button } from '@pdfcat/ui/components/button'
 import { Checkbox } from '@pdfcat/ui/components/checkbox'
 import { ChoiceMenu } from '@pdfcat/ui/components/choice-menu'
@@ -99,7 +100,7 @@ function ProtectForm({ doc, onClose }: { doc: OpenDocument; onClose: () => void 
     try {
       const name = await saveProtected(doc, locks ? { algorithm, open, owner: limited ? owner : '', may } : null, signs && file ? { file, password, reason: reason.trim() } : null)
       if (!name) return
-      toast.success(t('saved', { name }))
+      if (!NO_EXTENSIONS) toast.success(t('saved', { name })) // (a phone's browser tells of the download itself)
       onClose()
     } catch (e) {
       const about = /certificate password/.test(String(e)) ? 'password' : /certificate without/.test(String(e)) ? 'key' : null

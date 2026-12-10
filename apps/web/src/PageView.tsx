@@ -1,3 +1,4 @@
+import { NO_EXTENSIONS } from './compact'
 import { Spinner } from '@pdfcat/ui/components/spinner'
 import { usePixels } from '@pdfcat/ui/lib/pixels'
 import { easeOutSoft, transitions } from '@pdfcat/ui/motion'
@@ -159,8 +160,13 @@ function hold(canvas: HTMLCanvasElement) {
  * as sharp wherever between two pixels they come to be. Small ones (beside the page view) needn't, and none is bigger than the browser can well hold.
  */
 const SMALL = 260
+/** How many of the screen's pixels there are to a CSS pixel, as pages are drawn: on a phone or a tablet, two at most (see finely) */
+const drawRatio = () => (NO_EXTENSIONS ? Math.min(2, devicePixelRatio) : devicePixelRatio)
 const finely = (width: number, page: { width: number; height: number }, main = false) => {
-  const most = Math.min(8192, Math.sqrt((40e6 * page.width) / page.height)), screen = width * devicePixelRatio
+  // (on a phone or a tablet, a fraction of that: zoomed far in, a few pages that big would take more memory than it has to spare, and
+  // drawing them would hold up the fingers; past that, it's shown a little soft)
+  // (nor more than twice the pixels of its size there: a phone's three times as many take as long again to draw, for little to be seen)
+  const most = NO_EXTENSIONS ? Math.min(4096, Math.sqrt((8e6 * page.width) / page.height)) : Math.min(8192, Math.sqrt((40e6 * page.width) / page.height)), screen = width * drawRatio()
   // (what's read is drawn as many pixels as the screen has for it: made smaller from more, its letters would be soft)
   return Math.ceil(Math.min(most, width < SMALL || main ? screen : Math.max(screen, Math.min(screen * 2, width * 3))))
 }
@@ -209,7 +215,7 @@ export function PageCanvas({ source, index, width, spinner, main, reading, hidde
       const rank = width < SMALL && !main ? 'small' : inSight(holder.current!) ? 'seen' : 'near'
       const draw = async () => {
         // (just as many pixels as it's shown with, down too: one more would have all of it a little blurred)
-        const tall = main ? parseFloat(getComputedStyle(holder.current!).height) * devicePixelRatio : NaN
+        const tall = main ? parseFloat(getComputedStyle(holder.current!).height) * drawRatio() : NaN
         const big = await drawPage(source, index, pixels, stop.signal, 0, undefined, hidden, rank, Number.isFinite(tall) && tall > 0 ? Math.round(tall) : undefined, true).catch((e) => {
           console.error(e)
           return null
@@ -219,7 +225,7 @@ export function PageCanvas({ source, index, width, spinner, main, reading, hidde
         return big
       }
       const big = await (rank === 'seen' ? beforeOthers(draw) : draw())
-      const canvas = big && madeSmaller(big, Math.ceil(width * devicePixelRatio))
+      const canvas = big && madeSmaller(big, Math.ceil(width * drawRatio()))
       if (fresh) await along?.().catch(() => {}) // (failed, that's told where it's used)
       if (!canvas || stop.signal.aborted || !holder.current) return
       // It fades in: the first as the page comes up, the next over the coarser one before it

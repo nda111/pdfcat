@@ -56,6 +56,13 @@ with editor() as ed:
     expect(page.locator('[aria-selected=true]')).to_have_count(0)
     option(2).click(); page.keyboard.press('Shift+ArrowRight')
     expect(page.locator('[aria-selected=true]')).to_have_count(2)
+    # (selected as soon as it's pressed; dragged away then, that's taken back: what was selected stays so, and goes)
+    page.keyboard.press('Escape'); b = option(4).bounding_box(); page.mouse.move(b['x'] + 60, b['y'] + 60); page.mouse.down(); expect(option(4)).to_have_attribute('aria-selected', 'true')
+    page.mouse.up(); expect(option(4)).to_have_attribute('aria-selected', 'true'); option(2).click(modifiers=['Control']); expect(page.locator('[aria-selected=true]')).to_have_count(2)
+    b = option(1).bounding_box(); page.mouse.move(b['x'] + 60, b['y'] + 60); page.mouse.down(); expect(page.locator('[aria-selected=true]')).to_have_count(3)
+    page.mouse.move(b['x'] + 200, b['y'] + 90, steps=6); expect(page.locator('[aria-selected=true]')).to_have_count(2); page.keyboard.press('Escape'); page.mouse.up(); order(*'ABCDE')
+    expect(option(2)).to_have_attribute('aria-selected', 'true'); expect(option(4)).to_have_attribute('aria-selected', 'true')
+    option(2).click(); page.keyboard.press('Shift+ArrowRight')
 
     # dragging: B and C together to the end; Escape on the way leaves all as it was
     def drag(n, to, release=True):

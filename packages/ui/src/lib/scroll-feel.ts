@@ -1,3 +1,4 @@
+import { still as dragsThere } from './press'
 // Scrolling with some give, from tabcat (web/js/scroll-feel.js; here up and down only): past an end, the wheel or a
 // finger pulls the list a little further (less the further it goes) and it springs back when let go; a fling, a turn
 // of the wheel or a key that runs into an end bounces off it. Used through components/scroll-area.tsx, which draws
@@ -171,7 +172,8 @@ export function scrollFeel(el: HTMLElement, thumb: HTMLElement, { keys = true, u
   // finger to rest, and beyond that scrolls the list (the browser won't scroll a touch whose start it was refused).
   let touchY: number | null = null, owned = false
   el.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) return
+    // (not one on what a finger drags rather than scrolls: a handle, or a page being drawn on)
+    if (e.touches.length !== 1 || dragsThere(e.target)) return void (touchY = null)
     touchY = e.touches[0]!.clientY
     touching = true
     owned = false

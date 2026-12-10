@@ -31,10 +31,12 @@ with sync_playwright() as p:
         page.set_viewport_size({'width': size, 'height': size})
         page.set_content(f'<body style="margin:0">{re.sub("width=.[0-9]+. height=.[0-9]+.", f"width={chr(34)}{size}{chr(34)} height={chr(34)}{size}{chr(34)}", made[name], count=1)}')
         page.screenshot(path=EXTENSION / f'{name.split("-")[0]}-{size}.png', omit_background=True)
-    # the installed app's: the sheet; and one the system cuts to a shape of its own, so with paper all around
+    # the installed app's: the cat by itself (a phone shows it on the app's colour as it starts, where a sheet would be a square box on
+    # it); and one the system cuts to a shape of its own, so with that colour all around (background_color in app.webmanifest: white, as the screen it starts on)
     APP.mkdir(exist_ok=True)
+    alone = f'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><svg x="8" y="8" width="112" height="112" viewBox="0 0 1254 1254">{shapes}</svg></svg>'
     maskable = f'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" fill="#fff"/><svg x="26" y="26" width="76" height="76" viewBox="0 0 1254 1254">{shapes}</svg></svg>'
-    for name, svg, size in (('app-192', SHEET, 192), ('app-512', SHEET, 512), ('app-maskable-512', maskable, 512)):
+    for name, svg, size in (('app-192', alone, 192), ('app-512', alone, 512), ('app-maskable-512', maskable, 512)):
         page.set_viewport_size({'width': size, 'height': size})
         page.set_content(f'<body style="margin:0">{svg.replace("width=%s128%s height=%s128%s" % ((chr(34),) * 4), f"width={chr(34)}{size}{chr(34)} height={chr(34)}{size}{chr(34)}", 1)}')
         page.screenshot(path=APP / f'{name}.png', omit_background=True)

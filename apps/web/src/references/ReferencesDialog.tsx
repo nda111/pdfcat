@@ -74,7 +74,7 @@ export function ReferencesDialog({ doc, ...props }: Props) {
 function Head({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="flex shrink-0 flex-col gap-3 border-b px-6 pt-5 pb-4"><DialogTitle className="truncate pr-2 leading-snug" title={title}>{title}</DialogTitle>{children}</div>
 }
-const Tag = ({ children }: { children: ReactNode }) => <span data-kind className="text-muted-foreground shrink-0 rounded-full border px-2 py-px text-[11px] whitespace-nowrap">{children}</span>
+const Tag = ({ children, className }: { children: ReactNode; className?: string }) => <span data-kind className={cn('text-muted-foreground shrink-0 rounded-full border px-2 py-px text-[11px] whitespace-nowrap', className)}>{children}</span>
 
 // ---- before: what was read
 function List({ review, doc, onClose, onLink }: { review: Review; doc: OpenDocument; onClose: () => void; onLink: (url: string) => void }) {
@@ -85,15 +85,17 @@ function List({ review, doc, onClose, onLink }: { review: Review; doc: OpenDocum
   useEffect(() => () => stop.current?.(), [])
   function down(e: PointerEvent, at: number) {
     if (e.button !== 0 || (e.target as Element).closest('input, [data-edit], [data-own]')) return
-    e.preventDefault()
+    // (a finger may be scrolling: it's a tap that ticks it, and held, then dragged, it ticks those it goes over)
+    const finger = e.pointerType === 'touch'
+    if (!finger) e.preventDefault()
     const { items, docId } = review, before = new Map(items.map((i) => [i.ref.id, i.on])), start = e.shiftKey && from.current !== null && from.current < items.length ? from.current : at, to = e.shiftKey && start !== at ? items[start]!.on : !items[at]!.on
     const upTo = (end: number) => setOn(docId, new Map(items.map((i, n) => [i.ref.id, n >= Math.min(start, end) && n <= Math.max(start, end) ? to : before.get(i.ref.id)!])))
     from.current = at
-    upTo(at)
+    if (!finger) upTo(at)
     let last = at
     stop.current?.()
     stop.current = press(e, {
-      slack: 4, scroller: area.current!.element,
+      slack: 4, scroller: area.current!.element, ...(finger && { click: () => upTo(at), start: () => upTo(at) }),
       move: ({ y }) => {
         const rows = [...list.current!.children], found = rows.findIndex((r) => r.getBoundingClientRect().bottom > y), now = found < 0 ? rows.length - 1 : found
         if (now !== last) upTo(last = now)
@@ -117,10 +119,10 @@ function List({ review, doc, onClose, onLink }: { review: Review; doc: OpenDocum
               <li key={ref.id} data-ref={ref.id} onPointerDown={(e) => down(e, at)} className={cn('cursor-pointer rounded-md px-3 py-2.5 transition-colors duration-200', open ? 'bg-muted' : 'hover:bg-muted/70')}>
                 <div className="flex items-start gap-3">
                   <Checkbox aria-label={ref.title || ref.text} checked={i.on} onClick={(e) => { if (e.detail) e.preventDefault() }} onCheckedChange={(to) => setItem(review.docId, ref.id, { on: to === true })} className="mt-0.5" />
-                  <span className="text-muted-foreground w-7 shrink-0 text-right text-sm tabular-nums">{ref.label || at + 1}</span>
+                  <span className="text-muted-foreground w-7 shrink-0 text-right text-sm tabular-nums max-sm:w-5">{ref.label || at + 1}</span>
                   <div className={cn('min-w-0 flex-1 transition-opacity duration-200', !i.on && 'opacity-45')}>
                     <p className={cn('text-sm leading-snug font-medium break-words', !ref.title && 'text-destructive')}>{ref.title || t('refUntitled')}</p>
-                    <p className="text-muted-foreground mt-0.5 text-xs break-words">{[ref.authors, [ref.venue, ref.year].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}{(() => {
+                    <p className={cn('text-muted-foreground mt-0.5 text-xs break-words', !open && 'max-sm:hidden')}>{[ref.authors, [ref.venue, ref.year].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}{(() => {
                       // (as it's written there; where it isn't, as it was found)
                       const found = i.result?.found ?? recall(ref.text)?.found, doi = ref.doi || (!ref.arxiv && found?.doi), name = doi || (ref.arxiv && `arXiv:${ref.arxiv}`)
                       return name && <>{ref.authors || ref.venue || ref.year ? ' · ' : ''}<button type="button" data-own className="text-primary fades-underline focus-visible:ring-ring/50 rounded-xs text-left break-all outline-none focus-visible:ring-3" onClick={() => onLink(doi ? `https://doi.org/${doi}` : `https://arxiv.org/abs/${ref.arxiv}`)}>{name}</button></>
@@ -128,13 +130,13 @@ function List({ review, doc, onClose, onLink }: { review: Review; doc: OpenDocum
                   </div>
                   {/* (checked before, here or where it's cited) */}
                   {(() => { const verdict = verdictOf(i) ?? recall(ref.text)?.verdict; return verdict && <VerdictBadge verdict={verdict} /> })()}
-                  <Tag>{t(`refKind_${ref.kind}`)}</Tag>
-                  <Button data-own variant="ghost" size="icon-xs" aria-expanded={open} aria-label={`${t('refEdit')}: ${ref.title || ref.text.slice(0, 40)}`} title={t('refEdit')} className={cn('text-muted-foreground', open && 'bg-accent text-foreground')} onClick={() => setEditing(open ? null : ref.id)}><Pencil /></Button>
+                  <Tag className="max-sm:hidden">{t(`refKind_${ref.kind}`)}</Tag>
+                  <Button data-own variant="ghost" size="icon-xs" aria-expanded={open} aria-label={`${t('refEdit')}: ${ref.title || ref.text.slice(0, 40)}`} title={t('refEdit')} className={cn('text-muted-foreground', open && 'bg-accent text-foreground')} onClick={() => setEditing(open ? null : ref.id)}><Pencil className="max-sm:hidden" /><ChevronDown className={cn('transition-transform sm:hidden', open && 'rotate-180')} /></Button>
                 </div>
                 <AnimatePresence initial={false}>
                   {open && (
                     <motion.div key="edit" data-edit initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={transitions.base} className="cursor-default overflow-hidden">
-                      <div className="grid grid-cols-[auto_1fr_auto_1fr] items-center gap-x-3 gap-y-2 p-1 pt-3 pl-17 text-xs">
+                      <div className="grid grid-cols-[auto_1fr_auto_1fr] items-center gap-x-3 gap-y-2 p-1 pt-3 pl-17 text-xs max-sm:grid-cols-[auto_1fr] max-sm:pl-1 max-sm:*:last:col-span-1">
                         <p className="text-muted-foreground col-span-4 leading-relaxed break-words select-text">{ref.text}</p>
                         {(['title', 'authors', 'year', 'doi', 'arxiv'] as (keyof Cited & ('title' | 'authors' | 'year' | 'doi' | 'arxiv'))[]).map((field) => (
                           <label key={field} className={cn('contents', field === 'title' || field === 'authors' ? '*:last:col-span-3' : '')}>
@@ -174,10 +176,10 @@ function Results({ review, doc, onClose, onShow, onLink, onOpen }: { review: Rev
     return (
       <button
         key={value} type="button" role="radio" aria-checked={on} disabled={value !== 'all' && !n} onClick={() => setFilter(on ? 'all' : value)}
-        className={cn('ease-out-soft focus-visible:ring-ring/50 flex min-w-20 flex-1 flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left transition-[border-color,background-color,opacity] duration-200 outline-none focus-visible:ring-3 disabled:opacity-45', on ? cn('border-current', look?.ink, look?.soft ?? 'bg-muted') : 'hover:bg-muted')}
+        className={cn('ease-out-soft focus-visible:ring-ring/50 flex min-w-20 flex-1 flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left max-sm:min-w-0 max-sm:basis-[30%] max-sm:px-2 max-sm:py-1.5 transition-[border-color,background-color,opacity] duration-200 outline-none focus-visible:ring-3 disabled:opacity-45', on ? cn('border-current', look?.ink, look?.soft ?? 'bg-muted') : 'hover:bg-muted')}
       >
         <span className={cn('flex items-center gap-1.5 text-lg leading-tight font-semibold tabular-nums', look?.ink)}>{look && <look.icon className="size-4" />}{n}</span>
-        <span className="text-muted-foreground text-xs whitespace-nowrap">{value === 'all' ? t('refEvery') : t(`ref_${value}`)}</span>
+        <span className="text-muted-foreground max-w-full truncate text-xs whitespace-nowrap">{value === 'all' ? t('refEvery') : t(`ref_${value}`)}</span>
       </button>
     )
   }
@@ -209,7 +211,8 @@ function Results({ review, doc, onClose, onShow, onLink, onOpen }: { review: Rev
 }
 
 function Result({ docId, item, number, onShow, onLink }: { docId: string; item: Item; number: string; onShow: () => void; onLink: (url: string) => void }) {
-  const { ref, result: r, own } = item, verdict = verdictOf(item), [noting, setNoting] = useState(false), field = 'grid grid-cols-[4rem_1fr_1fr] gap-x-4 text-xs'
+  // (on a phone, what it says and what was found are under it, opened when asked for)
+  const { ref, result: r, own } = item, verdict = verdictOf(item), [noting, setNoting] = useState(false), [open, setOpen] = useState(false), field = 'grid grid-cols-[4rem_1fr_1fr] gap-x-4 text-xs'
   const differs = (name: 'title' | 'authors' | 'year') => r?.differences.some((d) => d.field === name)
   const row = (name: 'title' | 'authors' | 'year', cited: string, found: string) => {
     const off = differs(name)
@@ -222,21 +225,22 @@ function Result({ docId, item, number, onShow, onLink }: { docId: string; item: 
     )
   }
   return (
-    <li data-ref={ref.id} data-verdict-of={verdict} className="rounded-lg border px-4 py-3">
-      <div className="flex items-start gap-3">
-        <span className="text-muted-foreground w-7 shrink-0 pt-0.5 text-right text-sm tabular-nums">{number}</span>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm leading-relaxed break-words select-text">{ref.text.replace(/^\s*(\[[^\]]*\]|\(?\d{1,3}[.)])\s*/, '')}</p>
+    <li data-ref={ref.id} data-verdict-of={verdict} className="rounded-lg border px-4 py-3 max-sm:px-3">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <span className="text-muted-foreground w-7 shrink-0 pt-0.5 text-right text-sm tabular-nums max-sm:w-5">{number}</span>
+        <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-2rem)]">
+          <p className={cn('text-sm leading-relaxed break-words select-text', !open && 'max-sm:line-clamp-2')} onClick={() => setOpen(!open)}>{ref.text.replace(/^\s*(\[[^\]]*\]|\(?\d{1,3}[.)])\s*/, '')}</p>
         </div>
-        <Tag>{t(`refKind_${r?.kind ?? ref.kind}`)}</Tag>
+        <Tag className="max-sm:ml-8">{t(`refKind_${r?.kind ?? ref.kind}`)}</Tag>
         {verdict && r ? (
           <ChoiceMenu<Verdict | 'auto'> label={t('refVerdict')} value={own ?? 'auto'} options={[{ value: 'auto', label: t('refAsApp', { verdict: t(`ref_${r.verdict}`) }) }, ...VERDICTS.map((v) => ({ value: v, label: t(`ref_${v}`) }))]} onChange={(to) => setItem(docId, ref.id, { own: to === 'auto' ? undefined : to })}>
             <button type="button" aria-label={t('refSetVerdict', { verdict: t(`ref_${verdict}`) })} className="focus-visible:ring-ring/50 group flex shrink-0 items-center gap-0.5 rounded-full outline-none focus-visible:ring-3"><VerdictBadge verdict={verdict} /><ChevronDown className="text-muted-foreground size-3.5 opacity-50 transition-opacity duration-200 group-hover:opacity-100" /></button>
           </ChoiceMenu>
         ) : <span className="text-muted-foreground flex items-center gap-1.5 text-xs"><Spinner className="size-3.5" /> {t('refWaiting')}</span>}
+        {r && <Button variant="ghost" size="icon-xs" aria-expanded={open} aria-label={t('refDetails')} className="text-muted-foreground ml-auto sm:hidden" onClick={() => setOpen(!open)}><ChevronDown className={cn('transition-transform', open && 'rotate-180')} /></Button>}
       </div>
       {r && (
-        <motion.div variants={fade} initial="hidden" animate="shown" className="mt-2 flex flex-col gap-2 pl-10">
+        <motion.div variants={fade} initial="hidden" animate="shown" className={cn('mt-2 flex flex-col gap-2 pl-10 max-sm:pl-0', !open && 'max-sm:hidden')}>
           {remarksOn(r, t).map((m) => <p key={m} data-remark className={cn('text-xs font-medium break-words', LOOKS[r.wrongId || r.verdict === 'retracted' ? (r.verdict === 'retracted' ? 'retracted' : 'differs') : 'unsure'].ink)}>{m}</p>)}
           {r.verdict === 'missing' && <p className="text-muted-foreground text-xs break-keep">{t('refNotFoundText')}</p>}
           {r.found && (r.verdict === 'confirmed' ? <p className="text-muted-foreground text-xs break-words">{[r.found.title, outIn(r.found)].filter(Boolean).join(' · ')}</p> : (

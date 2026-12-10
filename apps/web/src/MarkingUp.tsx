@@ -37,6 +37,7 @@ import { store } from './store'
 import { selectedIn } from './text-selection'
 import { useToolSteps, useUndoKeys } from './tool-steps'
 import { NoteWriter, TextWriter } from './Writers'
+import { usePhone } from './compact'
 
 export type MarkupTool = 'select' | 'pen' | 'highlight' | 'underline' | 'strike' | 'ink' | 'note' | 'text' | 'line' | 'arrow' | 'shape' | 'picture' | 'field'
 type Icon = ComponentType<{ className?: string }>
@@ -44,6 +45,8 @@ const TOOLS: { value: MarkupTool; icon: Icon; key: string }[] = [
   { value: 'select', icon: MousePointer2, key: 'V' }, { value: 'highlight', icon: Highlighter, key: 'H' }, { value: 'underline', icon: Underline, key: 'U' }, { value: 'strike', icon: Strikethrough, key: 'S' }, { value: 'ink', icon: Pencil, key: 'P' },
   { value: 'note', icon: MessageSquare, key: 'N' }, { value: 'text', icon: Type, key: 'T' }, { value: 'line', icon: Minus, key: 'L' }, { value: 'arrow', icon: MoveUpRight, key: 'A' }, { value: 'pen', icon: PenTool, key: 'B' }, { value: 'shape', icon: Pencil, key: 'R' }, { value: 'picture', icon: Signature, key: 'G' }, { value: 'field', icon: TextCursorInput, key: 'F' },
 ]
+/** Not on a phone, where they'd take more care than a finger gives: paths point by point, and a form's own fields */
+const NOT_ON_PHONES: MarkupTool[] = ['pen', 'field']
 const JOININGS: { how: Joining | 'divide'; icon: Icon }[] = [{ how: 'unite', icon: SquaresUnite }, { how: 'subtract', icon: SquaresSubtract }, { how: 'intersect', icon: SquaresIntersect }, { how: 'exclude', icon: SquaresExclude }, { how: 'divide', icon: SquareSplitHorizontal }]
 
 /** Lines: drawn from end to end, or bent, point by point */
@@ -85,7 +88,10 @@ type Writing = { n: number; pageId: string; markup: Extract<Markup, { kind: 'not
 /** Marking up in the page view: each mark is done to the page as it's made, and can be undone by itself */
 export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEnd }: Props) {
   useMarksInFiles()
+  const phone = usePhone()
   const [tool, setTool] = useKept<MarkupTool>('markup-tool', 'highlight'), [shape, setShape] = useKept<ShapeName>('markup-shape', 'rect'), [lineKind, setLineKind] = useKept<keyof typeof LINES>('markup-line', 'straight'), [arrowKind, setArrowKind] = useKept<keyof typeof ARROWS>('markup-arrow', 'straight'), [fieldKind, setFieldKind] = useKept<keyof typeof FIELDS>('markup-field', 'text'), [penKind, setPenKind] = useKept<keyof typeof PENS>('markup-pen', 'draw')
+  // (one of those kept from a bigger screen: the pen that draws as the finger goes, instead)
+  useEffect(() => { if (phone && NOT_ON_PHONES.includes(tool)) setTool('ink') }, [phone, tool])
   /** picking what's there, not drawing: with the arrow, or the pen's own one for points */
   // (with the pen, Ctrl held: what's drawn so far changed, or other paths, as with its arrow; let go, it draws on)
   const [ctrlHeld, setCtrlHeld] = useState(false)
@@ -924,7 +930,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
           <div className="flex min-w-0 flex-1 items-center @7xl:flex-none">
             <Segmented
               label={t('markupTool')} value={tool} className="h-auto shrink flex-wrap rounded-2xl @max-2xl:[&_[role=radio]]:w-7" onChange={(to) => choose(to === tool ? 'select' : to)}
-              options={TOOLS.map((o) => ({ value: o.value, icon: iconFor(o), label: label(o), title: `${label(o)} (${o.key})${kindsOf(o.value) ? `\n${t('kindsText', { key: o.key })}` : ''}`, kinds: kindsOf(o.value) }))}
+              options={TOOLS.filter((o) => !phone || !NOT_ON_PHONES.includes(o.value)).map((o) => ({ value: o.value, icon: iconFor(o), label: label(o), title: `${label(o)} (${o.key})${kindsOf(o.value) ? `\n${t('kindsText', { key: o.key })}` : ''}`, kinds: kindsOf(o.value) }))}
             />
           </div>
           <div className="relative order-3 flex h-9 min-w-0 basis-full items-center gap-x-3 overflow-x-auto overflow-y-hidden px-1 [scrollbar-width:none] *:shrink-0 @7xl:order-none @7xl:flex-1 @7xl:basis-0">

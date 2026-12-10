@@ -137,15 +137,15 @@ class Editor:
 
 
 @contextlib.contextmanager
-def editor():
-    """Without trouble in its console, or the test fails"""
+def editor(device=None):
+    """Without trouble in its console, or the test fails. `device`: what the browser is as, instead of a computer's (its viewport, touch...)"""
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         # under /pdfcat/, as on <user>.github.io
         shutil.copytree(ROOT / 'apps/web/dist', f'{tmp}/site/pdfcat')
         srv = http.server.ThreadingHTTPServer(('localhost', 0), functools.partial(Quiet, directory=f'{tmp}/site'))
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         ctx = p.chromium.launch_persistent_context(
-            f'{tmp}/profile', channel='chromium', headless=True, locale='ko-KR', viewport={'width': 1500, 'height': 800}, permissions=['clipboard-read', 'clipboard-write'])
+            f'{tmp}/profile', channel='chromium', headless=True, locale='ko-KR', **(device or {'viewport': {'width': 1500, 'height': 800}}), permissions=['clipboard-read', 'clipboard-write'])
         # (the system's dialogs can't be driven: files come through an input, and saving downloads; the preview as wide as the checks count on)
         ctx.add_init_script(SAY_YES)
         ctx.add_init_script("delete window.showSaveFilePicker; delete window.showOpenFilePicker; try { localStorage['pdfcat:side:preview'] ??= '{\"width\":340,\"open\":true}' } catch {}")

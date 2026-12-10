@@ -15,6 +15,7 @@ import { install, useInstallable } from './install'
 import { useKept } from './kept'
 import { toast } from 'sonner'
 import { VIEWING } from './windows'
+import { NO_EXTENSIONS, usePhone } from './compact'
 
 type Group = { title: TextKey; tools: CommandId[] }
 const READING: Group[] = [{ title: 'reading', tools: ['markup', 'sign', 'tilt'] }, { title: 'scans', tools: ['scan', 'ocr', 'ocrReview'] }, { title: 'review', tools: ['compare', 'references', 'hidden'] }, { title: 'document', tools: ['print'] }]
@@ -29,12 +30,21 @@ const EDITING: Group[] = [
   { title: 'automate', tools: ['pipeline'] },
 ]
 const OPEN = 232, FOLDED = 56
+// Not on a phone: what takes a bigger screen to do (two documents side by side, steps put together); nor where the browser takes no
+// extension, what needs it
+const BIG: CommandId[] = ['compare', 'pipeline'], EXTENDED: CommandId[] = ['web']
 
 /** The tools; one that can't be used now (nothing selected to use it on) is off. Folded, there are their icons, where they were. */
-export function ToolPanel({ actions, on }: { actions: Actions; /** the one in hand: pressed again, it's put away */ on: CommandId | null }) {
+export function ToolPanel({ actions, on, drawer }: {
+  actions: Actions; /** the one in hand: pressed again, it's put away */ on: CommandId | null
+  /** in a drawer over the pages (on a small screen), told when a tool's taken from it: open, and without a head of its own */
+  drawer?: () => void
+}) {
   const [about, setAbout] = useState(false), [scrolled, setScrolled] = useState(false)
-  const [shown, setShown] = useKept<'open' | 'folded'>('tools', 'open')
-  const open = shown === 'open', lang = useLang(), installable = useInstallable()
+  // (where there's less room, or on a tablet, folded to begin with)
+  const [shown, setShown] = useKept<'open' | 'folded'>('tools', window.innerWidth < 1100 || NO_EXTENSIONS ? 'folded' : 'open')
+  const phone = usePhone(), hidden = new Set([...(phone ? BIG : []), ...(NO_EXTENSIONS ? EXTENDED : [])])
+  const open = !!drawer || shown === 'open', lang = useLang(), installable = useInstallable()
   const panel = useRef<HTMLElement>(null), [folding, setFolding] = useState(false)
   useFolding(panel, folding ? (open ? OPEN : FOLDED) : null)
   const { fold, next } = useFold(panel, (to) => {
@@ -58,11 +68,11 @@ export function ToolPanel({ actions, on }: { actions: Actions; /** the one in ha
   const fades = cn('ease-out-soft whitespace-nowrap transition-opacity duration-200', !(next ?? open) && 'opacity-0') // (at once: the panel itself follows)
   return (
     <motion.aside
-      ref={panel} aria-label={t('tools')} onAnimationComplete={() => setFolding(false)} initial={{ width: open ? OPEN : FOLDED, opacity: 0, x: -28 }} animate={{ width: open ? OPEN : FOLDED, opacity: 1, x: 0 }} transition={transitions.panel}
-      onScrollCapture={(e) => setScrolled((e.target as HTMLElement).scrollTop > 0)} className="bg-muted flex shrink-0 flex-col overflow-hidden border-r"
+      ref={panel} aria-label={t('tools')} onAnimationComplete={() => setFolding(false)} initial={drawer ? false : { width: open ? OPEN : FOLDED, opacity: 0, x: -28 }} animate={{ width: drawer ? '100%' : open ? OPEN : FOLDED, opacity: 1, x: 0 }} transition={transitions.panel}
+      onScrollCapture={(e) => setScrolled((e.target as HTMLElement).scrollTop > 0)} className={cn('bg-muted flex shrink-0 flex-col overflow-hidden', drawer ? 'min-h-0 flex-1' : 'border-r')}
     >
       {/* the logo folds and unfolds it too; folded, it's all there is (with a shadow once tools are scrolled under it) */}
-      <div data-scrolled={scrolled} className="relative z-10 flex h-12 shrink-0 items-center bg-inherit px-2 transition-shadow duration-200 data-[scrolled=true]:shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]">
+      {!drawer && <div data-scrolled={scrolled} className="relative z-10 flex h-12 shrink-0 items-center bg-inherit px-2 transition-shadow duration-200 data-[scrolled=true]:shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]">
         <button
           type="button" aria-label={t(open ? 'collapseTools' : 'expandTools')} title={open ? undefined : t('expandTools')} aria-hidden={open} tabIndex={open ? -1 : 0} {...folds}
           className="text-primary focus-visible:ring-ring/50 group/logo flex h-10 min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-1 text-lg font-bold outline-none focus-visible:ring-3"
@@ -75,11 +85,11 @@ export function ToolPanel({ actions, on }: { actions: Actions; /** the one in ha
         >
           <PanelLeft />
         </Button>
-      </div>
+      </div>}
       {/* (more than there's room for, they're scrolled) */}
       <ScrollArea slim className="flex-1">
         <div data-tools className="flex flex-col px-2 pt-2 pb-3">
-          {(VIEWING ? READING : EDITING).map(({ title, tools }, i) => (
+          {(VIEWING ? READING : EDITING).map(({ title, tools }) => ({ title, tools: tools.filter((id) => !hidden.has(id)) })).filter(({ tools }) => tools.length).map(({ title, tools }, i) => (
             <section key={title} className="flex flex-col gap-0.5">
               {/* what a group is called; folded, a thin line before the next */}
               <motion.div initial={false} animate={{ height: open ? (i ? 36 : 20) : i ? 13 : 0 }} transition={transitions.base} className="relative flex shrink-0 items-end">
@@ -90,7 +100,7 @@ export function ToolPanel({ actions, on }: { actions: Actions; /** the one in ha
                 const { label, icon: Icon, shortcut } = COMMANDS[id]
                 return (
                   <Button
-                    key={id} variant="ghost" aria-pressed={on === id || undefined} className={cn('w-full justify-start gap-2.5 overflow-hidden px-3!', on === id && 'bg-selected text-primary hover:bg-selected hover:text-primary')} aria-label={t(label)} title={`${t(label)} (${shortcut})`} disabled={!actions[id]} onClick={actions[id]}
+                    key={id} variant="ghost" aria-pressed={on === id || undefined} className={cn('w-full justify-start gap-2.5 overflow-hidden px-3!', on === id && 'bg-selected text-primary hover:bg-selected hover:text-primary')} aria-label={t(label)} title={`${t(label)} (${shortcut})`} disabled={!actions[id]} onClick={() => { actions[id]?.(); drawer?.() }}
                   >
                     <Icon /> <span className={fades}>{t(label)}</span>
                   </Button>

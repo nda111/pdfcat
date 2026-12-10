@@ -1,3 +1,4 @@
+import { cn } from 'cn'
 import type { MenuItem } from '@pdfcat/ui/components/action-menu'
 import { Button } from '@pdfcat/ui/components/button'
 import { Segmented } from '@pdfcat/ui/components/segmented'
@@ -10,7 +11,7 @@ import { draggedPanel, onFolding, roomToCome } from '@pdfcat/ui/lib/folding'
 import { Spinner } from '@pdfcat/ui/components/spinner'
 import { changeSmoothly } from '@pdfcat/ui/lib/smoothly'
 import { fade, transitions } from '@pdfcat/ui/motion'
-import { AppWindow, ArrowRightToLine, Columns2, CopyX, FileUp, Info, LayoutGrid, Link2, PencilRuler, Undo2, X } from 'lucide-react'
+import { AppWindow, ArrowRightToLine, Columns2, CopyX, FileUp, Info, LayoutGrid, Link2, Menu, PencilRuler, Undo2, X } from 'lucide-react'
 import { AnimatePresence, motion, type Variants } from 'motion/react'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
@@ -20,6 +21,9 @@ import { CompareDialog } from './CompareView'
 import { Controls, type Level } from './Controls'
 import { CloseDialog, CodeDialog, ExportDialog, ImagesDialog, LinkDialog, MergeDialog, SplitDialog, type PickedImage } from './dialogs'
 import { DocumentList } from './DocumentList'
+import { Drawer } from './Drawer'
+import { NO_EXTENSIONS, useCompact, usePhone } from './compact'
+import { useBack } from './back'
 import { allDocs, isDirty, merge, newDocument, partOf, shownDocs, undoStep, usedSources, type OpenDocument } from './documents'
 import { DropTarget, useFileDrop } from './DropTarget'
 import { type Moved, moveOn, readPdf, readWeb, isDefault, setUpDefault, takeFromExtension, useExtensionVersion } from './extension'
@@ -43,7 +47,7 @@ import { isWhole, isWrapped, mended, signaturesIn, unlocked, write } from './pdf
 import { fileId, keepPlace, onSight, recallPlace, sightNow, type Paper, type Place, type Spread } from './reading'
 import { PageNumber, ReadingFoot, ReadingHead } from './ReadingBars'
 import { ReferencesDialog } from './references/ReferencesDialog'
-import { clearViewers, noteViewer, onHanded, openWindow, EXPECTING, FRAMED, VIEWING, type Handed } from './windows'
+import { clearViewers, noteViewer, onHanded, openWindow, EXPECTING, FRAMED, IN_PLACE, VIEWING, type Handed } from './windows'
 import { BreaksDialog, ProtectDialog, UnlockDialog, type Locked } from './Locks'
 import type { Tone } from './scan/flatten'
 import { scanned } from './scan/scan'
@@ -67,7 +71,7 @@ import { dropSource, keepSource } from './session'
 import { start, store, writing } from './store'
 import { ToolPanel } from './ToolPanel'
 import { ViewerTabs } from './ViewerTabs'
-import { Workspace, ZOOM } from './Workspace'
+import { columnsAt, columnsNear, Workspace, ZOOM, zoomForColumns } from './Workspace'
 
 const { dispatch } = store
 
@@ -398,7 +402,7 @@ export function App() {
       setAsking(null)
       opening.current++ // (a file may be made for it on the way)
       await job('export', to.name, (progress, signal) => exportAs(what, to, progress, signal)).finally(() => opening.current--)
-      toast.success(t('saved', { name: to.name }))
+      if (!NO_EXTENSIONS) toast.success(t('saved', { name: to.name })) // (a phone's browser tells of the download itself)
     } catch (e) {
       if (isAbort(e)) return
       const font = e instanceof FontMissingError
@@ -422,7 +426,7 @@ export function App() {
         saved++
         dispatch({ type: 'saved', id: doc.id, pages: doc.pages, info: doc.info, size })
       })
-      if (finished) toast.success(which.length > 1 ? t('savedMany', { n: String(saved) }) : t('saved', { name: which[0]!.name }))
+      if (finished && !NO_EXTENSIONS) toast.success(which.length > 1 ? t('savedMany', { n: String(saved) }) : t('saved', { name: which[0]!.name }))
       return finished
     } catch (e) {
       console.error(e)
@@ -462,7 +466,7 @@ export function App() {
   async function saveAsFile(picked: ReadonlySet<string>) {
     try {
       const name = await savePages(shown, picked)
-      if (name) toast.success(t('saved', { name }))
+      if (name && !NO_EXTENSIONS) toast.success(t('saved', { name })) // (a phone's browser tells of the download itself)
     } catch (e) {
       console.error(e)
       toast.error(t('saveFailed', { name: '' }))
@@ -495,7 +499,10 @@ export function App() {
     return { blob, name: fileName(doc.name), handle: source?.handle, saved: VIEWING ? !isDirty(doc) : true, ...(asInFile && { lock: source?.lock, signatures: source?.signatures }) }
   }
   /** One of them, to be read: in a window of its own. Or what's read here, to be changed: among the editor's documents. */
-  const openElsewhere = (to: 'view' | 'edit', doc: OpenDocument) => { if (!openWindow(to, () => handed(doc))) toast.error(t('windowBlocked')) }
+  const openElsewhere = (to: 'view' | 'edit', doc: OpenDocument) => {
+    if (IN_PLACE) leaving.current = true // (this page goes, and what's in it is kept: Back brings it again)
+    if (!openWindow(to, () => handed(doc))) toast.error(t('windowBlocked'))
+  }
   /** Files for viewers, each with its window: the browser may let only one be opened at a click, and asks for another for the next */
   function openViewers(files: Opened[]) {
     const left = files.filter(({ file, handle }, i) => i > 0 || !openWindow('view', async () => ({ blob: file, name: file.name, handle, saved: true })))
@@ -834,10 +841,12 @@ export function App() {
   const [room, setRoom] = useState(0)
   // What's in it: the workspace, the page view or both (until it's chosen: both, if they fit)
   const [keptLayout, setKeptLayout] = useKept<'auto' | 'workspace' | 'both' | 'view'>('layout', 'auto')
-  const chosenLayout = keptLayout !== 'auto' ? keptLayout : room >= 760 ? 'both' : 'workspace'
+  // (on a small screen there's no room for both side by side: one or the other)
+  const compact = useCompact(), phone = usePhone(), mostPerRow = phone ? 3 : 5, [drawer, setDrawer] = useState<'tools' | 'side' | null>(null), [drawerTab, setDrawerTab] = useState<'tools' | 'side'>('tools')
+  const chosenLayout = compact && keptLayout === 'both' ? 'view' : keptLayout !== 'auto' ? keptLayout : room >= 760 && !compact ? 'both' : 'workspace'
   // (the page view needed for something, though only the workspace was chosen: it's there until another is chosen, or the tool is done. What was chosen stays, for the next visit.)
   const [needed, setNeeded] = useState<'tool' | 'page' | null>(null)
-  const layout = viewing ? 'view' : chosenLayout === 'workspace' && needed ? (room >= 540 ? 'both' : 'view') : chosenLayout
+  const layout = viewing ? 'view' : chosenLayout === 'workspace' && needed ? (room >= 540 && !compact ? 'both' : 'view') : chosenLayout
   const showView = (why: 'tool' | 'page') => { if (chosenLayout === 'workspace') setNeeded((now) => now === 'page' ? now : why) }
   const setLayout = (to: typeof layout) => {
     setNeeded(null)
@@ -870,16 +879,44 @@ export function App() {
     }
   }, [working])
 
+  // The editor on a phone: it's all there, but it's said once where it's easier
+  useEffect(() => {
+    if (!phone || VIEWING || !working) return
+    try {
+      if (sessionStorage.getItem('pdfcat:big-screen')) return
+      sessionStorage.setItem('pdfcat:big-screen', '1')
+    } catch { /* not kept: said each time */ }
+    toast(t('bigScreen'), { duration: 8000 })
+  }, [phone, working])
+  // (another document chosen to be shown: what it was chosen in is done with. Not one closed, with others left in the list to go on with)
+  const counted = useRef(docs.length)
+  useEffect(() => {
+    const closing = docs.length < counted.current
+    if (compact && !(closing && docs.length)) setDrawer(null)
+  }, [state.activeId])
+  useEffect(() => { counted.current = docs.length }) // (after that: how many there were before)
+  // The system's Back, on a phone or a tablet: what's over the pages first (see back.ts)
+  useBack(NO_EXTENSIONS || compact, !!drawer || !!tool, () => { if (drawer) setDrawer(null); else if (tool) actions[tool]?.() })
+  /** Beside the pages: the sections of what's read, or the documents (`full`: as wide as that, in the drawer) */
+  const besides = (full?: number) => (
+                    toRead ? <OutlinePanel doc={toRead} full={full} onGo={(pageId, down) => { setReveal({ pageId, down, time: performance.now() }); if (full) setDrawer(null) }} /> : (
+                    <DocumentList full={full}
+                      state={state} head={layoutChoice} dispatch={dispatch} onOpen={() => choose('any')} onClose={askToClose}
+                      onSave={(which) => void save(which)} onMerge={() => setAsking({ what: 'merge' })} onView={(doc) => openElsewhere('view', doc)} onCompare={(a, b) => setAsking({ what: 'compare', ids: [a.id, b.id] })} onProperties={(doc) => setAsking({ what: 'properties', id: doc.id })} onLock={(doc) => setAsking({ what: 'protect', id: doc.id })} onExport={(which) => setAsking({ what: 'export', picked: new Set(), ids: which.map((d) => d.id) })}
+                      onSplit={(doc) => setAsking({ what: 'split', id: doc.id, picked: doc.selected })} onPrint={(which) => void printDocs(which)}
+                    />
+                    )
+  )
   const closed = state.closed.at(-1)
   const controls = (level: Level) => <Controls state={state} level={level} saving={saving} dispatch={dispatch} onSave={() => void save(shown)} elsewhere={VIEWING ? actions.toEdit : actions.toView} />
   const layoutChoice = (
     <Segmented
       label={t('layout')} value={layout} onChange={setLayout}
-      options={[{ value: 'workspace', label: t('layoutWorkspace'), icon: LayoutGrid }, { value: 'both', label: t('layoutBoth'), icon: Columns2 }, { value: 'view', label: t('layoutView'), icon: PagesIcon }]}
+      options={[{ value: 'workspace' as const, label: t('layoutWorkspace'), icon: LayoutGrid }, ...(compact ? [] : [{ value: 'both' as const, label: t('layoutBoth'), icon: Columns2 }]), { value: 'view' as const, label: t('layoutView'), icon: PagesIcon }]}
     />
   )
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
+    <div data-compact={compact ? (working && (tool || !viewing) ? 'two' : 'one') : undefined} className="flex h-dvh flex-col overflow-hidden">
       <input
         ref={picker} type="file" multiple hidden disabled={!ready}
         onChange={(e) => {
@@ -890,7 +927,7 @@ export function App() {
       {VIEWING && <input ref={otherPicker} type="file" data-other hidden onChange={(e) => { const [file] = e.target.files ?? []; e.target.value = ''; if (file) void compareWith(file) }} />}
       <AnimatePresence initial={false}>{viewing && docs.length > 1 && active && <ViewerTabs key="tabs" docs={docs} active={active.id} onShow={showTab} onClose={askToClose} more={more} picked={pickedTabs} onPick={setPickedTabs} onOrder={(ids) => dispatch({ type: 'orderDocs', ids })} menuFor={tabMenu} />}</AnimatePresence>
       <div className="flex min-h-0 flex-1">
-        <ToolPanel actions={actions} on={tool} />
+        {!compact && <ToolPanel actions={actions} on={tool} />}
         {/* With the first document opened the panels slide in from their sides, and with the last one closed back out; */}
         {/* what's there before and after lie over each other meanwhile, so neither is squeezed. (Not on a visit's start.) */}
         <div className="relative min-w-0 flex-1 overflow-hidden">
@@ -899,17 +936,11 @@ export function App() {
               {ready && docs.length > 0 ? (
                 <motion.div key="work" ref={work} initial="hidden" animate="shown" exit="gone" className="absolute inset-0 flex">
                   <motion.div ref={side} variants={from(-40, 0.05)} className="flex">
-                    {toRead ? <OutlinePanel doc={toRead} onGo={(pageId, down) => setReveal({ pageId, down, time: performance.now() })} /> : (
-                    <DocumentList
-                      state={state} head={layoutChoice} dispatch={dispatch} onOpen={() => choose('any')} onClose={askToClose}
-                      onSave={(which) => void save(which)} onMerge={() => setAsking({ what: 'merge' })} onView={(doc) => openElsewhere('view', doc)} onCompare={(a, b) => setAsking({ what: 'compare', ids: [a.id, b.id] })} onProperties={(doc) => setAsking({ what: 'properties', id: doc.id })} onLock={(doc) => setAsking({ what: 'protect', id: doc.id })} onExport={(which) => setAsking({ what: 'export', picked: new Set(), ids: which.map((d) => d.id) })}
-                      onSplit={(doc) => setAsking({ what: 'split', id: doc.id, picked: doc.selected })} onPrint={(which) => void printDocs(which)}
-                    />
-                    )}
+                    {!compact && besides()}
                   </motion.div>
                   <motion.main variants={rises} inert={layout === 'view'} className="flex min-w-0 flex-1 flex-col overflow-hidden">
                     <Workspace
-                      state={state} hidden={layout === 'view'} zoom={zoom} actionsFor={actionsFor} onLevel={setLevel} dispatch={dispatch} onClose={(d) => askToClose([d])} onZoom={setZoom}
+                      state={state} hidden={layout === 'view'} zoom={zoom} actionsFor={actionsFor} onLevel={setLevel} dispatch={dispatch} onClose={(d) => askToClose([d])} onZoom={compact ? (to) => setZoom(zoomForColumns(columnsNear(to, room, mostPerRow), room)) : setZoom}
                       onReveal={showInPreview} onWouldEmpty={() => toast.error(t('wouldEmpty'))}
                     />
                     {layout !== 'view' && <Jobs />}
@@ -922,7 +953,15 @@ export function App() {
                           </motion.span>
                         )}
                       </AnimatePresence>
-                      <ZoomControl zoom={zoom} {...ZOOM} label={t('size')} text={{ zoom: t('zoom'), reset: t('zoomReset') }} className="ml-auto" onChange={setZoom} />
+                      {compact ? (
+                        // (on a small screen, how many pages there are in a row, rather than a zoom)
+                        <div role="radiogroup" aria-label={t('perRow')} className="ml-auto flex items-center gap-1">
+                          <span className="mr-1">{t('perRow')}</span>
+                          {Array.from({ length: mostPerRow }, (_, i) => i + 1).map((n) => (
+                            <button key={n} type="button" role="radio" aria-checked={columnsAt(zoom, room) === n} onClick={() => setZoom(zoomForColumns(n, room))} className={cn('size-5 rounded-full text-[11px] font-medium tabular-nums transition-colors', columnsAt(zoom, room) === n ? 'bg-primary text-primary-foreground' : 'hover:bg-muted')}>{n}</button>
+                          ))}
+                        </div>
+                      ) : <ZoomControl zoom={zoom} {...ZOOM} label={t('size')} text={{ zoom: t('zoom'), reset: t('zoomReset') }} className="ml-auto" onChange={setZoom} />}
                     </footer>
                   </motion.main>
                   <motion.div variants={from(40, 0.14)} className="flex">
@@ -940,16 +979,18 @@ export function App() {
                 </motion.main>
               ) : (
                 <motion.main key="empty" variants={grow} initial="hidden" animate="shown" exit="gone" className="absolute inset-0 flex flex-col">
-                  <div className="m-auto flex max-w-md flex-col items-center gap-3 p-8 text-center">
+                  <div className="m-auto flex w-full max-w-md min-w-0 flex-col items-center gap-3 p-8 text-center">
                     <h1 className="text-xl font-semibold">{t(viewing ? 'emptyView' : 'emptyTitle')}</h1>
                     <p className="text-muted-foreground text-balance break-keep">{t(viewing ? 'emptyViewText' : 'emptyText')}</p>
                     <Button size="lg" className="mt-3" onClick={() => choose(VIEWING ? 'pdf' : 'any')}><FileUp /> {t('open')}</Button>
                     {viewing && withExtension && <Button variant="outline" size="sm" onClick={more.address}><Link2 /> {t('address')}</Button>}
                     {/* (how else files get here: by the system, with the app; from the web, with the extension) */}
-                    {viewing && <p className="text-muted-foreground mt-4 text-xs leading-relaxed text-balance break-keep">{!withExtension && t('emptyViewWeb')}</p>}
+                    {viewing && !NO_EXTENSIONS && <p className="text-muted-foreground mt-4 text-xs leading-relaxed text-balance break-keep">{!withExtension && t('emptyViewWeb')}</p>}
                     {closed && <Button variant="ghost" size="sm" title="Ctrl+Z" className="text-muted-foreground max-w-full" onClick={() => dispatch({ type: 'undo' })}><Undo2 /> <span className="truncate">{t('reopen', { name: closed.docs.map((d) => d.name).join(', ') })}</span></Button>}
                   </div>
                   <Jobs />
+                  {/* (who made it, at the foot of the page while it has room for that) */}
+                  <footer className="text-muted-foreground/80 shrink-0 pb-3 text-center text-[11px]">© 2026 Yu Geunhyeok · <a href="privacy.html" target="_blank" rel="noopener" className="hover:text-foreground underline-offset-2 hover:underline">{t('aboutPrivacy')}</a> · <a href="https://github.com/nda111/pdfcat" target="_blank" rel="noopener noreferrer" className="hover:text-foreground underline-offset-2 hover:underline">GitHub</a></footer>
                 </motion.main>
               )}
             </AnimatePresence>
@@ -957,6 +998,29 @@ export function App() {
         </div>
       </div>
 
+      {compact && (
+        <>
+          {/* (where the heads begin, which leave room for it) */}
+          <Button variant="ghost" size="icon" aria-label={t('menu')} title={t('menu')} aria-expanded={!!drawer} className="bg-background/90 fixed top-1.5 left-1.5 z-30" onClick={() => setDrawer(drawerTab)}><Menu /></Button>
+          {/* beside it: the tool in hand put away; or, in the editor, the pages small or one by one */}
+          {working && (tool ? (
+            <Button variant="ghost" size="icon" aria-label={t('toolOff')} title={t('toolOff')} className="bg-background/90 text-primary fixed top-1.5 left-11 z-30" onClick={() => actions[tool]?.()}><X /></Button>
+          ) : !viewing && (
+            <Button
+              variant="ghost" size="icon" aria-label={t(layout === 'workspace' ? 'layoutView' : 'layoutWorkspace')} title={t(layout === 'workspace' ? 'layoutView' : 'layoutWorkspace')} className="bg-background/90 fixed top-1.5 left-11 z-30"
+              onClick={() => setLayout(layout === 'workspace' ? 'view' : 'workspace')}
+            >
+              {layout === 'workspace' ? <PagesIcon /> : <LayoutGrid />}
+            </Button>
+          ))}
+          <Drawer
+            open={!!drawer} onOpen={() => setDrawer(drawerTab)} onClose={() => setDrawer(null)} tab={drawer ?? drawerTab} onTab={(to) => { setDrawer(to); setDrawerTab(to) }}
+            tabs={[{ value: 'tools', label: t('tools') }, ...(working ? [{ value: 'side' as const, label: t(toRead ? 'outline' : 'documents') }] : [])]}
+          >
+            {(width) => (drawer ?? drawerTab) === 'side' && working ? besides(width) : <ToolPanel actions={actions} on={tool} drawer={() => setDrawer(null)} />}
+          </Drawer>
+        </>
+      )}
       <CloseDialog
         docs={toClose?.length ? toClose : null} saving={saving} onCancel={() => setAsking(null)} onDiscard={close}
         onSave={async (which) => { if (await save(which)) close(which) }}

@@ -120,7 +120,7 @@ export function ViewerTabs({ docs, active, onShow, onClose, more, picked, onPick
     })
   }
   return (
-    <motion.div data-viewer-tabs initial={{ height: 0 }} animate={{ height: 40 }} exit={{ height: 0 }} transition={transitions.base} className="bg-muted shrink-0 overflow-hidden border-b">
+    <motion.div data-viewer-tabs data-head initial={{ height: 0 }} animate={{ height: 40 }} exit={{ height: 0 }} transition={transitions.base} className="bg-muted shrink-0 overflow-hidden border-b">
       <div ref={row} className="flex h-10 items-end gap-1 px-2 pt-1">
         <div ref={list} role="tablist" aria-label={t('viewerTabs')} aria-multiselectable className="min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
           <motion.div initial={false} animate={{ width: docs.length * wide }} transition={transitions.base} className="relative h-9 overflow-hidden">
@@ -166,7 +166,7 @@ export function ViewerTabs({ docs, active, onShow, onClose, more, picked, onPick
                           <span className={cn('min-w-0 flex-1 overflow-hidden mask-r-from-[calc(100%-28px)] whitespace-nowrap', d.id === on ? 'font-medium' : 'text-muted-foreground')}>{d.name}</span>
                           {isDirty(d) && <span role="img" aria-label={t('unsaved')} title={t('unsaved')} className="bg-primary size-1.5 shrink-0 rounded-full" />}
                         </button>
-                        <button type="button" aria-label={t('viewerTabClose', { name: d.name })} title={`${t('closeIt')} (Alt+W)`} onClick={() => onClose([d])} className={cn('text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:ring-ring/60 mx-1 grid size-5 shrink-0 place-items-center rounded-sm transition-opacity duration-150 outline-none focus-visible:opacity-100 focus-visible:ring-2', d.id !== active && 'opacity-0 group-hover/tab:opacity-100')}><X className="size-3.5" /></button>
+                        <button type="button" data-closes aria-label={t('viewerTabClose', { name: d.name })} title={`${t('closeIt')} (Alt+W)`} onClick={() => onClose([d])} className={cn('text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:ring-ring/60 mx-1 grid size-5 shrink-0 place-items-center rounded-sm transition-opacity duration-150 outline-none focus-visible:opacity-100 focus-visible:ring-2', d.id !== active && 'opacity-0 group-hover/tab:opacity-100')}><X className="size-3.5" /></button>
                       </div>
                     </ActionMenu>
                   </motion.div>

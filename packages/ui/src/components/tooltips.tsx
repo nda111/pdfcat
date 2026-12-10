@@ -14,7 +14,7 @@ export function Tooltips() {
     const on = { signal: listening.signal, passive: true }
     const still = matchMedia('(prefers-reduced-motion: reduce)')
     let over: HTMLElement | null = null
-    let timer = 0, goneAt = -Infinity, pressing = false
+    let timer = 0, goneAt = -Infinity, pressing = false, fingers = false // (a finger was last: what it focuses isn't told of either)
 
     function hide() {
       clearTimeout(timer)
@@ -61,9 +61,10 @@ export function Tooltips() {
     }
     document.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch' && !e.buttons) point(e.target) }, on)
     document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) hide() }, on)
-    document.addEventListener('focusin', (e) => { if ((e.target as Element).matches(':focus-visible:not(input)')) point(e.target) }, on)
+    document.addEventListener('focusin', (e) => { if (!fingers && (e.target as Element).matches(':focus-visible:not(input)')) point(e.target) }, on)
     for (const type of ['focusout', 'pointerdown', 'keydown', 'wheel', 'dragenter']) document.addEventListener(type, hide, { ...on, capture: true })
-    document.addEventListener('pointerdown', () => { pressing = true }, { ...on, capture: true })
+    document.addEventListener('pointerdown', (e) => { pressing = true; fingers = e.pointerType === 'touch' }, { ...on, capture: true })
+    document.addEventListener('keydown', () => { fingers = false }, { ...on, capture: true })
     for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { pressing = false }, { ...on, capture: true })
     return () => {
       hide()

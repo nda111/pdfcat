@@ -1,5 +1,6 @@
 import { animate, AnimatePresence, motion, useMotionValue, type HTMLMotionProps, type Transition } from 'motion/react'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { flushSync } from 'react-dom'
 import { transitions } from '../motion'
 import { useScroller } from './scroll-area'
 
@@ -15,6 +16,14 @@ export type GlideListHandle = {
   look(): void
 }
 type Shift = (by: number) => void
+/** One that's there: from where it was seen to where it belongs (`ul`: where the list is now) */
+type Mover = { key: string; settle: (ul: DOMRect, was: DOMRect) => void }
+
+/**
+ * Zoomed by fingers (see lib/wheel-zoom.ts): what's in the list was shown bigger meanwhile, and once it's laid out for that, each goes from
+ * where it was seen to its place, rather than being there at once. Told on the box that scrolls: `zoomfrom` just before, `zoomsettle` after.
+ */
+export const ZOOM_FROM = 'zoomfrom', ZOOM_SETTLE = 'zoomsettle'
 
 type Props<T extends Placed> = {
   ref?: Ref<GlideListHandle>
@@ -42,7 +51,7 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
   const scroller = useScroller()
   const [range, setRange] = useState({ from: -MARGIN, to: 1600 })
   const before = useRef<{ keys: Set<string>; jump: string } | null>(null)
-  const shifts = useRef(new Set<Shift>())
+  const shifts = useRef(new Set<Shift>()), movers = useRef(new Set<Mover>())
   const keys = new Set(items.map((i) => i.key))
 
   const look = () => {
@@ -58,12 +67,25 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
   })
   useEffect(() => {
     const el = scroller.current!
+    // (where each was seen, by what it is: laid out anew, those in sight may be made anew too, once what's in sight is known again)
+    let seen = new Map<string, DOMRect>()
+    const grab = () => { seen = new Map([...(box.current?.children ?? [])].map((li) => [(li as HTMLElement).dataset.glideKey!, li.getBoundingClientRect()])) }
+    const settle = () => {
+      flushSync(look)
+      const ul = box.current?.getBoundingClientRect(), was = seen
+      seen = new Map()
+      if (ul) movers.current.forEach((m) => { const from = was.get(m.key); if (from) m.settle(ul, from) })
+    }
+    el.addEventListener(ZOOM_FROM, grab)
+    el.addEventListener(ZOOM_SETTLE, settle)
     const resized = new ResizeObserver(look)
     resized.observe(el)
     el.addEventListener('scroll', look, { passive: true })
     return () => {
       resized.disconnect()
       el.removeEventListener('scroll', look)
+      el.removeEventListener(ZOOM_FROM, grab)
+      el.removeEventListener(ZOOM_SETTLE, settle)
     }
   }, [])
 
@@ -78,7 +100,7 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
         {items.map((it, i) => {
           if (it.key !== always && (it.y + it.height < range.from || it.y > range.to)) return null
           return (
-            <Item key={it.key} placed={it} fresh={!!known && !known.keys.has(it.key)} atOnce={!!known && known.jump !== jump} glide={glide} shifts={shifts.current} {...item?.(it, i)}>
+            <Item key={it.key} placed={it} fresh={!!known && !known.keys.has(it.key)} atOnce={!!known && known.jump !== jump} glide={glide} shifts={shifts.current} movers={movers.current} {...item?.(it, i)}>
               {children(it, i)}
             </Item>
           )
@@ -88,9 +110,10 @@ export function GlideList<T extends Placed>({ ref, items, width, height, jump = 
   )
 }
 
-type ItemProps = HTMLMotionProps<'li'> & { placed: Placed; fresh: boolean; atOnce: boolean; glide?: Transition; shifts: Set<Shift> }
+type ItemProps = HTMLMotionProps<'li'> & { placed: Placed; fresh: boolean; atOnce: boolean; glide?: Transition; shifts: Set<Shift>; movers: Set<Mover> }
 
-function Item({ placed: { key, x, y, width, height }, fresh, atOnce, glide = transitions.move, shifts, style, children, ...rest }: ItemProps) {
+function Item({ placed: { key, x, y, width, height }, fresh, atOnce, glide = transitions.move, shifts, movers, style, children, ...rest }: ItemProps) {
+  const self = useRef<HTMLLIElement>(null)
   const values = { x: useMotionValue(x), y: useMotionValue(y), width: useMotionValue(width), height: useMotionValue(height) }
   const target = useRef({ x, y, width, height })
   const latest = useRef(values)
@@ -121,13 +144,32 @@ function Item({ placed: { key, x, y, width, height }, fresh, atOnce, glide = tra
     shifts.add(shift)
     return () => void shifts.delete(shift)
   }, [shifts])
+  useLayoutEffect(() => {
+    const mover: Mover = {
+      key,
+      // (where it belongs at once, and drawn there as it was seen, bigger or smaller, which it goes from: so what's in it grows along with it)
+      settle: (ul, was) => {
+        const li = self.current
+        if (!li || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+        go(true)
+        const { x: tx, y: ty, width: w } = target.current, by = was.width / Math.max(1, w)
+        li.style.transformOrigin = '0 0'
+        li.animate(
+          [{ translate: `${was.left - ul.left - by * tx}px ${was.top - ul.top - by * ty}px`, scale: String(by) }, { translate: '0px 0px', scale: '1' }],
+          { duration: 300, easing: 'cubic-bezier(.22, 1, .36, 1)' },
+        )
+      },
+    }
+    movers.add(mover)
+    return () => void movers.delete(mover)
+  }, [movers, key])
 
   return (
     <motion.li
       initial={fresh ? { opacity: 0, scale: 0.92 } : { opacity: 1, scale: 1 }} animate={{ opacity: 1, scale: 1 }} transition={transitions.base}
       // (told which are still in the list: one of those has only been scrolled out of sight, and goes at once)
       variants={{ gone: (keys: Set<string>) => ({ opacity: 0, scale: 0.92, transition: keys.has(key) ? { duration: 0 } : transitions.fast }) }}
-      exit="gone" {...rest} style={{ position: 'absolute', top: 0, left: 0, ...style, ...values }}
+      ref={self} data-glide-key={key} exit="gone" {...rest} style={{ position: 'absolute', top: 0, left: 0, ...style, ...values }}
     >
       {children}
     </motion.li>

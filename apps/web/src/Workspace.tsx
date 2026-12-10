@@ -45,6 +45,18 @@ function gridLayout(count: number, size: number, width: number) {
   return { cell, columns, stepX, stepY, left, height: TOP + Math.ceil(count / columns) * stepY - GAP + BOTTOM }
 }
 
+/** On a phone, how many pages there are in a row is chosen rather than a zoom: the zoom that has so many in `width`, and the most there can be */
+export function zoomForColumns(columns: number, width: number) {
+  const give = 0.2 * Math.max(0, Math.min(1, (1100 - width) / 250)), room = Math.max(40, width - 2 * SIDE)
+  return Math.max(10, Math.min(ZOOM.max, Math.floor((((room + GAP) / columns - GAP) / (1 - give) - 0.5) / PAGE_SIZE * 100)))
+}
+/** (the nearest to as many as a zoom has) */
+export function columnsNear(zoom: number, width: number, most: number) {
+  const give = 0.2 * Math.max(0, Math.min(1, (1100 - width) / 250)), room = Math.max(40, width - 2 * SIDE)
+  return Math.max(1, Math.min(most, Math.round((room + GAP) / ((PAGE_SIZE * zoom) / 100 * (1 - give) + GAP))))
+}
+export const columnsAt = (zoom: number, width: number) => gridLayout(0, (PAGE_SIZE * zoom) / 100, width).columns
+
 type Props = {
   state: State
   /** only the page view is seen */
@@ -136,13 +148,13 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
   const topsOfLists = () => new Map([...lists.current.keys()].map((id) => [id, content.current!.querySelector(`[data-doc="${id}"]`)?.getBoundingClientRect().top ?? 0]))
   useWheelZoom(frame, {
     ...ZOOM, zoom, onChange: onZoom,
-    before: (x, y) => {
+    before: (x, y, _toX, toY = y) => {
       const doc = docAt(y)
       if (!doc) return
       const g = gridOf(doc.id), row = Math.max(0, Math.floor((y - g.top) / g.height))
       const column = Math.max(0, Math.min(g.columns - 1, Math.floor((x - g.left) / g.width)))
       const index = Math.min(doc.pages.length - 1, row * g.columns + column)
-      spot.current = { docId: doc.id, index, down: (y - g.top) / g.height - Math.floor(index / g.columns), y, tops: topsOfLists() }
+      spot.current = { docId: doc.id, index, down: (y - g.top) / g.height - Math.floor(index / g.columns), y: toY, tops: topsOfLists() }
     },
   })
   useLayoutEffect(() => {
@@ -165,7 +177,8 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
    * Dragging pages, those selected or one that isn't by itself (what's selected stays so): a line where they'd go, in any document shown, or the document's line lit up in the list. With Ctrl
    * they're copied. (The line and the badge are moved directly: rendering at every movement is slow.)
    */
-  function dragPages(e: PointerEvent, pageId: string, click: () => void) {
+  /** `undo`: what was done as it was pressed, called off once it's dragged */
+  function dragPages(e: PointerEvent, pageId: string, click: () => void, undo?: () => void) {
     const selected = new Set(shownDocs(latest.current).flatMap((d) => [...d.selected]))
     const ids = selected.has(pageId) ? selected : new Set([pageId])
     let target: { docId: string; to: number } | null = null
@@ -183,7 +196,7 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
     }
     endPress.current = press(e, {
       scroller: area.current!.element, click,
-      start: () => content.current!.classList.add('pointer-events-none'), // (the pages passing under the pointer don't answer to it)
+      start: () => { undo?.(); content.current!.classList.add('pointer-events-none') }, // (the pages passing under the pointer don't answer to it)
       move: ({ x, y, ctrl }) => {
         const tab = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-tab]')
         const there = tab && latest.current.docs.find((d) => d.id === tab.dataset.tab && !d.missing)
@@ -288,7 +301,12 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
       dispatch(pageId ? { type: 'select', pageId, mode } : { type: 'selectThese', ids: new Set() })
       if (pageId && mode === 'add') onReveal(pageId)
     }
-    if (pageId && target.closest('[data-sheet]')) dragPages(e, pageId, click)
+    // (with a mouse it's selected as soon as it's pressed; dragged then, to another place, that's taken back, and what was selected goes)
+    if (pageId && target.closest('[data-sheet]') && e.pointerType === 'mouse') {
+      const before = new Set(shownDocs(latest.current).flatMap((d) => [...d.selected]))
+      dragPages(e, pageId, () => {}, () => dispatch({ type: 'selectThese', ids: before }))
+      click()
+    } else if (pageId && target.closest('[data-sheet]')) dragPages(e, pageId, click)
     else dragRange(e, click)
   }
 
@@ -389,7 +407,7 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
                     {doc.missing ? <Missing doc={doc} onClose={() => onClose(doc)} /> : (
                       <>
                         {/* (kept at the top while its pages are in sight; the next document's pushes it out) */}
-                        <header data-stays className="bg-background sticky top-0 z-[5] flex items-center gap-3 overflow-hidden pl-3" style={{ height: HEADER, paddingRight: controlsWidth(level, docs.length) + 28 }}>
+                        <header data-stays data-head className="bg-background sticky top-0 z-[5] flex items-center gap-3 overflow-hidden pl-3" style={{ height: HEADER, paddingRight: controlsWidth(level, docs.length) + 28 }}>
                           <EditableText
                             value={doc.name} label={t('rename')} onCommit={(name) => dispatch({ type: 'rename', id: doc.id, name })}
                             className={cn('-ml-[7px] min-w-0 text-base font-semibold', level === 5 && 'invisible opacity-0')}
@@ -442,7 +460,7 @@ function Pages({ ref, doc, size, width, focusable, pointed }: PagesProps) {
   return (
     <GlideList
       ref={ref} items={items} width="100%" height={g.height} always={focusable}
-      list={{ role: 'listbox', 'aria-multiselectable': true, 'aria-label': `${doc.name}: ${t('pages')}`, 'data-doc': doc.id }}
+      list={{ role: 'listbox', 'aria-multiselectable': true, 'aria-label': `${doc.name}: ${t('pages')}`, 'data-doc': doc.id, 'data-zooms': '' }}
       item={({ page }, i) => ({
         role: 'option', 'aria-selected': doc.selected.has(page.id), 'aria-label': t('page', { n: String(i + 1) }),
         'aria-setsize': doc.pages.length, 'aria-posinset': i + 1, 'data-page': page.id, tabIndex: page.id === focusable ? 0 : -1,

@@ -1,3 +1,4 @@
+import { cn } from 'cn'
 import { CrossFade } from '@pdfcat/ui/components/cross-fade'
 import { GlideList, type GlideListHandle, type Placed } from '@pdfcat/ui/components/glide-list'
 import { ChangingText } from '@pdfcat/ui/components/changing-text'
@@ -48,6 +49,7 @@ import { askUnread, mayBeUnread, useUnread } from './pdf/unread'
 import { formatRanges } from './ranges'
 import { selectTo } from './text-selection'
 import { useTurnAgain } from './TurnAgain'
+import { isCompact, useCompact } from './compact'
 
 const PREVIEW_ZOOM = { min: 10, max: 400 }
 const PILL = 100 // (px, the choice of fits)
@@ -101,8 +103,11 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
   onGo: (pageId: string | null, down: number, /** that's to be well in sight, not at the top */ within?: boolean, flash?: Spot['parts']) => void
 }) {
   // (the viewer has its own, and starts with pages as big as on paper)
-  const [fitTo, setFitTo] = useKept<Fit>(VIEWING ? 'view-fit' : 'preview-fit', VIEWING ? 'free' : 'width')
-  const [free, setFree] = useKept<number>(VIEWING ? 'view-scale' : 'preview-scale', 100)
+  // (and on a phone, as wide as the screen: one of its own, for the fingers' pinch rather than a choice of fits, which a tap twice goes back to)
+  const compact = useCompact(), [small] = useState(isCompact), kept = small ? 'small' : VIEWING ? 'view' : 'preview'
+  const [fitTo, setFitTo] = useKept<Fit>(`${kept}-fit`, VIEWING && !small ? 'free' : 'width')
+  const [free, setFree] = useKept<number>(`${kept}-scale`, 100)
+  const pill = compact ? 0 : PILL
   const [fitted, setFitted] = useState(100) // what the fit comes to, for the page in the middle
   const zoom = fitTo === 'free' ? free : fitted
   const setZoom = (to: number) => {
@@ -227,20 +232,20 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
     <>
       <SidePanel
         id="preview" side="right" title={t('preview')} heading={reading ? docs[0]?.name : heading} head={reading?.head ?? <ChangingText text={heading} />}
-        width={{ initial: room / 2, min: 240, max: Math.max(240, room - 280) }} open={layout !== 'workspace'} full={layout === 'view' ? room : undefined} raised className="bg-muted"
+        width={{ initial: room / 2, min: 240, max: Math.max(240, room - 280) }} open={layout !== 'workspace'} full={layout === 'view' ? room : undefined} raised instant={compact} className="bg-muted"
         // (the room what's at the end of it takes up: see below)
-        actions={(width) => <span aria-hidden className="shrink-0" style={{ width: PILL + (layout === 'view' ? 8 + controlsWidth(levelFor(width, docs.length, 90, 0, 140), docs.length) : 0) }} />}
+        actions={(width) => <span aria-hidden className="shrink-0" style={{ width: pill + (layout === 'view' ? 8 + controlsWidth(levelFor(width, docs.length, 90, 0, 140), docs.length) : 0) }} />}
         // What's at the end of the heads is there once, over them: with another layout, each goes from where it was to where it's to be
         over={(width, glides) => (
           <div className="pointer-events-none absolute top-0 right-0 z-20 h-12">
             <motion.div
-              initial={false} animate={{ x: -(layout === 'workspace' ? 12 : layout === 'both' ? width + 12 : PILL + 14) }} transition={glides ? transitions.panel : { duration: 0 }}
+              initial={false} animate={{ x: -(layout === 'workspace' ? 12 : layout === 'both' ? width + 12 : pill + 14) }} transition={glides && !compact ? transitions.panel : { duration: 0 }}
               className="pointer-events-auto absolute top-0 right-0 flex h-full items-center"
             >
               {controls(layout === 'view' ? levelFor(room, docs.length, 90, 0, 140) : level)}
             </motion.div>
             <AnimatePresence initial={false}>
-              {layout !== 'workspace' && (
+              {layout !== 'workspace' && !compact && (
                 <motion.div key="fit" variants={fade} initial="hidden" animate="shown" exit="gone" className="pointer-events-auto absolute top-0 right-1.5 flex h-full items-center">
                   <Segmented
                     label={t('fit')} value={fitTo} onChange={(to) => { if (to === 'free') setFree(zoom); setFitTo(to) }}
@@ -261,14 +266,14 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
             <Shelf onHeight={setShelf}>{bar || markBar || up.bar || review.bar}</Shelf>
             {review.menu}
             <CrossFade of={reading?.about.split(' ')[0] ?? ''} without="[data-text]" ready={drawnIn} className="relative flex min-h-0 flex-1 flex-col">
-              <Pages alone={layout === 'view'} review={review.layer} groups={seen} named={docs.length > 1} panelWidth={width} fitTo={fitTo} spread={reading?.spread ?? 'one'} about={reading?.about ?? ''} zoom={zoom} reveal={reveal} spots={spots} onSpotGone={onSpotGone} onZoom={setZoom} onFitted={setFitted} links={links} cropping={cropping} shelf={shelf} up={up} filling={!tool} onFill={onFill} finding={finding} frame={(page) => cropFrame(page) || markSurface(page) || up.surface(page)} menu={(pages) => <><ActionMenu groups={items}><div ref={frame} className="min-w-0 flex-1" onContextMenuCapture={menu}>{pages}</div></ActionMenu>{finding.bar}</>} />
+              <Pages alone={layout === 'view'} review={review.layer} groups={seen} named={docs.length > 1} panelWidth={width} fitTo={fitTo} spread={reading?.spread ?? 'one'} about={reading?.about ?? ''} zoom={zoom} reveal={reveal} spots={spots} onSpotGone={onSpotGone} onZoom={setZoom} onFitted={setFitted} links={links} cropping={cropping} shelf={shelf} up={up} filling={!tool} onFill={onFill} finding={finding} frame={(page) => cropFrame(page) || markSurface(page) || up.surface(page)} menu={(pages) => <><ActionMenu groups={items}><div ref={frame} className="min-w-0 flex-1" onContextMenuCapture={menu} onDoubleClick={compact ? () => setFitTo('width') : undefined}>{pages}</div></ActionMenu>{finding.bar}</>} />
             </CrossFade>
             {layout === 'view' && <Jobs />}
-            <footer className="bg-card text-muted-foreground grid h-9 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-t px-3 text-xs">
-              <div className="flex min-w-0 items-center gap-3 overflow-hidden">{reading?.foot}</div>
+            {<footer className={cn('bg-card text-muted-foreground grid h-9 shrink-0 items-center gap-3 border-t px-3 text-xs', compact && width < 600 ? 'grid-cols-[0_auto_minmax(0,1fr)] gap-2' : 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]')}>
+              <div className="flex min-w-0 items-center gap-3 overflow-hidden">{(!compact || width >= 600) && reading?.foot}</div>
               <div>{reading?.middle}</div>
-              <ZoomControl zoom={zoom} {...PREVIEW_ZOOM} label={t('previewSize')} text={{ zoom: t('zoom'), reset: t('zoomReset') }} className="justify-self-end" onChange={setZoom} />
-            </footer>
+              {<ZoomControl zoom={zoom} {...PREVIEW_ZOOM} label={t('previewSize')} text={{ zoom: t('zoom'), reset: t('zoomReset') }} className={cn('justify-self-end', compact && 'w-full min-w-0 justify-end')} onChange={setZoom} />}
+            </footer>}
           </>
         )}
       </SidePanel>
@@ -369,7 +374,9 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
       }),
     }
   })
-  const width = Math.max(panelWidth, ...sized.flatMap((g) => g.rows.map((row) => row.wide + 2 * SIDE)))
+  // (wider than the view: there's room beside for either edge of a page to come as far as the middle of it)
+  const widest = Math.max(0, ...sized.flatMap((g) => g.rows.map((row) => row.wide)))
+  const width = widest + 2 * SIDE > panelWidth ? Math.round(widest + panelWidth) : panelWidth
   const items: Item[] = []
   let y = 4
   for (const { doc, rows } of sized) {
@@ -486,19 +493,21 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
   }, [reveal])
 
   // Zoomed with the wheel, the spot under the pointer stays there
+  // (how far down a page a place is: of the page itself, not its number under it, which doesn't grow with it)
+  const tall = (item: Item) => item.fitted?.box.height ?? item.height
   useWheelZoom(frame, {
-    ...PREVIEW_ZOOM, zoom, onChange: onZoom,
-    before: (clientX, clientY) => {
+    ...PREVIEW_ZOOM, zoom, onChange: onZoom, freely: true,
+    before: (clientX, clientY, toX = clientX, toY = clientY) => {
       const { element } = area.current!, view = element.getBoundingClientRect()
       const x = clientX - view.left, y = clientY - view.top, at = y + element.scrollTop
       const item = latest.current.findLast((i) => i.y <= at) ?? latest.current[0]
-      spot.current = item ? { key: item.key, across: (x + element.scrollLeft - item.x) / item.width, down: (at - item.y) / item.height, x, y } : null
+      spot.current = item ? { key: item.key, across: (x + element.scrollLeft - item.x) / item.width, down: (at - item.y) / tall(item), x: toX - view.left, y: toY - view.top } : null
     },
   })
   useLayoutEffect(() => {
     const s = spot.current, item = s && items.find((i) => i.key === s.key)
     spot.current = null
-    if (s && item) area.current!.element.scrollTo({ left: item.x + s.across * item.width - s.x, top: item.y + s.down * item.height - s.y, behavior: 'instant' })
+    if (s && item) area.current!.element.scrollTo({ left: item.x + s.across * item.width - s.x, top: item.y + s.down * tall(item) - s.y, behavior: 'instant' })
   }, [zoom, fitTo])
 
   // Dragged from its text, that's selected
@@ -596,7 +605,7 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
                       </FittedPage>
                       <AnimatePresence>{frameOn(page)}</AnimatePresence>
                     </div>
-                    <figcaption className="text-muted-foreground text-xs leading-4 tabular-nums">{number}</figcaption>
+                    <figcaption data-caption className="text-muted-foreground text-xs leading-4 tabular-nums">{number}</figcaption>
                   </figure>
                 )
               }}

@@ -30,13 +30,15 @@ type Props = {
   raised?: boolean
   /** what's in it is as wide as it is at each moment, also on its way (for what can be laid out that often) */
   fluid?: boolean
+  /** it doesn't glide: it's at once as wide as it's to be (where gliding would stutter, as on a phone) */
+  instant?: boolean
   className?: string
   /** given the width there is */
   children: (width: number) => ReactNode
 }
 
 /** A panel beside the main part, its inner edge dragged to resize it (double click: as it was) */
-export function SidePanel({ id, side, title, heading = title, head = heading, width: { initial, min, max }, open = true, full, text, actions, over, raised, fluid, className, children }: Props) {
+export function SidePanel({ id, side, title, heading = title, head = heading, width: { initial, min, max }, open = true, full, text, actions, over, raised, fluid, instant, className, children }: Props) {
   const key = `pdfcat:side:${id}`
   const clamp = (w: number) => Math.round(Math.max(min, Math.min(max, w)))
   // (only what was set by hand: null is as it is by itself)
@@ -84,7 +86,7 @@ export function SidePanel({ id, side, title, heading = title, head = heading, wi
   return (
     <>
     <motion.aside
-      ref={panel} aria-label={title} initial={false} animate={{ width: held ?? (open ? width : 0) }} transition={moving && !resizing ? transitions.panel : { duration: 0 }}
+      ref={panel} aria-label={title} initial={false} animate={{ width: held ?? (open ? width : 0) }} transition={moving && !resizing && !instant ? transitions.panel : { duration: 0 }}
       onAnimationComplete={() => { if (held === null) { setMoving(false); setOutward(false) } }}
       className={cn('relative flex shrink-0 flex-col', !open && !moving && 'overflow-hidden', (open || moving) && full === undefined && (side === 'right' ? 'border-l' : 'border-r'), className)}
     >
@@ -97,7 +99,7 @@ export function SidePanel({ id, side, title, heading = title, head = heading, wi
             {/* (at its full width while the panel folds, rather than squeezed) */}
             <div className="flex h-full flex-col" style={{ width: fluid && open ? '100%' : inside, ...(outward && side === 'right' && { marginLeft: 'auto' }) }}>
               {/* (over what's scrolled under it) */}
-              <div className={cn('relative z-10 flex h-12 shrink-0 items-center gap-2 bg-inherit px-1.5', raised && 'shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]')}>
+              <div data-head className={cn('relative z-10 flex h-12 shrink-0 items-center gap-2 bg-inherit px-1.5', raised && 'shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]')}>
                 <h2 title={heading} className={cn('text-muted-foreground flex-1 truncate px-1.5 text-xs font-medium transition-opacity duration-200', outward && 'opacity-0 duration-0')}>{head}</h2>
                 {actions?.(inside)}
               </div>

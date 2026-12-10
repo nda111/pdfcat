@@ -26,7 +26,7 @@ type Go = (pageId: string, down: number) => void
 type Row = { key: string; title: string; depth: number; page: Page | null; number: number; down: number; parent: string | null; holds: boolean }
 
 /** Beside what's read: the document's sections, or its pages, small */
-export function OutlinePanel({ doc, onGo }: { doc: OpenDocument; onGo: Go }) {
+export function OutlinePanel({ doc, onGo, full }: { doc: OpenDocument; onGo: Go; /** all the room there is (in a drawer) */ full?: number }) {
   const [tab, setTab] = useKept<'sections' | 'pages'>('outline', 'sections'), [found, setFound] = useState<{ doc: string; rows: Row[] } | null>(null)
   // (pages changing places, or going, change it; what's marked on them doesn't)
   const what = `${doc.id} ${doc.pages.map((p) => p.id).join()}`
@@ -54,7 +54,7 @@ export function OutlinePanel({ doc, onGo }: { doc: OpenDocument; onGo: Go }) {
   const now = found?.doc === what ? found : null, none = now && !now.rows.length, shown = none ? 'pages' : tab
   return (
     <SidePanel
-      id="outline" side="left" title={t('outline')} heading={t(shown === 'pages' ? 'outlinePages' : 'outline')} fluid width={{ initial: 260, min: 160, max: 520 }} className="bg-card" text={{ resize: t('resize') }}
+      id="outline" side="left" full={full} title={t('outline')} heading={t(shown === 'pages' ? 'outlinePages' : 'outline')} fluid width={{ initial: 260, min: 160, max: 520 }} className="bg-card" text={{ resize: t('resize') }}
       head={(
         <span className="grid *:[grid-area:1/1]">
           <AnimatePresence initial={false}><motion.span key={shown} variants={fade} initial="hidden" animate="shown" exit="gone" className="truncate">{t(shown === 'pages' ? 'outlinePages' : 'outline')}</motion.span></AnimatePresence>

@@ -24,7 +24,7 @@ export function takeFromExtension(take: (message: Exclude<Message, { type: 'vers
 let version: string | null = null
 const listeners = new Set<() => void>()
 /** Where the extension is to be had (the Chrome Web Store's page, once it's there) */
-export const EXTENSION_PAGE = 'https://github.com/nda111/pdfcat/releases/latest'
+export const EXTENSION_PAGE = 'https://chromewebstore.google.com/detail/pdfcat/bpbdkmakflggdmadmhpgodbfncgbfacb'
 
 export const useExtensionVersion = () => useSyncExternalStore((tell) => {
   listeners.add(tell)

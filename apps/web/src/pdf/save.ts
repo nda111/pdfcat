@@ -1,3 +1,4 @@
+import { NO_EXTENSIONS } from '../compact'
 import { toShown } from '../crop'
 import { isWrittenOn, writtenOn, type Extra } from '../marks'
 import { merge, newDocument, partOf, type OpenDocument, type Page } from '../documents'
@@ -14,7 +15,8 @@ import { flattened, write } from './write'
 
 type FolderHandle = FileSystemDirectoryHandle
 type Pickers = { showSaveFilePicker?: (o: object) => Promise<FileHandle>; showDirectoryPicker?: (o: object) => Promise<FolderHandle> }
-const pickers = (): Pickers => (FRAMED ? {} : (window as Pickers))
+// (not on a phone or a tablet: there the file the picker makes may be left empty, as writing into it fails. Downloaded instead)
+const pickers = (): Pickers => (FRAMED || NO_EXTENSIONS ? {} : (window as Pickers))
 
 /** Asks where to; undefined if the browser can't ask (then it's downloaded), null if the user changed their mind */
 async function ask<T>(asking: Promise<T> | undefined): Promise<T | undefined | null> {
@@ -97,11 +99,19 @@ async function freshFile(folder: FolderHandle, name: string) {
 }
 
 export function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob)
+  follow(url, name)
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+/** A link to it clicked (in the page: some browsers follow only those) */
+function follow(href: string, name: string) {
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
+  a.href = href
   a.download = name
+  a.hidden = true
+  document.body.append(a)
   a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 60_000)
+  a.remove()
 }
 
 export type ImageType = 'image/png' | 'image/jpeg'

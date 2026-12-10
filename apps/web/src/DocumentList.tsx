@@ -17,13 +17,13 @@ import { t } from './i18n'
 
 const INDENT = 18, LEAST = 4 // (px a level is set in: less, the more there are)
 
-type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onCompare: (before: OpenDocument, after: OpenDocument) => void; onView: (doc: OpenDocument) => void; onExport: (docs: OpenDocument[]) => void; onProperties: (doc: OpenDocument) => void; onLock: (doc: OpenDocument) => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void }
+type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onCompare: (before: OpenDocument, after: OpenDocument) => void; onView: (doc: OpenDocument) => void; onExport: (docs: OpenDocument[]) => void; onProperties: (doc: OpenDocument) => void; onLock: (doc: OpenDocument) => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void; /** all the room there is (in a drawer) */ full?: number }
 
 /**
  * The open documents as a tree: those split or extracted from one are under it. Clicked to show one, with Shift or Ctrl
  * several; dragged into order among those under the same one, or out from under it. (Pages dragged here from the workspace: see there.)
  */
-export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onCompare, onView, onExport, onProperties, onLock, onSplit, onPrint, onOpen }: Props) {
+export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onCompare, onView, onExport, onProperties, onLock, onSplit, onPrint, onOpen, full }: Props) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const area = useRef<ScrollAreaHandle>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -153,7 +153,7 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
 
   return (
     <SidePanel
-      id="documents" side="left" title={t('documents')} width={{ initial: 240, min: 160, max: 480 }} className="bg-card"
+      id="documents" side="left" full={full} title={t('documents')} width={{ initial: 240, min: 160, max: 480 }} className="bg-card"
       text={{ resize: t('resize') }} actions={() => head}
     >
       {(width) => {
@@ -239,9 +239,9 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
                         )}
                         {/* (the count gives its place to the button; it's over it, though not seen, so it lets the pointer through) */}
                         <span className="ml-1 grid size-6 shrink-0 place-items-center *:[grid-area:1/1]">
-                          <span aria-hidden className="text-muted-foreground pointer-events-none text-[11px] tabular-nums transition-opacity duration-200 ease-out group-focus-within/row:opacity-0 group-hover/row:opacity-0 group-hover/row:duration-75">{doc.pages.length}</span>
+                          <span aria-hidden data-count className="text-muted-foreground pointer-events-none text-[11px] tabular-nums transition-opacity duration-200 ease-out group-focus-within/row:opacity-0 group-hover/row:opacity-0 group-hover/row:duration-75">{doc.pages.length}</span>
                           <Button
-                            variant="ghost" size="icon-xs" aria-label={t('close', { name: doc.name })} onClick={() => onClose([doc])}
+                            variant="ghost" size="icon-xs" data-closes aria-label={t('close', { name: doc.name })} onClick={() => onClose([doc])}
                             className={cn(
                               'opacity-0 transition-[opacity,color,background-color] duration-200 ease-out group-hover/row:duration-75 group-focus-within/row:opacity-100 group-hover/row:opacity-100',
                               on ? 'hover:bg-primary/20 hover:text-primary dark:hover:bg-primary/30' : 'hover:bg-foreground/10 dark:hover:bg-foreground/15',

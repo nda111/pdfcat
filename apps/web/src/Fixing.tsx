@@ -29,7 +29,7 @@ export function FixDialog({ asked, onClose, onDo }: { asked: Omit<Props, 'onDo' 
   return (
     <Dialog open={!!asked} onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent showCloseButton={false} className="sm:max-w-3xl">
-        {it && <DialogHeader><DialogTitle className="leading-snug">{t(it.how === 'scan' ? 'scanFix' : 'tilt')}</DialogTitle><DialogDescription className="leading-relaxed break-keep">{t(it.how === 'scan' ? 'scanFixText' : 'tiltText')}</DialogDescription></DialogHeader>}
+        {it && <DialogHeader><DialogTitle className="leading-snug">{t(it.how === 'scan' ? 'scanFix' : 'tilt')}</DialogTitle><DialogDescription className="sr-only">{t(it.how === 'scan' ? 'scanFixText' : 'tiltText')}</DialogDescription></DialogHeader>}
         {it && <Form key={which} {...it} onDo={onDo} onClose={onClose} />}
       </DialogContent>
     </Dialog>
@@ -74,7 +74,7 @@ function Form({ how, doc, picked, at, onDo, onClose }: Props) {
   const plan: Plan = { ...as, fits: how === 'tilt' ? fits : was?.fits, tone: how === 'scan' && light ? tone : was?.tone }
   const all = to === 'this' ? [page] : how === 'scan' && scans?.length ? scans : pages, fixed = all.some((p) => p.fixed), nothing = how === 'scan' ? !light && !straight : !turned.turn && !turned.angle && !all.some((p) => p.fixed?.angle)
   const done = (what: Fixing) => { onClose(); onDo(what) }
-  const slide = (label: string, key: keyof Tone) => <label className="flex items-center gap-3 text-sm"><span className="w-12 shrink-0">{label}</span><Slider label={label} min={-50} max={50} value={tone[key]} disabled={!light} onChange={(v) => { setGlides(false); setTone({ ...tone, [key]: v }) }} className="flex-1" /><span className="text-muted-foreground w-8 text-right tabular-nums">{tone[key] > 0 ? '+' : ''}{tone[key]}</span></label>
+  const slide = (label: string, key: keyof Tone) => <label className="flex items-center gap-3 text-sm"><span className="w-12 shrink-0">{label}</span><Slider label={label} min={-50} max={50} value={tone[key]} disabled={!light} onChange={(v) => { setGlides(false); setTone({ ...tone, [key]: v }) }} className="min-w-0 flex-1" /><span className="text-muted-foreground w-8 text-right tabular-nums">{tone[key] > 0 ? '+' : ''}{tone[key]}</span></label>
   const off = busy || (how === 'scan' && !straight), total = Math.round(within(as.turn + as.angle) * 100) / 100
   const angles = (
     <>
@@ -107,17 +107,17 @@ function Form({ how, doc, picked, at, onDo, onClose }: Props) {
           </div>
           <div className="flex flex-col gap-3">
             <label className="flex cursor-pointer items-center gap-2"><Checkbox checked={straight} onCheckedChange={(on) => { setGlides(true); setStraight(on === true) }} /> {t('fixStraight')}</label>
-            <div className={cn('flex items-center gap-2 pl-6 transition-opacity duration-200', !straight && 'opacity-45')}>{angles}</div>
+            <div className={cn('flex flex-wrap items-center gap-2 pl-6 transition-opacity duration-200', !straight && 'opacity-45')}>{angles}</div>
           </div>
         </div>
       ) : (
         <div className="flex flex-col gap-3 text-sm">
           <div className="flex flex-wrap items-center gap-3">{angles}<Button type="button" variant="outline" size="sm" disabled={finding} onClick={() => void auto()} className="grid">{/* (as wide busy as not: nothing beside it moves) */}<span className={cn('col-start-1 row-start-1 transition-opacity', finding && 'opacity-0')}>{t('tiltAuto')}</span><span className={cn('col-start-1 row-start-1 grid place-items-center transition-opacity', !finding && 'opacity-0')}><Spinner className="size-4" /></span></Button></div>
-          <fieldset className="flex flex-wrap items-center gap-4"><legend className="float-left w-24 shrink-0">{t('tiltSize')}</legend>{SIZES.map(({ value, label }) => <Radio key={label} name="fits" checked={fits === value} disabled={finding} onChange={() => { setGlides(true); setFits(value) }}>{t(label)}</Radio>)}</fieldset>
+          <fieldset className="flex flex-wrap items-center gap-4"><legend className="float-left w-full shrink-0 sm:w-24">{t('tiltSize')}</legend>{SIZES.map(({ value, label }) => <Radio key={label} name="fits" checked={fits === value} disabled={finding} onChange={() => { setGlides(true); setFits(value) }}>{t(label)}</Radio>)}</fieldset>
         </div>
       )}
       {pages.length > 1 && (
-        <fieldset className="flex flex-wrap items-center gap-4 text-sm"><legend className="float-left w-24 shrink-0">{t('fixWhich')}</legend>
+        <fieldset className="flex flex-wrap items-center gap-4 text-sm"><legend className="float-left w-full shrink-0 sm:w-24">{t('fixWhich')}</legend>
           <Radio name="which" checked={to === 'this'} onChange={() => setTo('this')}>{t('fixThis')}</Radio>
           <Radio name="which" checked={to === 'all'} onChange={() => setTo('all')}>{t(chosen ? 'fixPicked' : how === 'scan' && scans?.length ? 'fixScans' : 'fixAll', { n: String(how === 'scan' && scans?.length ? scans.length : pages.length) })}</Radio>
         </fieldset>

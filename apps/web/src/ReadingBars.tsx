@@ -1,3 +1,4 @@
+import { NO_EXTENSIONS } from './compact'
 import { ButtonMenu } from '@pdfcat/ui/components/button-menu'
 import { Button } from '@pdfcat/ui/components/button'
 import { Segmented } from '@pdfcat/ui/components/segmented'
@@ -9,7 +10,10 @@ import { usePageInSight, type Paper, type Spread } from './reading'
 
 export type More = { file: () => void; address: () => void }
 /** Another file beside what's read: one of this computer's, or one on the web */
-export const OpenMore = ({ more, size, className }: { more: More; size: 'icon-xs' | 'icon-sm'; className?: string }) => (
+// (where the browser takes no extension, which reads one from the web, it's only one of the device's)
+export const OpenMore = ({ more, size, className }: { more: More; size: 'icon-xs' | 'icon-sm'; className?: string }) => NO_EXTENSIONS ? (
+  <Button variant="ghost" size={size} className={className} aria-label={t('open')} title={t('open')} onClick={more.file}><Plus /></Button>
+) : (
   <ButtonMenu label={t('viewerTabOpen')} items={[{ label: t('open'), icon: FileUp, shortcut: 'Ctrl+O', run: more.file }, { label: t('address'), icon: Link2, focuses: true, run: more.address }]}>
     <Button variant="ghost" size={size} className={className} aria-label={t('viewerTabOpen')} title={t('viewerTabOpen')}><Plus /></Button>
   </ButtonMenu>

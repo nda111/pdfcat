@@ -8,6 +8,7 @@ Straighten scans, correct OCR, check every reference, and the everyday things to
 </p>
 
 <p align="center">
+<a href="https://chromewebstore.google.com/detail/pdfcat/bpbdkmakflggdmadmhpgodbfncgbfacb"><img src="https://img.shields.io/chrome-web-store/v/bpbdkmakflggdmadmhpgodbfncgbfacb?label=Chrome%20Web%20Store&logo=googlechrome&logoColor=white&color=d31510" alt="Chrome Web Store version"></a>
 <a href="https://github.com/nda111/pdfcat/releases/latest"><img src="https://img.shields.io/github/v/release/nda111/pdfcat?label=release&logo=github&color=d31510" alt="Latest release"></a>
 <a href="https://pdfcat.ghyeok.com/"><img src="https://img.shields.io/website?url=https%3A%2F%2Fpdfcat.ghyeok.com%2F&label=pdfcat.ghyeok.com&color=d31510" alt="The site"></a>
 <a href="LICENSE"><img src="https://img.shields.io/github/license/nda111/pdfcat?color=d31510" alt="Licence: AGPL-3.0"></a>
@@ -15,7 +16,7 @@ Straighten scans, correct OCR, check every reference, and the everyday things to
 
 <p align="center">
 <a href="https://pdfcat.ghyeok.com/"><b>Open pdfcat</b></a> ·
-<a href="https://github.com/nda111/pdfcat/releases/latest"><b>Chrome extension</b></a> ·
+<a href="https://chromewebstore.google.com/detail/pdfcat/bpbdkmakflggdmadmhpgodbfncgbfacb"><b>Chrome Web Store</b></a> ·
 <a href="https://github.com/nda111/pdfcat/issues">Report a problem</a>
 </p>
 
@@ -35,11 +36,8 @@ Open <https://pdfcat.ghyeok.com/> and drop PDFs on it, or press <kbd>Ctrl</kbd>+
   file manager's *Open with* for PDFs, or make it the default, and PDFs open in pdfcat with a double click.
 - **Without a network.** Once you've opened pdfcat, it works offline too.
 - **With the Chrome extension.** Right-click a PDF, a link to one, or the toolbar button to open it in pdfcat's viewer
-  or editor, or have every PDF you open shown in pdfcat, links and file paths included. It's on its way to the
-  Chrome Web Store; until then, install it by hand:
-  1. Download `pdfcat-<version>-chrome.zip` from the [latest release](https://github.com/nda111/pdfcat/releases/latest) and unzip it.
-  2. Open `chrome://extensions` and turn on **Developer mode**.
-  3. Click **Load unpacked** and pick the unzipped folder. Keep it where it is: the browser loads pdfcat from it.
+  or editor, or have every PDF you open shown in pdfcat, links and file paths included. Install it from the
+  [Chrome Web Store](https://chromewebstore.google.com/detail/pdfcat/bpbdkmakflggdmadmhpgodbfncgbfacb).
 
 ## What you can do
 

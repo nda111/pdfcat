@@ -10,6 +10,12 @@
   &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
 }
 
+/* hover: only where something hovers. Not on a phone or a tablet, which may say it does (data-touch on <html>, set by the app from what
+   the browser says it is): a finger that scrolled would leave what it passed over lit */
+@custom-variant hover {
+  @media (hover: hover) { &:where(:root:not([data-touch]) *):hover { @slot; } }
+}
+
 /* Colours: tabcat's greys with a red of our own (as a PDF reader's), under shadcn/ui's names. light-dark() follows color-scheme, so each is written once. */
 :root {
   color-scheme: light dark;

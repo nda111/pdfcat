@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { EXTENSION_PAGE, useExtensionVersion } from './extension'
 import { t } from './i18n'
 import { FRAMED } from './windows'
+import { NO_EXTENSIONS } from './compact'
 
 const KEY = 'pdfcat:extension-asked', WAIT = 2500 // (the extension tells of itself a moment after the page is there)
 const asked = () => { try { return localStorage.getItem(KEY) === '1' } catch { return true } }
@@ -13,7 +14,7 @@ const asked = () => { try { return localStorage.getItem(KEY) === '1' } catch { r
 export function ExtensionOffer({ ready }: { ready: boolean }) {
   const there = !!useExtensionVersion(), [open, setOpen] = useState(false), [never, setNever] = useState(false), go = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (!ready || there || FRAMED || asked()) return
+    if (!ready || there || FRAMED || NO_EXTENSIONS || asked()) return
     const timer = setTimeout(() => setOpen(true), WAIT)
     return () => clearTimeout(timer)
   }, [ready, there])

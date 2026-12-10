@@ -11,7 +11,7 @@ export function Slider({ value, min, max, step = 1, label, disabled, className, 
   // (dragged, it's where the pointer is; changed from elsewhere, it glides there)
   const glides = 'group-active/slider:transition-none ease-out-soft duration-200', line = cn('absolute top-1/2 h-0.5 -translate-y-1/2 rounded-full transition-[background-color,width]', glides)
   return (
-    <span data-slider title={label} className={cn('group/slider relative block h-5', disabled && 'pointer-events-none opacity-60 grayscale', className)}>
+    <span data-slider title={label} className={cn('group/slider relative block h-5 touch-none', disabled && 'pointer-events-none opacity-60 grayscale', className)}>
       <span aria-hidden className={cn(line, 'bg-muted-foreground/25 group-hover/slider:bg-muted-foreground/45 inset-x-0')} />
       <span aria-hidden className={cn(line, 'bg-primary/45 group-hover/slider:bg-primary/75 left-0')} style={{ width: middle }} />
       <input

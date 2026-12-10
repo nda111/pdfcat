@@ -1,6 +1,7 @@
 // The editor, and the viewer: the same app, told apart by the address for as long as the page is there. The editor has many documents, the same ones in
 // every tab of it. A viewer is opened with one file, in a window of its own with all that belongs to it (others opened there are tabs of it): what's kept for it is under its own name, so nothing that's
 // read is in the editor. From one to the other only a file goes, when that's asked for, as it is at that moment.
+import { NO_EXTENSIONS } from './compact'
 import type { LockInfo } from './pdf/protect'
 import type { Signature } from './pdf/signs'
 import type { FileHandle } from './pdf/source'
@@ -41,9 +42,48 @@ listenFor((data, say) => {
   file.then((file) => say({ type: 'given', id: data.id, file }), () => say({ type: 'failed', id: data.id }))
   setTimeout(() => held.delete(data.id), 60_000)
 })
-/** Opens a window with a file in it (right after a click: the browser lets no others be opened). False: it didn't let it. */
+// On a phone or a tablet, tabs are a bother: the viewer or the editor comes in this one's place instead (Back is the way back), and the
+// file waits for it in the browser meanwhile, as this page that holds it is gone
+const HAND = 'pdfcat-hand'
+const handsDb = () => new Promise<IDBDatabase>((resolve, reject) => {
+  const request = indexedDB.open(HAND, 1)
+  request.onupgradeneeded = () => request.result.createObjectStore('files')
+  request.onsuccess = () => resolve(request.result)
+  request.onerror = () => reject(request.error)
+})
+async function leaveHere(id: string, file: Handed) {
+  const db = await handsDb()
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('files', 'readwrite')
+    tx.objectStore('files').put(file, id)
+    tx.oncomplete = () => resolve()
+    tx.onerror = tx.onabort = () => reject(tx.error)
+  })
+  db.close()
+}
+async function takeLeft(id: string): Promise<Handed | null> {
+  try {
+    const db = await handsDb()
+    const file = await new Promise<Handed | null>((resolve, reject) => {
+      const tx = db.transaction('files', 'readwrite'), store = tx.objectStore('files'), got = store.get(id)
+      got.onsuccess = () => { store.delete(id); resolve((got.result as Handed | undefined) ?? null) }
+      tx.onerror = tx.onabort = () => reject(tx.error)
+    })
+    db.close()
+    return file
+  } catch {
+    return null
+  }
+}
+export const IN_PLACE = NO_EXTENSIONS && !FRAMED
+
+/** Opens a window with a file in it (right after a click: the browser lets no others be opened). False: it didn't let it. (`IN_PLACE`: this one becomes it) */
 export function openWindow(mode: 'view' | 'edit', make: () => Promise<Handed>): boolean {
   const id = crypto.randomUUID(), url = `${location.pathname}#${mode}/${id}`
+  if (IN_PLACE) {
+    void make().then((file) => leaveHere(id, file)).then(() => location.assign(url), console.error)
+    return true
+  }
   // (from the installed app, the browser opens it in a window of the app; from a tab, in a tab: see README)
   const opened = window.open(url, mode === 'edit' ? 'pdfcat-editor' : '_blank')
   if (!opened) return false
@@ -54,7 +94,9 @@ export function openWindow(mode: 'view' | 'edit', make: () => Promise<Handed>): 
   return true
 }
 /** The file this window was opened with; null: there's none, or no more */
-function take(id: string): Promise<Handed | null> {
+async function take(id: string): Promise<Handed | null> {
+  const left = await takeLeft(id)
+  if (left) return left
   return new Promise((resolve) => {
     let timer = 0
     const done = (file: Handed | null) => { clearTimeout(timer); stop(); resolve(file) }
