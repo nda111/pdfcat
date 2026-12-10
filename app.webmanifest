@@ -1,0 +1,66 @@
+{
+  "name": "pdfcat",
+  "short_name": "pdfcat",
+  "description": "Read, edit and convert PDFs. Files never leave your computer.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#f4f2ef",
+  "categories": [
+    "productivity",
+    "utilities"
+  ],
+  "icons": [
+    {
+      "src": "icons/app-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/app-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/app-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "./?read",
+      "accept": {
+        "application/pdf": [
+          ".pdf"
+        ]
+      },
+      "launch_type": "multiple-clients"
+    }
+  ],
+  "launch_handler": {
+    "client_mode": [
+      "navigate-new",
+      "auto"
+    ]
+  },
+  "shortcuts": [
+    {
+      "name": "Viewer",
+      "url": "./#view"
+    },
+    {
+      "name": "Editor",
+      "url": "./#edit"
+    }
+  ],
+  "user_preferences": {
+    "color_scheme_dark": {
+      "background_color": "#18171a",
+      "theme_color": "#18171a"
+    }
+  }
+}
