@@ -5,6 +5,7 @@
 import { Button } from '@pdfcat/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@pdfcat/ui/components/dialog'
 import { Input } from '@pdfcat/ui/components/input'
+import { cn } from 'cn'
 import { useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { t } from './i18n'
@@ -114,11 +115,11 @@ export function BibcatAddress({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 /** The button: to bibcat, and beside it where that is */
-export function BibcatButton({ works, size = 'default' }: { works: () => Work[] | Promise<Work[]>; size?: 'default' | 'sm' }) {
+export function BibcatButton({ works, size = 'default', className }: { works: () => Work[] | Promise<Work[]>; size?: 'default' | 'sm'; className?: string }) {
   const [where, setWhere] = useState(false)
   return (
-    <span className="inline-flex">
-      <Button variant="outline" size={size} className="rounded-r-none" title={t('bibcatText')} onClick={() => void Promise.resolve(works()).then(toBibcat, (e) => { console.error(e); toast.error(t('bibcatNothing')) })}><BibcatIcon /> {t('bibcatAdd')}</Button>
+    <span className={cn('inline-flex', className)}>
+      <Button variant="outline" size={size} className="grow rounded-r-none" title={t('bibcatText')} onClick={() => void Promise.resolve(works()).then(toBibcat, (e) => { console.error(e); toast.error(t('bibcatNothing')) })}><BibcatIcon /> {t('bibcatAdd')}</Button>
       <Button variant="outline" size={size === 'sm' ? 'icon-sm' : 'icon'} className="-ml-px rounded-l-none" aria-label={t('bibcatWhere')} title={t('bibcatWhere')} onClick={() => setWhere(true)}>…</Button>
       <BibcatAddress open={where} onClose={() => setWhere(false)} />
     </span>
