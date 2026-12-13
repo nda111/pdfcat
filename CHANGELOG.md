@@ -3,6 +3,13 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
+## 2.0.3 (2026-12-14)
+
+**Fixed**
+
+- Adding a paper bibcat already has no longer says "0 added to bibcat": it says it's already there, and when only some are new, how
+  many were added and how many were there already.
+
 ## 2.0.2 (2026-12-13)
 
 On corecat 1.3.3: the same account window, questions and page moves as the other CSW Studio apps.

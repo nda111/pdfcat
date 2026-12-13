@@ -47,8 +47,11 @@ bibcat = App(name='bibcat', version='2.0.0', caps=['add'])
 @bibcat.answer('add')
 def add(user, body):
     works = (body or {{}}).get('works') or []
-    pathlib.Path({data!r}, 'added.json').write_text(json.dumps(works))
-    return {{'ok': True, 'added': len(works)}}
+    # (those it has already, by title, aren't added again: it says how many were new)
+    there = pathlib.Path({data!r}, 'added.json'); had = json.loads(there.read_text()) if there.exists() else []
+    new = [w for w in works if w.get('title') not in [h.get('title') for h in had]]
+    there.write_text(json.dumps(had + new))
+    return {{'ok': True, 'added': len(new)}}
 cfg = C.load({data!r}, port={SERVER}, hub_origins={HUB!r})
 uvicorn.run(create_app(cfg, apps=[pdfcat.app, bibcat]), host='127.0.0.1', port={SERVER}, log_level='warning')
 """
@@ -93,6 +96,9 @@ try:
         ed.tab('references.pdf').click(button='right'); page.get_by_role('menuitem', name='bibcat에 추가').click()
         expect(page.get_by_text('bibcat에 1건 추가됨')).to_be_visible(timeout=15_000)
         added = json.loads((pathlib.Path(data) / 'added.json').read_text()); assert len(added) == 1 and added[0].get('title'), added
+        # (again: bibcat has it already, which isn't a failure)
+        ed.tab('references.pdf').click(button='right'); page.get_by_role('menuitem', name='bibcat에 추가').click()
+        expect(page.get_by_text('이미 bibcat에 있습니다')).to_be_visible(timeout=15_000)
         assert not opened, opened
         boss = httpx.Client(base_url=SRV); boss.post('/api/core/login', json={'username': 'boss', 'password': PASSWORD}).raise_for_status()
         state = lambda: json.dumps(boss.get('/api/pdfcat/sync/state').json(), ensure_ascii=False)
