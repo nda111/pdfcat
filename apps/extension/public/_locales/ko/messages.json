@@ -89,61 +89,51 @@
   "trouble_fileAccess": {
     "message": "이 컴퓨터의 파일을 열려면 확장 설정에서 \"파일 URL에 대한 액세스 허용\"을 켜 주세요."
   },
-  "linkTitle": {
-    "message": "앱을 pdfcat과 연결"
+  "setupSitesAllowed": {
+    "message": "서버의 자체 사이트"
   },
-  "linkAllow": {
-    "message": "이 주소가 pdfcat을 쓰도록 허용"
+  "setupSitesAllowedText": {
+    "message": "이 주소의 pdfcat은 pdfcat.ghyeok.com처럼 이 확장 프로그램에 요청할 수 있어요. 그만두려면 허락을 거둬 주세요."
   },
-  "linkAllowText": {
-    "message": "직접 운영하는 서버의 CSW Studio family 앱(bibcat 등)이 확장의 버전을 묻고, 이미 허용한 사이트의 PDF를 pdfcat으로 열 수 있게 됩니다. 확장 설정에서 해제할 수 있습니다."
+  "setupTakeBack": {
+    "message": "허락 거두기"
   },
-  "linkGo": {
-    "message": "허용하고 연결"
+  "allowTitle": {
+    "message": "이 사이트에서 pdfcat을 허락할까요?"
   },
-  "linkDone": {
-    "message": "연결됨"
+  "allowText": {
+    "message": "CSW Studio 서버의 자체 사이트인 이 주소의 pdfcat이 pdfcat.ghyeok.com처럼 이 확장 프로그램에 PDF 열기를 요청할 수 있게 돼요. 직접 운영하거나 믿을 수 있는 서버에만 허락하세요."
   },
-  "linkWrong": {
-    "message": "연결할 수 있는 주소가 아닙니다."
+  "allowNext": {
+    "message": "다음에 브라우저가 한 번 더 물어요."
   },
-  "setupLinked": {
-    "message": "연결된 주소"
+  "allowCancel": {
+    "message": "취소"
   },
-  "setupLinkedText": {
-    "message": "확장을 쓸 수 있는 직접 운영하는 서버의 CSW Studio family 앱입니다. 앱 주소를 넣어 연결하세요."
+  "allowGo": {
+    "message": "허락"
   },
-  "setupUnlink": {
-    "message": "해제"
+  "allowClose": {
+    "message": "닫기"
   },
-  "setupLink": {
-    "message": "연결"
+  "allowed": {
+    "message": "허락했어요. 지금 열려 있는 이 사이트의 페이지가 확장 프로그램과 함께 다시 열리고 있어요."
   },
-  "setupLinkHint": {
-    "message": "https://내-서버.example"
+  "allowedBefore": {
+    "message": "이 사이트는 이미 허락했어요."
   },
-  "setupFind": {
-    "message": "찾기"
+  "allowDenied": {
+    "message": "허락하지 않았어요. 바뀐 것은 없어요."
   },
-  "setupFinding": {
-    "message": "찾는 중…"
+  "allowNoSite": {
+    "message": "허락할 사이트가 주어지지 않았어요."
   },
-  "setupFoundNone": {
-    "message": "새 서버를 찾지 못했습니다. 이미 연결된 서버를 통해 찾습니다."
-  },
-  "setupIgnore": {
-    "message": "무시"
-  },
-  "menuLinked": {
-    "message": "연결된 주소"
-  },
-  "menuLinkHere": {
-    "message": "이 사이트 연결"
-  },
-  "menuFind": {
-    "message": "이 네트워크에서 찾기"
-  },
-  "menuManage": {
-    "message": "관리…"
+  "allowFailed": {
+    "message": "허락하지 못했어요: $WHY$",
+    "placeholders": {
+      "why": {
+        "content": "$1"
+      }
+    }
   }
 }

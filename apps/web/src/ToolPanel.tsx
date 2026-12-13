@@ -1,13 +1,14 @@
-import { Button } from '@pdfcat/ui/components/button'
-import { ChoiceMenu } from '@pdfcat/ui/components/choice-menu'
-import { ScrollArea } from '@pdfcat/ui/components/scroll-area'
-import { useFold, useFolding } from '@pdfcat/ui/lib/folding'
-import { transitions } from '@pdfcat/ui/motion'
+import { Button } from '@corecat/ui/components/button'
+import { ChoiceMenu } from '@corecat/ui/components/choice-menu'
+import { ScrollArea } from '@corecat/ui/components/scroll-area'
+import { useFold, useFolding } from '@corecat/ui/lib/folding'
+import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { Info, MonitorDown, PanelLeft } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useRef, useState, type PointerEvent } from 'react'
 import { AboutDialog } from './About'
+import { AccountButton, AccountDialog } from './Account'
 import { COMMANDS, type Actions, type CommandId } from './commands'
 import { LANGS, setLang, t, useLang, type TextKey } from './i18n'
 import { LanguageIcon, Logo } from './icons'
@@ -40,7 +41,7 @@ export function ToolPanel({ actions, on, drawer }: {
   /** in a drawer over the pages (on a small screen), told when a tool's taken from it: open, and without a head of its own */
   drawer?: () => void
 }) {
-  const [about, setAbout] = useState(false), [scrolled, setScrolled] = useState(false)
+  const [about, setAbout] = useState(false), [account, setAccount] = useState(false), [scrolled, setScrolled] = useState(false)
   // (where there's less room, or on a tablet, folded to begin with)
   const [shown, setShown] = useKept<'open' | 'folded'>('tools', window.innerWidth < 1100 || NO_EXTENSIONS ? 'folded' : 'open')
   const phone = usePhone(), hidden = new Set([...(phone ? BIG : []), ...(NO_EXTENSIONS ? EXTENDED : [])])
@@ -117,6 +118,8 @@ export function ToolPanel({ actions, on, drawer }: {
             <MonitorDown /> <span className={fades}>{t('installAppShort')}</span>
           </Button>
         )}
+        <AccountButton className="text-muted-foreground w-full justify-start gap-2.5 overflow-hidden px-3!" fades={fades} onOpen={() => setAccount(true)} />
+        <AccountDialog open={account} onClose={() => setAccount(false)} />
         <ChoiceMenu label={t('language')} value={lang} options={[{ value: 'auto', label: t('languageAuto') }, ...LANGS]} onChange={setLang}>
           <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 overflow-hidden px-3!" aria-label={t('language')} title={t('language')}>
             <LanguageIcon /> <span className={fades}>{LANGS.find((l) => l.value === lang)?.label ?? t('language')}</span>

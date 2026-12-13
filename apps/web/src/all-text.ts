@@ -1,6 +1,6 @@
 // Ctrl+A where pages are read: all the text of what's shown there, and nothing else of the window. Only pages in sight have their text in the page, so it
 // isn't the browser's own selecting: it's marked as selected wherever it comes into sight, and copied from the files.
-import { isTyping } from '@pdfcat/ui/lib/keys'
+import { isTyping } from '@corecat/ui/lib/keys'
 import { useEffect, useRef, type RefObject } from 'react'
 import { toast } from 'sonner'
 import type { Page } from './documents'

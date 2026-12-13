@@ -1,6 +1,6 @@
 // What lies over a page's drawing in the preview. Each layer fills the sheet, and turns and grows with it: places on it are
 // given in parts of the page. (Marks, crop frames and the like will be layers too: see PageView's children.)
-import { fade } from '@pdfcat/ui/motion'
+import { fade } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'

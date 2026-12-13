@@ -12,3 +12,6 @@ apps/web/public/ocr/
 apps/web/public/fonts/
 .claude
 apps/web/public/licenses.txt
+
+# (a hand build of the extension, for trying it on the tailnet: loaded unpacked)
+.preview/

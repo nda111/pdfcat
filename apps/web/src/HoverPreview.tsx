@@ -1,5 +1,5 @@
-import type { ScrollAreaHandle } from '@pdfcat/ui/components/scroll-area'
-import { transitions } from '@pdfcat/ui/motion'
+import type { ScrollAreaHandle } from '@corecat/ui/components/scroll-area'
+import { transitions } from '@corecat/ui/motion'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState, type RefObject } from 'react'
 import type { OpenDocument } from './documents'

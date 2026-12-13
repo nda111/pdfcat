@@ -89,7 +89,7 @@ class Editor:
         expect(page.get_by_role('heading', name='PDF를 열어 시작하세요')).to_be_visible()
         self.picker = page.locator('input[type=file]')
         self.tabs = page.get_by_role('complementary', name='문서', exact=True)
-        self.chosen = page.locator('[aria-selected=true]')
+        self.chosen = page.locator('[aria-selected=true]:not([role=treeitem])')
         self.dialog, self.menu = page.get_by_role('dialog'), page.get_by_role('menu')
         self.area = page.locator('main [data-scroller]')
         self.size = page.get_by_role('group', name='화면에 보이는 페이지 크기'); self.number = self.size.get_by_role('textbox', name='배율')

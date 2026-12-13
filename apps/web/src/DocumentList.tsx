@@ -1,39 +1,83 @@
-import { ActionMenu, type MenuItem } from '@pdfcat/ui/components/action-menu'
-import { Button } from '@pdfcat/ui/components/button'
-import { Checkbox } from '@pdfcat/ui/components/checkbox'
-import { EditableText } from '@pdfcat/ui/components/editable-text'
-import { ScrollArea, type ScrollAreaHandle } from '@pdfcat/ui/components/scroll-area'
-import { SidePanel } from '@pdfcat/ui/components/side-panel'
+import { ActionMenu, type MenuItem } from '@corecat/ui/components/action-menu'
+import { Button } from '@corecat/ui/components/button'
+import { Checkbox } from '@corecat/ui/components/checkbox'
+import { EditableText } from '@corecat/ui/components/editable-text'
+import { ScrollArea, type ScrollAreaHandle } from '@corecat/ui/components/scroll-area'
+import { SidePanel } from '@corecat/ui/components/side-panel'
 import { COMMANDS } from './commands'
-import { isKey, isTyping } from '@pdfcat/ui/lib/keys'
-import { dropLine } from '@pdfcat/ui/lib/drop-line'
-import { press } from '@pdfcat/ui/lib/press'
-import { fade, transitions } from '@pdfcat/ui/motion'
+import { isKey, isTyping } from '@corecat/ui/lib/keys'
+import { createDrag } from '@corecat/ui/lib/drag'
+import { useList, type ListTo } from '@corecat/ui/lib/list'
+import { createSelection } from '@corecat/ui/lib/selection'
+import { fade, transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { Fading } from './Fading'
-import { BookOpenText, ChevronRight, Combine, CornerLeftUp, GitCompareArrows, FileText, FileX, Info, ListX, PencilLine, Plus, Printer, Save, Scissors, Share, ShieldCheck, X } from 'lucide-react'
+import { BookOpenText, ChevronRight, Cloud, CloudOff, CloudUpload, Combine, LibraryBig, LockKeyhole, RefreshCw, CornerLeftUp, GitCompareArrows, FileText, FileX, Info, ListX, PencilLine, Plus, Printer, Save, Scissors, Share, ShieldCheck, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode } from 'react'
 import { isDirty, treeRows, type Action, type OpenDocument, type State } from './documents'
 import { t } from './i18n'
+import { useAccount } from './account'
+import { movingOf, useShelf } from './shelf'
+import { Progress } from './ShelfDialog'
+
+/** A small sign over the document's icon, its inside filled in the panel's colour (the document's lines don't show through it), its outline
+ *  alone over the icon: the cloud filled; the syncing arrows over a round of the panel's colour inside them */
+/** (`on`: the document's shown, red as its icon is; else grey, as its icon is too) */
+function Haloed({ icon: Icon, label, spin, on }: { icon: typeof Cloud; label: string; spin?: boolean; on: boolean }) {
+  return (
+    <span role="img" aria-label={label} className="relative block size-full">
+      {spin && <svg aria-hidden viewBox="0 0 24 24" className="fill-card absolute inset-0 size-full"><circle cx="12" cy="12" r="8" /></svg>}
+      <Icon aria-hidden className={cn('absolute inset-0 size-full transition-colors duration-200 [stroke-width:2.6]', on ? 'text-primary' : 'text-muted-foreground', spin ? 'animate-spin [animation-duration:1.6s]' : 'fill-card')} />
+    </span>
+  )
+}
 
 const INDENT = 18, LEAST = 4 // (px a level is set in: less, the more there are)
+// The list, as every list is (corecat's useList: 52_v2_lists_rule.md): a click shows one, Ctrl and Shift several, a box on its empty space
+// too, and the keys; what's picked is what's shown (the app's `shown`, kept in step both ways). Dragged (or Alt+arrow), the documents
+// themselves are carried, see-through
+const picking = createSelection('documents'), carrying = createDrag<{ ids: string[] }>()
 
-type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onCompare: (before: OpenDocument, after: OpenDocument) => void; onView: (doc: OpenDocument) => void; onExport: (docs: OpenDocument[]) => void; onProperties: (doc: OpenDocument) => void; onLock: (doc: OpenDocument) => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void; /** its references checked; itself to cite, as BibTeX */ onReferences: (doc: OpenDocument) => void; onBibtex: (doc: OpenDocument) => void; onBibcat: (doc: OpenDocument) => void; /** all the room there is (in a drawer) */ full?: number }
+type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onCompare: (before: OpenDocument, after: OpenDocument) => void; onView: (doc: OpenDocument) => void; onExport: (docs: OpenDocument[]) => void; onProperties: (doc: OpenDocument) => void; onLock: (doc: OpenDocument) => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void; /** its references checked; itself to cite, as BibTeX */ onReferences: (doc: OpenDocument) => void; onBibtex: (doc: OpenDocument) => void; onBibcat: (doc: OpenDocument) => void; /** the bookshelf (on the user's server): opened; documents put on it (locked or not); taken off it */ onShelf: () => void; onPutOnShelf: (docs: OpenDocument[], locked: boolean) => void; onOffShelf: (ids: string[]) => void; /** all the room there is (in a drawer) */ full?: number }
 
 /**
  * The open documents as a tree: those split or extracted from one are under it. Clicked to show one, with Shift or Ctrl
- * several; dragged into order among those under the same one, or out from under it. (Pages dragged here from the workspace: see there.)
+ * several; dragged into order among those under the same one, or out from under it (dropped anywhere else, it stands by itself).
+ * (Pages dragged here from the workspace: see there.)
  */
-export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onCompare, onView, onExport, onProperties, onLock, onSplit, onPrint, onOpen, onReferences, onBibtex, onBibcat, full }: Props) {
+export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onCompare, onView, onExport, onProperties, onLock, onSplit, onPrint, onOpen, onReferences, onBibtex, onBibcat, onShelf, onPutOnShelf, onOffShelf, full }: Props) {
+  const account = useAccount()
+  useShelf() // (drawn again as a file's progress changes)
   const [renaming, setRenaming] = useState<string | null>(null)
   const area = useRef<ScrollAreaHandle>(null)
   const list = useRef<HTMLUListElement>(null)
-  const line = useRef(dropLine('bg-primary/60 right-2 h-[3px] rounded-full'))
   const indentNow = useRef((depth: number) => depth * INDENT)
-  const endPress = useRef<() => void>(undefined)
-  useEffect(() => () => endPress.current?.(), [])
-  const rows = treeRows(docs), tree = rows.some((r) => r.children), several = shown.size > 1
+  const rows = treeRows(docs), tree = rows.some((r) => r.children), several = shown.size > 1, order = rows.map((r) => r.doc.id)
+  // (what's shown, picked here; and picked here, shown: each told only when it differs)
+  useEffect(() => {
+    const now = picking.get()
+    if (now.size !== shown.size || [...shown].some((id) => !now.has(id))) picking.set(shown, activeId)
+  }, [shown, activeId])
+  useEffect(() => picking.subscribe(() => {
+    const now = picking.get()
+    if (now.size) dispatch({ type: 'showSet', ids: [...now], active: picking.cursor() })
+  }), [dispatch])
+  const moving = useList({
+    drag: carrying, pick: picking, id: 'documents', keys: order, scroller: () => area.current?.element ?? null,
+    // (those beside each other only: under one, or standing by themselves)
+    payload: (ids) => { const under = new Set(ids.map((id) => docs.find((d) => d.id === id)?.parentId ?? null)); return under.size === 1 ? { ids } : null },
+    onMove: ({ ids }, to) => moveTo(ids, to),
+  })
+  /** Dropped before `to.before` (none: at the end): among those beside them, if that's one of them; else standing by itself */
+  function moveTo(ids: string[], to: ListTo) {
+    const first = docs.find((d) => d.id === ids[0])!, at = to.before ? docs.find((d) => d.id === to.before) : null
+    const root = (d: OpenDocument): OpenDocument => (d.parentId ? root(docs.find((x) => x.id === d.parentId)!) : d)
+    const parentId = at && at.parentId === first.parentId ? first.parentId : null, beside = docs.filter((d) => d.parentId === parentId && !ids.includes(d.id))
+    const before = !at ? null : parentId === first.parentId && at.parentId === parentId ? at : root(at)
+    const index = before ? Math.max(0, beside.findIndex((d) => d.id === before.id)) : beside.length
+    dispatch({ type: 'moveDocs', ids: new Set(ids), parentId, to: index < 0 ? beside.length : index })
+  }
 
   // F2: the name of the one with the focus, or last used; in the workspace, when this list is folded
   const rename = (e: globalThis.KeyboardEvent) => {
@@ -56,41 +100,6 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
   const beside = (doc: OpenDocument) => docs.filter((d) => d.parentId === doc.parentId)
   /** Those that move with one: all those shown beside it, if it's among them */
   const group = (doc: OpenDocument) => new Set(shown.has(doc.id) ? beside(doc).filter((d) => shown.has(d.id)).map((d) => d.id) : [doc.id])
-
-  function down(e: PointerEvent, doc: OpenDocument) {
-    if (e.button !== 0) return
-    endPress.current?.()
-    const mode = e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'only'
-    let target: { parentId: string | null; to: number } | null = null
-    /** The edges between those under one parent, each with what's under it, and after the last (px, in the list) */
-    const edgesUnder = (parentId: string | null) => {
-      const item = (id: string) => list.current!.querySelector<HTMLElement>(`[data-tab="${id}"]`)!
-      const here = docs.filter((d) => d.parentId === parentId)
-      const from = rows.findIndex((r) => r.doc.id === here.at(-1)!.id), depth = rows[from]!.guides.length
-      const after = rows.findIndex((r, i) => i > from && r.guides.length <= depth)
-      const last = item(rows[(after < 0 ? rows.length : after) - 1]!.doc.id)
-      return { depth, edges: [...here.map((d) => item(d.id).offsetTop), last.offsetTop + last.offsetHeight] }
-    }
-    endPress.current = press(e, {
-      scroller: area.current!.element,
-      start: () => list.current!.classList.add('pointer-events-none'), // (what passes under the pointer doesn't answer to it)
-      click: () => dispatch({ type: 'show', id: doc.id, mode }),
-      move: ({ y }) => {
-        const at = y - list.current!.getBoundingClientRect().top
-        // dragged clear of those beside it, it comes out from under their parent, to stand by itself
-        let parentId = doc.parentId, { depth, edges } = edgesUnder(parentId)
-        if (parentId !== null && (at < edges[0]! - 24 || at > edges.at(-1)! + 12)) ({ depth, edges } = edgesUnder(parentId = null))
-        const to = edges.reduce((best, edge, i) => (Math.abs(edge - at) < Math.abs(edges[best]! - at) ? i : best), 0)
-        target = { parentId, to }
-        line.current.show(list.current!, `${parentId} ${to}`, { top: edges[to]! - 1.5, left: 8 + indentNow.current(depth) })
-      },
-      drop: () => { if (target) dispatch({ type: 'moveDocs', ids: group(doc), ...target }) },
-      end: () => {
-        line.current.hide()
-        list.current?.classList.remove('pointer-events-none')
-      },
-    })
-  }
 
   /** To stand by itself, right after the one it was under */
   function detach(which: OpenDocument[]) {
@@ -125,37 +134,34 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
         ...(there.length === 2 ? [{ label: t('compare'), icon: GitCompareArrows, shortcut: 'B', key: { key: 'b' }, run: () => onCompare(there[0]!, there[1]!) }] : []),
         ...(under.length ? [{ label: t('detach'), icon: CornerLeftUp, shortcut: 'U', key: { key: 'u' }, run: () => detach(under) }] : []),
       ],
+      // (the bookshelf, connected: put on it, or (those on it) taken off the server)
+      account ? [
+        ...(there.some((d) => !d.shelf) ? [{ label: t('shelfPutOn'), icon: CloudUpload, run: () => onPutOnShelf(there.filter((d) => !d.shelf), false) }, { label: t('shelfPutOnLocked'), icon: LockKeyhole, run: () => onPutOnShelf(there.filter((d) => !d.shelf), true) }] : []),
+        ...(which.some((d) => d.shelf) ? [{ label: t('shelfDelete'), icon: CloudOff, destructive: true, run: () => onOffShelf(which.flatMap((d) => d.shelf ?? [])) }] : []),
+      ] : [],
       [
         ...(others.length ? [{ label: t('closeOthers'), icon: ListX, shortcut: 'Shift+D', key: { key: 'd', shift: true }, run: () => onClose(others) }] : []),
-        { label: several ? t('closeMany', { n }) : t('closeOne'), icon: X, shortcut: 'D', key: { key: 'd' }, destructive: true, run: () => onClose(which) },
+        // (those on the bookshelf: only out of this list; the server's file stays)
+        { label: which.every((d) => d.shelf) ? t('shelfLeave') : several ? t('closeMany', { n }) : t('closeOne'), icon: X, shortcut: 'D', key: { key: 'd' }, destructive: !which.every((d) => d.shelf), run: () => onClose(which) },
       ],
     ]
   }
 
-  function keys(e: KeyboardEvent, doc: OpenDocument, children: number) {
-    // (the menu's keys, without the menu)
-    const item = menuFor(doc).flat().find((i) => i.run && i.key && isKey(e.nativeEvent, i.key))
-    if (item) {
-      e.preventDefault()
-      return item.run!()
+  /** The list's own keys (corecat's: arrows, Shift, Space, Ctrl+A, Alt+arrows), and these for the one the keys are at: the menu's
+   *  keys without the menu, and ← → folding what's under it */
+  function keys(e: KeyboardEvent<HTMLElement>) {
+    const doc = docs.find((d) => d.id === (picking.cursor() ?? activeId))
+    if (doc && !(e.target as Element).closest('input, textarea')) {
+      const item = menuFor(doc).flat().find((i) => i.run && i.key && isKey(e.nativeEvent, i.key))
+      if (item) { e.preventDefault(); return item.run!() }
+      const children = rows.find((r) => r.doc.id === doc.id)?.children ?? 0
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey) {
+        e.preventDefault()
+        if (children && doc.folded === (e.key === 'ArrowRight')) dispatch({ type: 'fold', id: doc.id })
+        return
+      }
     }
-    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey) {
-      e.preventDefault()
-      if (children && doc.folded === (e.key === 'ArrowRight')) dispatch({ type: 'fold', id: doc.id })
-      return
-    }
-    const way = { ArrowUp: -1, ArrowDown: 1 }[e.key]
-    if (!way) return
-    e.preventDefault()
-    if (e.altKey) {
-      const ids = group(doc), places = beside(doc).flatMap((d, i) => (ids.has(d.id) ? [i] : []))
-      const to = way < 0 ? places[0]! - 1 : places.at(-1)! + 2
-      return dispatch({ type: 'moveDocs', parentId: doc.parentId, ids, to: Math.max(0, Math.min(beside(doc).length, to)) })
-    }
-    const next = rows[rows.findIndex((r) => r.doc.id === doc.id) + way]?.doc
-    if (!next) return area.current!.feel.bounce(way < 0 ? -1 : 1)
-    dispatch({ type: 'show', id: next.id, mode: e.shiftKey ? 'range' : 'only' })
-    list.current!.querySelector<HTMLElement>(`[data-tab="${next.id}"] [data-name]`)?.focus()
+    moving.props.onKeyDown(e)
   }
 
   return (
@@ -170,7 +176,18 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
         indentNow.current = (depth) => Math.min(depth, most) * indent
         return (
         <ScrollArea ref={area} className="flex-1">
-          <ul ref={list} data-own-keys="arrows" className="relative flex flex-col px-2 pt-1">
+          {account && (
+            // (as a document's row is: its frame, its icon's size and place, where its words are)
+            <div className="px-2 pt-1">
+              <button type="button" id="shelf-open" onClick={onShelf} className={cn('group/row ease-out-soft text-foreground/75 hover:bg-accent hover:text-foreground focus-visible:ring-ring my-px flex min-h-9 w-full items-center rounded-md pr-1.5 text-left transition-[color,background-color,box-shadow] duration-300 outline-none hover:duration-100 focus-visible:ring-2')}>
+                <span className={cn('shrink-0', tree ? 'w-5' : 'w-2')} />
+                <span className="ml-1 grid size-4 shrink-0 place-items-center"><LibraryBig aria-hidden className="text-muted-foreground size-4" /></span>
+                <span className="min-w-0 flex-1 py-1 pl-2"><Fading>{t('shelf')}</Fading></span>
+                <span className="text-muted-foreground ml-1 grid size-6 shrink-0 place-items-center text-[11px] tabular-nums">{account.shelf.length || ''}</span>
+              </button>
+            </div>
+          )}
+          <ul {...moving.props} ref={(el) => { list.current = el; moving.props.ref(el) }} onKeyDown={keys} role="tree" aria-label={t('documents')} data-own-keys="arrows" className="relative flex flex-col px-2 pt-1 outline-none">
             <AnimatePresence initial={false} mode="popLayout">
               {rows.map(({ doc, guides, children }) => {
                 const on = shown.has(doc.id)
@@ -178,8 +195,9 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
                 const about = doc.missing ? t('missing') : doc.mergedFrom && t('mergedFrom', { names: doc.mergedFrom.join(', ') })
                 return (
                   <motion.li
-                    key={doc.id} data-tab={doc.id} layout="position" variants={fade} initial="hidden" animate="shown" exit="gone" transition={{ layout: transitions.move }}
-                    className="group/row flex shrink-0 items-stretch select-none"
+                    key={doc.id} {...moving.item(doc.id)} role="treeitem" aria-level={guides.length + 1} data-tab={doc.id} layout="position" variants={fade} initial="hidden" animate="shown" exit="gone" transition={{ layout: transitions.move }}
+                    // (the row shows what's picked, rounded, its colour easing in and out: not corecat's square under the whole line, guides and all)
+                    className="group/row relative flex shrink-0 items-stretch outline-none select-none data-[picked]:bg-transparent!"
                   >
                     {/* the tree's lines: past this one to those below it, and into this one */}
                     {guides.slice(-most).map((goesOn, i, seen) => {
@@ -195,7 +213,7 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
                       <div
                         data-row data-on={on}
                         className={cn(
-                          'ease-out-soft my-px flex min-h-9 min-w-0 flex-1 items-center rounded-md pr-1.5 transition-[color,background-color,box-shadow] duration-300 hover:duration-100 data-drop:bg-selected data-drop:inset-ring-2 data-drop:inset-ring-primary',
+                          'ease-out-soft my-px flex min-h-9 min-w-0 flex-1 items-center rounded-md pr-1.5 transition-[color,background-color,box-shadow] duration-300 hover:duration-100 data-drop:bg-selected data-drop:inset-ring-2 data-drop:inset-ring-primary data-drop-into:bg-selected data-drop-into:inset-ring-2 data-drop-into:inset-ring-primary',
                           on ? 'bg-selected' : 'hover:bg-accent', doc.missing ? 'text-muted-foreground opacity-60' : !on && 'text-foreground/75 hover:text-foreground',
                         )}
                       >
@@ -209,13 +227,19 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
                         ) : <span className={cn('shrink-0', tree ? 'w-5' : 'w-2')} />}
                         {/* what it is; with the pointer here, or several shown, a box to show it along with the others */}
                         <span className="ml-1 grid size-4 shrink-0 place-items-center *:[grid-area:1/1]">
+                          {/* (on the bookshelf: a cloud on the icon, or while it's on its way, syncing; each easing in and out, as it's put on or taken off) */}
+                          <AnimatePresence initial={false}>
+                            {doc.shelf && (movingOf(doc.shelf)
+                              ? <motion.span key="sync" data-syncing initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.base} className="relative z-1 size-[11px] translate-x-px translate-y-[3px] self-end justify-self-end"><Haloed icon={RefreshCw} label={t('shelfSyncing')} spin on={on && !doc.missing} /></motion.span>
+                              : <motion.span key="cloud" data-on-shelf initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.base} className="relative z-1 size-[11px] translate-x-px translate-y-[3px] self-end justify-self-end"><Haloed icon={Cloud} label={t('shelfOnServer')} on={on && !doc.missing} /></motion.span>)}
+                          </AnimatePresence>
                           <Icon
                             aria-hidden
                             className={cn('size-4 transition-[color,opacity] duration-200 ease-out group-hover/row:duration-75', on && !doc.missing ? 'text-primary' : 'text-muted-foreground', several ? 'opacity-0' : docs.length > 1 && 'group-hover/row:opacity-0')}
                           />
                           {docs.length > 1 && (
                             <Checkbox
-                              tabIndex={-1} checked={on} aria-label={t('showToo', { name: doc.name })} title={`${t('showTogether')} (Ctrl+Click)`} onCheckedChange={() => dispatch({ type: 'show', id: doc.id, mode: 'toggle' })}
+                              tabIndex={-1} checked={on} aria-label={t('showToo', { name: doc.name })} title={`${t('showTogether')} (Ctrl+Click)`} onCheckedChange={() => picking.toggle(doc.id)}
                               // (easier to hit than it's big)
                               className={cn('relative transition-opacity duration-200 ease-out group-hover/row:duration-75 after:absolute after:-inset-2', !several && 'opacity-0 group-hover/row:opacity-100')}
                             />
@@ -230,19 +254,16 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
                             />
                           </div>
                         ) : (
-                        <button
-                          type="button" data-name title={about ? `${doc.name}\n${about}` : doc.name} aria-current={on}
-                          onPointerDown={(e) => down(e, doc)} onKeyDown={(e) => keys(e, doc, children)}
-                          // (the pointer's clicks are handled above; this one is the keyboard's)
-                          onClick={(e) => { if (e.detail === 0) dispatch({ type: 'show', id: doc.id, mode: 'only' }) }}
-                          className="focus-visible:ring-ring flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md py-1 pl-2 text-left outline-none focus-visible:ring-2"
+                        <span
+                          data-name title={about ? `${doc.name}\n${about}` : doc.name} aria-current={on}
+                          className="flex min-w-0 flex-1 cursor-default items-center gap-2 self-stretch rounded-md py-1 pl-2 text-left"
                         >
                           <span className="min-w-0 flex-1">
                             <Fading>{doc.name}</Fading>
                             {about && <span className="text-muted-foreground block truncate text-[11px] leading-tight">{about}</span>}
                           </span>
                           {isDirty(doc) && !doc.missing && <span role="img" aria-label={t('unsaved')} title={t('unsaved')} className="bg-primary size-1.5 shrink-0 rounded-full" />}
-                        </button>
+                        </span>
                         )}
                         {/* (the count gives its place to the button; it's over it, though not seen, so it lets the pointer through) */}
                         <span className="ml-1 grid size-6 shrink-0 place-items-center *:[grid-area:1/1]">
@@ -259,6 +280,7 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
                         </span>
                       </div>
                     </ActionMenu>
+                    {doc.shelf && <Progress id={doc.shelf} />}
                   </motion.li>
                 )
               })}

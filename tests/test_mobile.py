@@ -119,6 +119,7 @@ with editor(TABLET) as ed:
     # (not held: it scrolls, and nothing's moved)
     x, y = middle(pages.nth(0).bounding_box()); f.drag([[(x, y), (x, y - 200)]]); ed.order(*'ABCD')
     one, three = pages.nth(0).bounding_box(), pages.nth(2).bounding_box()
-    f.drag([[middle(one), (three['x'] + three['width'] - 4, three['y'] + three['height'] / 2)]], hold=550, steps=20); ed.order(*'BCAD')
+    # (the others making room as it's carried, as in every list: C's left half, where it is then, is before C)
+    f.drag([[middle(one), (three['x'] + 8, three['y'] + three['height'] / 2)]], hold=550, steps=20); ed.order(*'BCAD')
     # (its menu while it's still held, not once it's let go of)
     x, y = middle(pages.nth(3).bounding_box()); f.send('touchStart', [(x, y)]); page.wait_for_timeout(700); expect(page.get_by_role('menu')).to_be_visible(); f.send('touchEnd', []); page.wait_for_timeout(300); expect(page.get_by_role('menu')).to_be_visible(); shot(page, 'tablet-menu'); page.keyboard.press('Escape')

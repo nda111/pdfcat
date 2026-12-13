@@ -1,5 +1,5 @@
-import { Button } from '@pdfcat/ui/components/button'
-import { pop } from '@pdfcat/ui/motion'
+import { Button } from '@corecat/ui/components/button'
+import { pop } from '@corecat/ui/motion'
 import { RotateCcw, RotateCw } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'

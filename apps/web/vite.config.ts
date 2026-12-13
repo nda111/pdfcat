@@ -5,15 +5,18 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import corecatUi from '@corecat/ui/vite'
 import { defineConfig, type Plugin } from 'vite'
 
 // The published page may connect nowhere but its own site, and to where references are looked up (see src/references/lookup.ts; only
-// when that's asked for): the files opened in it can't leave the browser.
+// when that's asked for): the files opened in it can't leave the browser. The one frame of another site it puts in is the hub (src/hub.ts:
+// the user's CSW Studio server is reached through it, by messages, never by this page itself): hubcat.ghyeok.com, or at a server's own
+// site the hub that site names, an address not known as this is built (https:). (And a hub on this computer, for the tests: *.localhost)
 // (Only in the build: the dev server's live reload needs scripts and connections this forbids.)
 const CSP = [
   "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:", "font-src 'self' blob: data:", "connect-src 'self' blob: https://api.crossref.org https://api.datacite.org https://api.semanticscholar.org", "worker-src 'self' blob:",
-  "frame-src 'self' blob:", "object-src 'none'", "base-uri 'self'", "form-action 'none'",
+  "frame-src 'self' blob: https: http://*.localhost:*", "object-src 'none'", "base-uri 'self'", "form-action 'none'",
 ].join('; ')
 
 const csp: Plugin = {
@@ -31,7 +34,7 @@ const offline: Plugin = {
   generateBundle(_, bundle) {
     // (the text reader's engine is fetched packed, from ocr/)
     for (const file of Object.keys(bundle)) if (/ort-wasm.*\.wasm$/.test(file)) delete bundle[file]
-    const core = ['./', 'privacy.html', 'app.webmanifest', 'logo.svg', ...Object.keys(bundle).filter((f) => /\.(m?js|css)$/.test(f))]
+    const core = ['./', 'privacy.html', 'app.webmanifest', 'logo.svg', 'app-logo.js', ...Object.keys(bundle).filter((f) => /\.(m?js|css)$/.test(f))]
     this.emitFile({ type: 'asset', fileName: 'offline.js', source: readFileSync(here('src/offline.js'), 'utf8').replace('__VERSION__', createHash('sha256').update(core.join()).update(String(Date.now())).digest('hex').slice(0, 12)).replace('__CORE__', JSON.stringify(core)) })
   },
 }
@@ -86,10 +89,13 @@ function note(dir: string, name: string) {
   const there = realpathSync(`${at}/node_modules/${name}`), about = JSON.parse(readFileSync(`${there}/package.json`, 'utf8')) as Package, key = `${about.name} ${about.version}`
   if (notices.has(key)) return
   const texts = readdirSync(there, { withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name).filter((f) => /^(licen[cs]e|copying|notice)/i.test(f) && !/\.(js|ts|json)$/i.test(f)).map((f) => readFileSync(`${there}/${f}`, 'utf8').trim())
-  notices.set(key, name.startsWith('@pdfcat/') ? '' : `${key}${about.license ? ` (${about.license})` : ''}\n\n${texts.join('\n\n')}`)
+  notices.set(key, name.startsWith('@corecat/') ? '' : `${key}${about.license ? ` (${about.license})` : ''}\n\n${texts.join('\n\n')}`)
   for (const next of Object.keys(about.dependencies ?? {})) note(there, next)
 }
 for (const name of Object.keys((JSON.parse(readFileSync(here('package.json'), 'utf8')) as Package).dependencies ?? {})) note(here('.'), name)
+// (the fonts corecat keeps: every page's letters)
+const fonts = realpathSync(['.', '..', '../..'].map((up) => here(`${up}/node_modules/@corecat/ui`)).find((at) => existsSync(at))!) + '/src/fonts'
+notices.set('fonts', [['archivo', 'Archivo: Latin letters'], ['pretendard', 'Pretendard: Korean']].map(([dir, what]) => `${what} (OFL-1.1)\n\n${readFileSync(`${fonts}/${dir}/OFL.txt`, 'utf8').trim()}`).join('\n\n'))
 for (const dir of ['wasm', 'standard_fonts', 'iccs', 'cmaps']) for (const f of readdirSync(`${pdfjs}/${dir}`).filter((f) => /^LICENSE/.test(f))) notices.set(`pdfjs-dist ${dir}/${f}`, `pdfjs-dist: ${dir}/${f}\n\n${readFileSync(`${pdfjs}/${dir}/${f}`, 'utf8').trim()}`)
 notices.set('paddleocr', `PP-OCR models: PP-OCRv6_small_det, korean_PP-OCRv5_mobile_rec (Apache-2.0)\n\nhttps://github.com/PaddlePaddle/PaddleOCR, by the PaddlePaddle authors. The files are as published, but packed (gzip).\n\n${readFileSync(here('models/LICENSE'), 'utf8').trim()}`)
 notices.set('frequencywords', 'Word frequencies, Korean and English, which corrections of text read in scans are chosen by (CC-BY-SA-4.0)\\n\\nhttps://github.com/hermitdave/FrequencyWords, by Hermit Dave, from OpenSubtitles (http://www.opensubtitles.org). Licensed under the Creative Commons Attribution-ShareAlike 4.0 International License: https://creativecommons.org/licenses/by-sa/4.0/. models/words.txt is the 50,000 most frequent words of each, as they are.')
@@ -102,11 +108,12 @@ const told = `THIRD-PARTY NOTICES\n\npdfcat is made with the software, fonts and
 for (const to of [here('../../THIRD_PARTY_NOTICES.txt'), here('public/licenses.txt')]) if (!existsSync(to) || readFileSync(to, 'utf8') !== told) writeFileSync(to, told)
 
 export default defineConfig({
-  define: { __OCR__: JSON.stringify(ocr), __VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8')).version), __BUILT__: JSON.stringify(new Date().toISOString()) },
+  define: { __OCR__: JSON.stringify(ocr), __VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version), __BUILT__: JSON.stringify(new Date().toISOString()) },
   worker: { format: 'es' },
   build: { rollupOptions: { input: [here('index.html'), here('privacy.html')] } },
   base: './', // works at a domain's root and under /pdfcat/ alike
-  plugins: [react(), tailwindcss(), csp, offline],
+  // (corecatUi first: React loaded once, the app's; and corecat's loading between pages in each)
+  plugins: [corecatUi(), react(), tailwindcss(), csp, offline],
   // (found only once a file is saved, it would be prepared then, and the page loaded again: the changes lost)
   optimizeDeps: { exclude: ['@okathira/ghostpdl-wasm', 'zxing-wasm', 'onnxruntime-web'], include: ['@cantoo/pdf-lib', 'fflate', '@embedpdf/pdfium', 'pptxgenjs', 'marked', 'docx-preview', '@aiden0z/pptx-renderer', 'echarts/core', 'echarts/renderers', 'jszip', 'numfmt', 'path-bool', 'node-forge', '@noble/post-quantum/ml-kem.js', '@noble/hashes/scrypt.js', '@noble/hashes/hkdf.js', '@noble/hashes/sha2.js'] },
   server: { port: 5173, strictPort: true }, // (the extension's development build opens this address)

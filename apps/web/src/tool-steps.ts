@@ -1,4 +1,4 @@
-import { keyOf } from '@pdfcat/ui/lib/keys'
+import { keyOf } from '@corecat/ui/lib/keys'
 import { useEffect, useRef } from 'react'
 
 type Step<T> = { value: T; what: string; time: number }

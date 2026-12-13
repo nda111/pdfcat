@@ -1,12 +1,13 @@
-import { Button } from '@pdfcat/ui/components/button'
-import { Select } from '@pdfcat/ui/components/select'
-import { ColorPicker } from '@pdfcat/ui/components/color-picker'
-import { Input } from '@pdfcat/ui/components/input'
-import { Segmented } from '@pdfcat/ui/components/segmented'
-import { Slider } from '@pdfcat/ui/components/slider'
-import { tryColor } from '@pdfcat/ui/lib/color'
-import { press } from '@pdfcat/ui/lib/press'
-import { fade } from '@pdfcat/ui/motion'
+import { Button } from '@corecat/ui/components/button'
+import { Select } from '@corecat/ui/components/select'
+import { ColorPicker } from '@corecat/ui/components/color-picker'
+import { Input } from '@corecat/ui/components/input'
+import { NumberInput } from '@corecat/ui/components/number-input'
+import { Segmented } from '@corecat/ui/components/segmented'
+import { Slider } from '@corecat/ui/components/slider'
+import { tryColor } from '@corecat/ui/lib/color'
+import { press } from '@corecat/ui/lib/press'
+import { fade } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { ChevronDown, Grid3x3, ImageUp, Image as ImageIcon, Layers2, ListRestart, Trash2, Type } from 'lucide-react'
 import { motion } from 'motion/react'
@@ -259,10 +260,7 @@ export function NumberingFields({ value, onChange }: { value: Numbering; onChang
       </div>
       <Select label={t('format')} value={value.format} options={FORMATS.map((f) => ({ value: f, label: labelOf(f, { n: 1, of: 12 }) }))} onChange={(format) => onChange({ ...value, format })} className="h-8 text-sm" />
       <Field label={t('numberStart')}>
-        <Input
-          aria-label={t('numberStart')} type="number" min={0} max={99999} value={value.start} className="h-8 w-18"
-          onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isInteger(n) && n >= 0 && n < 100_000) onChange({ ...value, start: n }) }}
-        />
+        <NumberInput label={t('numberStart')} min={0} max={99999} value={value.start} className="h-8 w-20" onChange={(start) => { if (Number.isInteger(start)) onChange({ ...value, start }) }} />
       </Field>
       <Field label={t('markSize')}><Slider label={t('markSize')} min={6} max={24} value={value.size} onChange={(size) => onChange({ ...value, size })} className="w-20" /></Field>
       <Field label={t('numberMargin')}><Slider label={t('numberMargin')} min={10} max={100} value={value.margin ?? NUMBERING.margin!} onChange={(margin) => onChange({ ...value, margin })} className="w-20" /></Field>

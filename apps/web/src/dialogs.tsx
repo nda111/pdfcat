@@ -1,11 +1,11 @@
-import { Button } from '@pdfcat/ui/components/button'
-import { Checkbox } from '@pdfcat/ui/components/checkbox'
-import { CopyBox } from '@pdfcat/ui/components/copy-box'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@pdfcat/ui/components/dialog'
-import { Grows } from '@pdfcat/ui/components/grows'
-import { Input } from '@pdfcat/ui/components/input'
-import { Radio } from '@pdfcat/ui/components/radio'
-import { SortableList } from '@pdfcat/ui/components/sortable-list'
+import { Button } from '@corecat/ui/components/button'
+import { Checkbox } from '@corecat/ui/components/checkbox'
+import { CopyBox } from '@corecat/ui/components/copy-box'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
+import { Grows } from '@corecat/ui/components/grows'
+import { Input } from '@corecat/ui/components/input'
+import { Radio } from '@corecat/ui/components/radio'
+import { Ordered } from './Ordered'
 import { cn } from 'cn'
 import { Archive, FileImage, FileText, ImagePlus, Images, Plus, Spline, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -138,18 +138,18 @@ function MergeForm({ docs, shown, onClose, onMerge }: Omit<MergeProps, 'open'>) 
   const merging = order.filter((d) => chosen.has(d.id))
   return (
     <form className="flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (merging.length > 1 && name.trim()) onMerge(merging, name.trim()) }}>
-      <SortableList items={order} onChange={setOrder} handleLabel={(doc) => t('reorder', { name: doc.name })} className="max-h-72">
+      <Ordered items={order} keyOf={(doc) => doc.id} onChange={setOrder} label={t('merge')} className="max-h-72">
         {(doc) => (
-          <label className="flex min-w-0 flex-1 items-center gap-2 py-1">
+          <span title={t('reorder', { name: doc.name })} className="flex min-w-0 flex-1 items-center gap-2 py-1">
             <Checkbox
               aria-label={doc.name} checked={chosen.has(doc.id)}
               onCheckedChange={(on) => setChosen(new Set(on ? [...chosen, doc.id] : [...chosen].filter((id) => id !== doc.id)))}
             />
             <span className={cn('truncate transition-opacity duration-200', !chosen.has(doc.id) && 'opacity-50')}>{doc.name}</span>
             <span className="text-muted-foreground ml-auto shrink-0 text-xs">{t('pageCount', { n: String(doc.pages.length) })}</span>
-          </label>
+          </span>
         )}
-      </SortableList>
+      </Ordered>
       <label className="flex items-center gap-3">
         <span className="shrink-0">{t('name')}</span>
         <Input value={name} onChange={(e) => setName(e.target.value)} />
@@ -202,7 +202,7 @@ export function ImagesDialog({ images, over, onChange, onAdd, onClose, onMake }:
       <form className="flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (which.length) onMake(which, layout, ocr, scan ? tone : null) }}>
         <div className="relative">
         {which.length > 0 && (
-          <SortableList items={which} onChange={onChange} handleLabel={({ file }) => t('reorder', { name: file.name })} className="max-h-80">
+          <Ordered items={which} keyOf={(i) => i.id} onChange={onChange} label={t('imagesToPdf')} className="max-h-80">
             {({ id, file, edges }) => (
               <>
                 {scan ? <ScanThumb file={file} edges={edges} tone={tone} /> : <Thumb file={file} />}
@@ -211,7 +211,7 @@ export function ImagesDialog({ images, over, onChange, onAdd, onClose, onMake }:
                 <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/25" aria-label={t('removeItem', { name: file.name })} onClick={() => onChange(which.filter((i) => i.id !== id))}><X /></Button>
               </>
             )}
-          </SortableList>
+          </Ordered>
         )}
         {!which.length && <div className="h-24" />}
         <AnimatePresence>

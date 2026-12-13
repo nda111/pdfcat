@@ -1,12 +1,12 @@
 {
   "name": "pdfcat",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/*",
-    "apps/*"
+    "apps/web",
+    "apps/extension"
   ],
   "scripts": {
     "dev": "npm run dev -w @pdfcat/web",

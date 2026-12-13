@@ -20,7 +20,7 @@ with editor() as ed:
     page.get_by_role('option', name='1 페이지', exact=True).click(); page.keyboard.press('Delete'); page.wait_for_timeout(500)
     a = opened(button('뷰어로 열기').click); v = a.v; expect(a.sections).to_have_count(11); expect(v).to_have_title('책.pdf'); assert '#view/' in v.url and names() == ['둘.pdf', '책.pdf']; expect(v.get_by_role('group', name='페이지 보기의 크기').get_by_role('textbox', name='배율')).to_have_value('100'); assert abs(a.preview.first.bounding_box()['width'] - 400) < 2  # (300 pt, as big as on paper)
     for name in ('페이지 자르기', '나누기', '페이지 삭제', '뷰어로 열기'): expect(v.get_by_role('button', name=name, exact=True)).to_have_count(0)
-    a.preview.first.click(button='right', position={'x': 20, 'y': 60}); said = ' '.join(v.get_by_role('menuitem').all_text_contents()); assert '마크업' in said and '시계 방향' not in said and '삭제' not in said, said; v.keyboard.press('Escape'); shot(v, 'viewer')
+    a.preview.first.click(button='right', position={'x': 20, 'y': 60}); said = ' '.join(v.get_by_role('menuitem').all_text_contents()); assert '마크업' in said and '시계 방향' not in said and '삭제' not in said, said; v.keyboard.press('Escape'); expect(v.get_by_role('menu')).to_have_count(0); shot(v, 'viewer')
 
     # a section, a page's number, the keys
     a.sections.nth(6).click(); a.at(7); expect(v.locator('[data-outline][aria-current=true]')).to_contain_text('mark-H'); a.go(3); v.evaluate('document.activeElement.blur()'); v.keyboard.press('ArrowRight'); a.at(4)
@@ -42,7 +42,7 @@ with editor() as ed:
     v.get_by_role('button', name='편집기에서 열기').click(); expect(page.locator('[data-tab]')).to_have_count(3); assert names()[-1] == '책.pdf' and len(ctx.pages) <= 4, names(); page.bring_to_front(); expect(page.get_by_role('img', name='저장 안 됨')).to_have_count(2)
 
     # opened for a file, it says that it's waiting for that, not that there's none; only once none comes
-    c = Viewer(ctx.new_page()); c.v.goto(f'{home}#view/nobody-has-it'); expect(c.v.get_by_text('PDF를 여는 중')).to_be_visible(); expect(c.v.get_by_role('heading', name='읽을 PDF를 여세요')).to_have_count(0); expect(c.v.get_by_role('heading', name='읽을 PDF를 여세요')).to_be_visible(timeout=9000); c.v.close()
+    c = Viewer(ctx.new_page()); c.v.goto(f'{home}#view/nobody-has-it'); expect(c.v.get_by_role('status', name='PDF를 여는 중…')).to_be_visible(); expect(c.v.locator('.corecat-loading')).to_have_text(''); expect(c.v.get_by_role('heading', name='읽을 PDF를 여세요')).to_have_count(0); expect(c.v.get_by_role('heading', name='읽을 PDF를 여세요')).to_be_visible(timeout=9000); c.v.close()
 
     # a viewer with nothing in it, without the editor or the extension; other files there are tabs
     e = Viewer(ctx.new_page()); e.v.goto(f'{home}#view'); expect(e.v.get_by_role('heading', name='읽을 PDF를 여세요')).to_be_visible(); expect(e.v.get_by_text('먼저 내려받아 여세요')).to_be_visible(); shot(e.v, 'viewer-empty')

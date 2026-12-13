@@ -1,15 +1,18 @@
-import { ActionMenu, type MenuItem } from '@pdfcat/ui/components/action-menu'
-import { Button } from '@pdfcat/ui/components/button'
-import { Checkbox } from '@pdfcat/ui/components/checkbox'
-import { Dialog, DialogContent, DialogTitle } from '@pdfcat/ui/components/dialog'
-import { Input } from '@pdfcat/ui/components/input'
-import { Radio } from '@pdfcat/ui/components/radio'
-import { ScrollArea } from '@pdfcat/ui/components/scroll-area'
+import { ActionMenu, type MenuItem } from '@corecat/ui/components/action-menu'
+import { Button } from '@corecat/ui/components/button'
+import { Checkbox } from '@corecat/ui/components/checkbox'
+import { Dialog, DialogContent, DialogTitle } from '@corecat/ui/components/dialog'
+import { Input } from '@corecat/ui/components/input'
+import { Radio } from '@corecat/ui/components/radio'
+import { ScrollArea } from '@corecat/ui/components/scroll-area'
 import { cn } from 'cn'
-import { transitions } from '@pdfcat/ui/motion'
+import { transitions } from '@corecat/ui/motion'
 import { Copy, Download, FilePlus2, PencilLine, Play, Plus, Redo2, SquareFunction, Trash2, Undo2, Upload, X } from 'lucide-react'
-import { AnimatePresence, motion, Reorder } from 'motion/react'
-import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { createDrag } from '@corecat/ui/lib/drag'
+import { useList } from '@corecat/ui/lib/list'
+import { createSelection, keysOf } from '@corecat/ui/lib/selection'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { toast } from 'sonner'
 import { Blocks } from './Blocks'
 import type { OpenDocument } from './documents'
@@ -19,6 +22,10 @@ import { doing, asText, check, fromText, keepPipelines, keptPipelines, type Pipe
 import { download } from './pdf/save'
 import { closeSource, LockedError, openSource } from './pdf/source'
 import { useToolSteps, useUndoKeys } from './tool-steps'
+
+// The saved pipelines' list, as every list is (corecat's useList: 52_v2_lists_rule.md): a click opens one, Ctrl and Shift pick, a box on
+// its empty space picks, the keys too; dragged (or Alt+arrow), it's put in order
+const lined = createSelection('pipelines'), carried = createDrag<{ ids: string[] }>()
 
 /** `files`: those that aren't open here; `makes`: how many files come of it */
 export type Run = { pipeline: Pipeline; all: Pipeline[]; documents: OpenDocument[]; files: File[]; to: 'files' | 'editor'; makes: number }
@@ -45,22 +52,20 @@ function Form({ docs, shown, onClose, onRun }: Props & { docs: OpenDocument[] })
   const [all, setAll] = useState(() => { const kept = keptPipelines(); return kept.length ? kept : [fresh([])] }), [id, setId] = useState(all[0]!.id), now = all.find((p) => p.id === id) ?? all[0]!
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(docs.filter((d) => shown.has(d.id)).map((d) => d.id))), [files, setFiles] = useState<Given[]>([]), [to, setTo] = useState<Run['to']>('files'), some = docs.filter((d) => chosen.has(d.id)), [over, setOver] = useState(false)
   // (each change is a step; a word typed, or a slider dragged, is one)
-  const keeps = (next: Pipeline[]) => { setAll(next); keepPipelines(next) }, steps = useToolSteps(true, { all, id }, (to) => { keeps(to.all); setId(to.all.some((p) => p.id === to.id) ? to.id : to.all[0]!.id); setPicked(new Set()) })
+  const keeps = (next: Pipeline[]) => { setAll(next); keepPipelines(next) }, steps = useToolSteps(true, { all, id }, (to) => { keeps(to.all); setId(to.all.some((p) => p.id === to.id) ? to.id : to.all[0]!.id); setPicked([]) })
   const put = (next: Pipeline[], what = '') => { steps.note(what); keeps(next) }, change = (to: Partial<Pipeline>, what = '') => put(all.map((p) => (p.id === now.id ? { ...p, ...to } : p)), what && `${now.id} ${what}`)
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set()), those = all.filter((p) => picked.has(p.id))
-  // Several, as in a list of files: with Shift all from the last one to this, with Ctrl this one too
-  const from = useRef(id), shift = useRef(false)
-  const upTo = (to: string) => { const a = Math.max(0, all.findIndex((p) => p.id === from.current)), b = all.findIndex((p) => p.id === to); return all.slice(Math.min(a, b), Math.max(a, b) + 1).map((p) => p.id) }
-  const pick = (to: string, on: boolean) => { const some = shift.current ? upTo(to) : [to]; setPicked(new Set(on ? [...picked, ...some] : [...picked].filter((o) => !some.includes(o)))); from.current = to }
-  const turnTo = (e: MouseEvent, to: string) => {
-    if (e.shiftKey) return setPicked(new Set(upTo(to)))
-    if (e.ctrlKey || e.metaKey) pick(to, !picked.has(to))
-    else setId(to)
-    from.current = to
-  }
-  // Put in order by hand: however far it's dragged, that's one step
-  const dragged = useRef(false), moves = useRef(false)
-  const reorder = (ids: string[]) => { if (!moves.current) steps.note(''); moves.current = true; keeps(ids.map((i) => all.find((p) => p.id === i)!)) }
+  const picked = lined.use(), those = all.filter((p) => picked.has(p.id)), setPicked = (ids: Iterable<string>) => lined.set(ids)
+  useEffect(() => () => lined.clear(), [])
+  const order = all.map((p) => p.id)
+  // (opened: where a Shift-click's range is from, as in a list of files)
+  const open = (to: string) => { setId(to); lined.set(lined.get(), to) }
+  // Put in order by hand (dragged, or Alt+arrow): one step each
+  const list = useList({
+    drag: carried, pick: lined, id: 'pipelines', keys: order, click: 'open', onOpen: open, controls: '[role=checkbox]', scroller: () => nav.current?.querySelector<HTMLElement>('[data-slot=scroll-area-viewport]') ?? null,
+    payload: (ids) => ({ ids }),
+    onMove: ({ ids }, to) => { const rest = all.filter((p) => !ids.includes(p.id)); put(rest.toSpliced(to.index, 0, ...ids.map((i) => all.find((p) => p.id === i)!))) },
+  })
+  const nav = useRef<HTMLElement>(null)
   const twinOf = (p: Pipeline) => { const twin = fromText(asText([p], [p])); if (twin) { put(all.toSpliced(all.indexOf(p) + 1, 0, { ...twin[0]!, name: `${p.name} 2`.slice(0, 60) })); setId(twin[0]!.id) } }, title = useRef<HTMLInputElement>(null)
   const menuFor = (p: Pipeline): MenuItem[][] => {
     const some = picked.has(p.id) && those.length > 1 ? those : [p], several = some.length > 1
@@ -120,34 +125,38 @@ function Form({ docs, shown, onClose, onRun }: Props & { docs: OpenDocument[] })
         <Button variant="ghost" size="icon-sm" aria-label={t('closeIt')} title={t('closeIt')} onClick={onClose}><X /></Button>
       </header>
       <div className="flex min-h-0 flex-1">
-        <nav aria-label={t('pipelineOthers')} className="bg-muted/50 flex w-44 shrink-0 flex-col border-r">
+        <nav ref={nav} aria-label={t('pipelineOthers')} className="bg-muted/50 flex w-44 shrink-0 flex-col border-r">
           <ScrollArea slim className="flex-1">
-            <Reorder.Group as="div" axis="y" values={all.map((p) => p.id)} onReorder={reorder} className="flex flex-col gap-0.5 overflow-clip p-2">
+            <div {...list.props} aria-label={t('pipelineOthers')} className="flex flex-col gap-0.5 p-2 outline-none" onKeyDown={(e) => {
+              // (Delete: those picked, or the one the keys are at)
+              if (e.key === 'Delete') { const at = lined.cursor(), some = those.length ? those : all.filter((p) => p.id === at); if (some.length) { e.preventDefault(); drop(some) } return }
+              list.props.onKeyDown(e)
+            }}>
               <AnimatePresence initial={false}>
                 {all.map((p) => (
                   <ActionMenu key={p.id} groups={menuFor(p)}>
-                  <Reorder.Item
-                    as="div" value={p.id} data-pipeline-row={p.name} whileDrag={{ boxShadow: '0 6px 18px rgb(0 0 0 / .18)', zIndex: 1 }} onDragStart={() => { dragged.current = true; moves.current = false }} onDragEnd={() => setTimeout(() => { dragged.current = false })}
-                    initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ ...transitions.base, layout: transitions.move }}
-                    className={cn('group/row relative flex min-w-0 shrink-0 items-center overflow-hidden rounded-md transition-colors duration-200', p.id === now.id ? 'bg-selected text-primary font-medium' : 'hover:bg-accent')}
+                  <motion.div
+                    {...list.item(p.id)} data-pipeline-row={p.name} aria-current={p.id === now.id} title={t('pipeRowKeys')}
+                    initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={transitions.base}
+                    className={cn('group/row relative flex min-w-0 shrink-0 cursor-default items-center overflow-hidden rounded-md transition-colors duration-200 select-none', p.id === now.id ? 'text-primary font-medium' : 'hover:bg-accent', p.id === now.id && !picked.has(p.id) && 'bg-selected')}
                   >
                     {/* (its sign, or a box to pick several by, once the pointer's there or one is) */}
                     <span className="relative ml-2.5 grid size-4 shrink-0 place-items-center">
                       <SquareFunction aria-hidden className={cn('size-4 transition-opacity duration-150 group-hover/row:opacity-0', picked.size > 0 && 'opacity-0')} />
-                      <Checkbox aria-label={t('pipePick', { name: p.name })} checked={picked.has(p.id)} onClickCapture={(e) => { shift.current = e.shiftKey }} onCheckedChange={(on) => pick(p.id, on === true)} className={cn('bg-card absolute inset-0 transition-opacity duration-150 group-hover/row:opacity-100 focus-visible:opacity-100', !picked.size && 'opacity-0')} />
+                      <Checkbox aria-label={t('pipePick', { name: p.name })} checked={picked.has(p.id)} onClick={(e) => { e.preventDefault(); if (e.shiftKey) lined.click(p.id, { ...keysOf(e), ctrl: true }, order); else lined.toggle(p.id) }} className={cn('bg-card absolute inset-0 transition-opacity duration-150 group-hover/row:opacity-100 focus-visible:opacity-100', !picked.size && 'opacity-0')} />
                     </span>
-                    <button type="button" aria-current={p.id === now.id} title={t('pipeRowKeys')} onClick={(e) => { if (dragged.current) return; shift.current = false; turnTo(e, p.id) }} onKeyDown={(e) => { const way = e.altKey ? ({ ArrowUp: -1, ArrowDown: 1 } as Record<string, number>)[e.key] : undefined, at = all.indexOf(p); if (way && all[at + way]) { e.preventDefault(); put(all.toSpliced(at, 1).toSpliced(at + way, 0, p)) } else if (e.key === 'Delete') { e.preventDefault(); drop(picked.has(p.id) ? those : [p]) } }} className="focus-visible:ring-ring/50 min-w-0 select-none flex-1 truncate rounded-md px-2 py-2 text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-inset">{p.name || '–'}</button>
-                  </Reorder.Item>
+                    <span className="min-w-0 flex-1 truncate px-2 py-2 text-left text-sm">{p.name || '–'}</span>
+                  </motion.div>
                   </ActionMenu>
                 ))}
               </AnimatePresence>
-            </Reorder.Group>
+            </div>
           </ScrollArea>
           <AnimatePresence initial={false}>
             {those.length > 0 && (
               <motion.div key="picked" data-picked-pipelines initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={transitions.base} className="shrink-0 overflow-hidden border-t">
                 <div className="flex items-center gap-0.5 p-2 text-xs">
-                  <label className="flex cursor-pointer items-center gap-2 pl-0.5"><Checkbox aria-label={t('selectAll')} checked={those.length === all.length ? true : 'indeterminate'} onCheckedChange={() => setPicked(new Set(those.length === all.length ? [] : all.map((p) => p.id)))} /> {t('pipePicked', { n: n(those.length) })}</label>
+                  <label className="flex cursor-pointer items-center gap-2 pl-0.5"><Checkbox aria-label={t('selectAll')} checked={those.length === all.length ? true : 'indeterminate'} onCheckedChange={() => setPicked(those.length === all.length ? [] : order)} /> {t('pipePicked', { n: n(those.length) })}</label>
                   <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={t('pipeExportPicked')} title={t('pipeExportPicked')} onClick={() => give(those)}><Download /></Button>
                   <Button variant="ghost" size="icon-sm" aria-label={t('pipeDeletePicked')} title={t('pipeDeletePicked')} onClick={() => drop(those)}><Trash2 /></Button>
                 </div>

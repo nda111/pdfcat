@@ -1,9 +1,18 @@
-# A release, for a tag v*: the extension's ZIP for the Chrome Web Store, attached to it, with the notes in .github/release-notes/<tag>.md
 name: Release
 
+# pdfcat's release files: the extension's store zip and the server plugin's wheel (pdfcat-server, with pdfcat's build in it, for a
+# server's own site). Run by hand: built and tested only (publish left off). A vX.Y.Z tag pushed: both on the tag's GitHub release, its
+# notes the version's section of CHANGELOG.md. hubcat bundles the plugin: after a release, write hubcat a task to move its pdfcat-server
+# pin. corecat comes from its release files (the URLs in package.json and pyproject.toml).
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish (the files on the tag release)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -11,21 +20,50 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish == true }}
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - name: The tag is the version
+      - name: Install
         run: |
-          for file in package.json apps/web/package.json apps/extension/package.json; do
-            test "v$(node -p "require('./$file').version")" = "$GITHUB_REF_NAME" || { echo "$file is not $GITHUB_REF_NAME"; exit 1; }
-          done
+          npm ci
+          uv sync --frozen
+      - name: Version (the repository's package.json)
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: The tag is the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "v${{ steps.version.outputs.version }}" = "$GITHUB_REF_NAME"
       - run: npm run typecheck
-      - run: npm run zip -w @pdfcat/extension
-      - name: The release
+      - name: pdfcat, built (for the plugin's wheel)
+        run: npm run build -w @pdfcat/web
+      - name: The extension's store zip
+        run: npm run zip -w @pdfcat/extension
+      - name: The plugin, in a CSW Studio server
+        run: uv run --frozen python tests/test_plugin.py
+      - name: The plugin's wheel
+        run: uv build --wheel apps/plugin -o dist
+      - name: The release's notes (CHANGELOG.md's section for this version)
+        run: |
+          v='${{ steps.version.outputs.version }}'
+          awk -v v="$v" '$0 ~ "^## "v"( |$)" {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
+          test -s notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdfcat-${{ steps.version.outputs.version }}
+          path: |
+            apps/extension/.output/*-chrome.zip
+            dist/*.whl
+            notes.md
+      - name: On the tag's release
+        if: env.PUBLISH == 'true' && startsWith(github.ref, 'refs/tags/v')
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" apps/extension/.output/*-chrome.zip --title "$GITHUB_REF_NAME" --notes-file ".github/release-notes/$GITHUB_REF_NAME.md"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" apps/extension/.output/*-chrome.zip dist/*.whl --clobber \
+            || gh release create "${GITHUB_REF_NAME}" apps/extension/.output/*-chrome.zip dist/*.whl --title "pdfcat ${GITHUB_REF_NAME}" --notes-file notes.md

@@ -1,25 +1,28 @@
 import { NO_EXTENSIONS } from './compact'
-import { ButtonMenu } from '@pdfcat/ui/components/button-menu'
-import { Button } from '@pdfcat/ui/components/button'
-import { Segmented } from '@pdfcat/ui/components/segmented'
-import { BookOpen, ChevronLeft, ChevronRight, File as OnePage, FileUp, Link2, Moon, NotebookText, Plus, RotateCcw, RotateCw, Sun, SunDim } from 'lucide-react'
+import { ButtonMenu } from '@corecat/ui/components/button-menu'
+import { Button } from '@corecat/ui/components/button'
+import { Segmented } from '@corecat/ui/components/segmented'
+import { BookOpen, ChevronLeft, ChevronRight, File as OnePage, FileUp, LibraryBig, Link2, Moon, NotebookText, Plus, RotateCcw, RotateCw, Sun, SunDim } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Fading } from './Fading'
 import type { OpenDocument } from './documents'
 import { t } from './i18n'
 import { usePageInSight, type Paper, type Spread } from './reading'
 
-export type More = { file: () => void; address: () => void }
+/** The viewer's +: a file from this computer; from the bookshelf (connected); a PDF at an address (with the extension) */
+export type More = { file: () => void; address: () => void; shelf?: () => void }
 /** Another file beside what's read: one of this computer's, or one on the web */
 // (where the browser takes no extension, which reads one from the web, it's only one of the device's)
-export const OpenMore = ({ more, size, className }: { more: More; size: 'icon-xs' | 'icon-sm'; className?: string }) => NO_EXTENSIONS ? (
-  <Button variant="ghost" size={size} className={className} aria-label={t('open')} title={t('open')} onClick={more.file}><Plus /></Button>
-) : (
-  <ButtonMenu label={t('viewerTabOpen')} items={[{ label: t('open'), icon: FileUp, shortcut: 'Ctrl+O', run: more.file }, { label: t('address'), icon: Link2, focuses: true, run: more.address }]}>
-    <Button variant="ghost" size={size} className={className} aria-label={t('viewerTabOpen')} title={t('viewerTabOpen')}><Plus /></Button>
-  </ButtonMenu>
-)
-/** Over what's read: which file it is, and another to be opened beside it */
+export const OpenMore = ({ more, size, className }: { more: More; size: 'icon-xs' | 'icon-sm'; className?: string }) => {
+  // (in this order: a file, the bookshelf, an address; on a phone, no address: there's no extension there)
+  const items = [{ label: t('open'), icon: FileUp, shortcut: 'Ctrl+O', run: more.file }, ...(more.shelf ? [{ label: t('shelfOpenFrom'), icon: LibraryBig, run: more.shelf }] : []), ...(NO_EXTENSIONS ? [] : [{ label: t('address'), icon: Link2, focuses: true, run: more.address }])]
+  if (items.length === 1) return <Button variant="ghost" size={size} className={className} aria-label={t('open')} title={t('open')} onClick={more.file}><Plus /></Button>
+  return (
+    <ButtonMenu label={t('viewerTabOpen')} items={items}>
+      <Button variant="ghost" size={size} className={className} aria-label={t('viewerTabOpen')} title={t('viewerTabOpen')}><Plus /></Button>
+    </ButtonMenu>
+  )
+}
 export const ReadingHead = ({ doc, more }: { doc: OpenDocument; more?: More }) => (
   <span className="flex min-w-0 items-center gap-1">
     <Fading data-reading-name title={doc.name} className="text-foreground text-sm font-semibold">{doc.name}</Fading>

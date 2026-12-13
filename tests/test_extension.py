@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     with ctx.expect_page() as made: viewer.get_by_role('button', name='설정', exact=True).click()
     made.value.wait_for_load_state(); expect(made.value.locator('#sites[data-on=false]')).to_be_visible(); made.value.close()
     # (installed, it may look at no site; all of them are asked for when this is switched on. The tests' own is allowed this computer's.)
-    asked = json.loads((EXT / 'manifest.json').read_text()); assert asked['host_permissions'] == ['file:///*', 'http://localhost/*', 'https://mine.example/*'], asked['host_permissions']
+    asked = json.loads((EXT / 'manifest.json').read_text()); assert asked['host_permissions'] == ['file:///*', 'http://localhost/*', 'http://*.own.localhost/*'], asked['host_permissions']
     # switched on: a PDF's page, typed into the address bar too, is shown in the viewer, at its own address; loaded again it's there again. A page that's no PDF stays what it is.
     sw.evaluate('() => always()')
     for where, name in ((f'{site}/typed.pdf', 'typed.pdf'), (pathlib.Path(tmp, '내 문서.pdf').as_uri(), '내 문서.pdf')):
@@ -157,7 +157,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     with editor.expect_download() as d: editor.keyboard.press('Control+s')
     r = PdfReader(d.value.path()); text = ' '.join(q.extract_text() for q in r.pages); links = [a.get_object()['/A']['/URI'] for q in r.pages for a in q.get('/Annots') or []]; assert len(r.pages) > 1 and all(w in text for w in ('제목입니다', 'Hello web page', 'by script', '마지막 줄')) and '메뉴 막대' not in text and links == [f'{site}/page'] and r.pages[0].images, (len(r.pages), text[:300], links)
     if len(sys.argv) > 1: d.value.save_as(sys.argv[1] + '/web.pdf')
-    # the family's apps (see apps/extension/family.ts): at *.ghyeok.com they may ask it what it is and what it does, and have a PDF opened in pdfcat where reading it is allowed; anywhere, only that it's there
+    # the CSW Studio apps (family protocol 1, corecat's answerFamily): at *.ghyeok.com they may ask it what it is and what it does, and have a PDF opened in pdfcat where reading it is allowed; anywhere, only that it's there
     ext_id = sw.url.split('/')[2]; ask = "([id, m]) => new Promise((done) => chrome.runtime.sendMessage(id, m, done))"
     for host in ('https://bibcat.ghyeok.com', 'https://other.example'): ctx.route(f'{host}/**', lambda r: r.fulfill(content_type='text/html', body='<h1>cat</h1>'))
     fam = ctx.new_page(); fam.goto('https://bibcat.ghyeok.com/'); said = fam.evaluate(ask, [ext_id, {'type': 'hello'}])
@@ -168,36 +168,25 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     expect(editor.locator('[data-tab]')).to_have_count(count + 1, timeout=15_000); assert names(editor)[-1] == 'paper.pdf', names(editor)
     fam.goto('https://other.example/'); assert fam.evaluate('() => typeof globalThis.chrome?.runtime?.sendMessage') == 'undefined'
     said = fam.evaluate("id => fetch(`chrome-extension://${id}/hello.json`).then((r) => r.json())", ext_id); assert said == {'app': 'pdfcat', 'version': version, 'protocol': 1, 'caps': ['hello', 'open']}, said; fam.close()
-    # an app of the family on a server of one's own: linked once in the extension's page, then asked through the bridge; another port of it isn't linked
-    via = """m => new Promise((done) => { const id = Math.random(); addEventListener('message', (e) => { if (e.data?.source === 'csw-family' && e.data.from === 'pdfcat' && e.data.id === id) done(e.data.answer) }); postMessage({ source: 'csw-family', to: 'pdfcat', id, message: m }, location.origin); setTimeout(() => done(null), 3000) })"""
-    ctx.route('https://mine.example*/**', lambda r: r.fulfill(content_type='text/html', body='<h1>my cat</h1>'))
-    mine = ctx.new_page(); mine.goto('https://mine.example/'); assert mine.evaluate(via, {'type': 'hello'}) is None  # (not linked yet: no bridge)
-    linker = ctx.new_page(); linker.goto(f'chrome-extension://{ext_id}/link.html?origin=https://mine.example'); expect(linker.locator('#where')).to_have_text('https://mine.example')
-    with linker.expect_event('close'): linker.locator('#go').click()
-    mine.add_init_script("window.heard = []; addEventListener('message', (e) => e.data?.source === 'csw-family' && heard.push(e.data.type ?? 'answer'))")
-    mine.reload(); mine.wait_for_function('heard.includes("here")'); said = mine.evaluate(via, {'type': 'hello'}); assert said and said['app'] == 'pdfcat' and said['caps'] == ['hello', 'open'] and said['editor'], said
+    # at a server's own site (another domain): allowed from the extension's allow.html, which that site's pdfcat opens; then asked through
+    # corecat's connection script there. Not allowed, or another port, nothing answers
+    via = """m => new Promise((done) => { const id = String(Math.random()); addEventListener('message', (e) => { if (e.data?.corecat === 'family-answer' && e.data.app === 'pdfcat' && e.data.id === id) done(e.data.answer) }); postMessage({ corecat: 'family-ask', app: 'pdfcat', id, message: m }, location.origin); setTimeout(() => done(null), 3000) })"""
+    own = 'http://pdfcat.mine.own.localhost:8899'
+    ctx.route('http://*.own.localhost*/**', lambda r: r.fulfill(content_type='text/html', body='<h1>my cat</h1>'))
+    mine = ctx.new_page(); mine.goto(f'{own}/'); assert mine.evaluate(via, {'type': 'hello'}) is None  # (not allowed yet: no connection script)
+    allow = ctx.new_page(); allow.goto(f'chrome-extension://{ext_id}/allow.html?site={own}'); expect(allow.locator('#site')).to_have_text(own)
+    allow.locator('#allow').click(); expect(allow.locator('#result')).to_have_attribute('data-ok', 'true'); expect(allow.locator('#close')).to_be_visible()  # (its pages open now loaded again, with the script)
+    mine.wait_for_timeout(500); mine.wait_for_load_state(); said = mine.evaluate(via, {'type': 'hello'}); assert said and said['app'] == 'pdfcat' and said['caps'] == ['hello', 'open'] and said['editor'], said
     count = len(names(editor)); said = mine.evaluate(via, {'type': 'open', 'url': f'{site}/paper?id=7', 'mode': 'edit'}); assert said == {'ok': True}, said; expect(editor.locator('[data-tab]')).to_have_count(count + 1)
-    mine.goto('https://mine.example:8443/'); said = mine.evaluate(via, {'type': 'hello'}); assert said == {'ok': False, 'reason': 'origin'}, said
-    # undone in the settings: no bridge there any more
-    setup = ctx.new_page(); setup.goto(f'chrome-extension://{ext_id}/setup.html'); row = setup.locator('#linked li'); expect(row).to_have_count(1); expect(row).to_contain_text('https://mine.example'); row.get_by_role('button').click(); expect(setup.locator('#linked .box')).to_be_hidden()
-    mine.goto('https://mine.example/'); assert mine.evaluate(via, {'type': 'hello'}) is None
-    # linked in the settings too, by its address; what's no address is told
-    box = setup.locator('#linked input'); box.fill('ghyeok'); setup.locator('#linked form button:not(#find)').click(); expect(setup.locator('#linked .wrong')).to_be_visible()
-    box.fill('https://mine.example/some/page'); setup.locator('#linked form button:not(#find)').click(); expect(row).to_have_count(1); expect(row).to_contain_text('https://mine.example'); expect(setup.locator('#linked .wrong')).to_be_hidden(); assert box.input_value() == ''
-    # found through it: the apps its computer says it has (/.well-known/csw-studio.json), first in the list, to be linked or ignored; what's ignored isn't found again
-    ctx.route('https://mine.example/.well-known/csw-studio.json', lambda r: r.fulfill(content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps({'apps': [{'app': 'bibcat', 'port': 10001}, {'app': 'tabcat', 'address': 'https://other.example'}, {'app': 'pdfcat-web', 'address': 'https://pdfcat.ghyeok.com'}]})))
-    setup.locator('#find').click(); first = row.first; expect(row).to_have_count(3); expect(first).to_contain_text('bibcat'); expect(row.nth(1)).to_contain_text('tabcat'); expect(row.nth(2)).to_contain_text('https://mine.example')
-    row.nth(1).get_by_role('button', name='Ignore').click(); expect(row).to_have_count(2); setup.locator('#find').click(); expect(setup.locator('#find')).to_be_enabled(); expect(row).to_have_count(2)
-    first.get_by_role('button', name='Link').click(); expect(setup.locator('#linked li[data-found]')).to_have_count(0); expect(row).to_have_count(2); expect(row.first).to_contain_text('https://mine.example')
-    # more than five: the list stops growing and scrolls, with its own bar
-    for port in range(2, 7): box.fill(f'https://mine.example:{port}'); setup.locator('#linked form button:not(#find)').click(); setup.wait_for_timeout(150)
-    expect(row).to_have_count(7); listed = setup.locator('#linked ul'); setup.wait_for_timeout(400); assert listed.evaluate('e => e.clientHeight') == 5 * 44 and listed.evaluate('e => e.scrollHeight > e.clientHeight')
-    listed.evaluate('e => e.scrollTop = 100'); expect(setup.locator('#linked .thumb')).to_have_attribute('data-shown', 'true')
-    for port in range(2, 7): setup.locator(f'#linked li[data-key="linked https://mine.example:{port}"]').get_by_role('button').click(); setup.wait_for_timeout(100)
-    expect(row).to_have_count(2); setup.close()
-    mine.reload(); said = mine.evaluate(via, {'type': 'hello'}); assert said and said['app'] == 'pdfcat', said; mine.close()
-    # (and what isn't to be linked: *.ghyeok.com, which needs it not, and what's no web page)
-    for wrong in ('https://bibcat.ghyeok.com', 'javascript:alert(1)'):
-        linker = ctx.new_page(); linker.goto(f'chrome-extension://{ext_id}/link.html?origin={wrong}'); expect(linker.locator('#go')).to_be_hidden(); linker.close()
+    mine.goto('http://pdfcat.mine.own.localhost:8898/'); said = mine.evaluate(via, {'type': 'hello'}); assert said == {'ok': False, 'reason': 'origin'}, said
+    allow.goto(f'chrome-extension://{ext_id}/allow.html?site={own}'); expect(allow.locator('#result')).to_contain_text('already'); allow.goto(f'chrome-extension://{ext_id}/allow.html?site=javascript:alert(1)'); expect(allow.locator('#allow')).to_be_disabled(); allow.close()
+    # listed in the settings, and taken back there: no connection script any more
+    setup = ctx.new_page(); setup.goto(f'chrome-extension://{ext_id}/setup.html'); row = setup.locator('#sites-allowed li'); expect(row).to_have_count(1); expect(row).to_contain_text('pdfcat.mine.own.localhost:8899')
+    row.get_by_role('button').click(); expect(setup.locator('#sites-allowed')).to_be_hidden(); setup.close()
+    mine.goto(f'{own}/'); assert mine.evaluate(via, {'type': 'hello'}) is None; mine.close()
+    # updated from 1.x: what its linking of servers left (the connection script it registered, the addresses kept) goes
+    sw.evaluate("async () => { await chrome.scripting.registerContentScripts([{ id: 'bridge', matches: ['https://mine.example/*'], js: ['content-scripts/corecat-bridge.js'], persistAcrossSessions: true }]); await chrome.storage.local.set({ linked: ['https://mine.example'], ignored: ['https://x.example'], always: false }) }")
+    left = sw.evaluate("async () => { await forget1x(); return [(await chrome.scripting.getRegisteredContentScripts({ ids: ['bridge'] })).length, await chrome.storage.local.get(['linked', 'ignored', 'always'])] }")
+    assert left == [0, {'always': False}], left
     ctx.close()
 print('all passed')

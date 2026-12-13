@@ -1,5 +1,5 @@
-import { Button } from '@pdfcat/ui/components/button'
-import { easeOutSoft, fade, pop } from '@pdfcat/ui/motion'
+import { Button } from '@corecat/ui/components/button'
+import { easeOutSoft, fade, pop } from '@corecat/ui/motion'
 import { motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { t } from './i18n'

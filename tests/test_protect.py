@@ -39,14 +39,14 @@ with editor() as ed:
     for which, key, says in ((0, '비밀 7', 'AES-256'), (2, '비밀 8', 'ML-KEM')):
         locked = protect(which, key); assert (b'/Encrypt' in locked) if which == 0 else (len(PdfReader(io.BytesIO(locked)).pages) == 1 and b'EncryptedPayload' in locked); name = f'잠긴{which}.pdf'
         picker.set_input_files(file(name, locked)); asks.get_by_label('암호', exact=True).fill('다른'); asks.get_by_role('button', name='열기').click(); expect(asks.get_by_role('alert')).to_have_text('암호가 맞지 않습니다.', timeout=20_000); asks.get_by_label('암호', exact=True).fill(key); asks.get_by_role('button', name='열기').click(); expect(page.get_by_text('서명된 문서입니다: 시험 서명자').last).to_be_visible(timeout=20_000); page.wait_for_timeout(900)
-        expect(page.locator('[data-field="field-A"]')).to_have_value('채운 값 1'); page.locator(f'[data-tab]:has-text("{name}") [data-name]').focus(); page.keyboard.press('i'); expect(asks.locator('[data-intact=true]')).to_contain_text('시험 서명자'); expect(asks).to_contain_text(says); esc(); expect(asks).to_have_count(0)
+        expect(page.locator('[data-field="field-A"]')).to_have_value('채운 값 1'); page.locator(f'[data-tab]:has-text("{name}") [data-name]').click(); page.keyboard.press('i'); expect(asks.locator('[data-intact=true]')).to_contain_text('시험 서명자'); expect(asks).to_contain_text(says); esc(); expect(asks).to_have_count(0)
         assert b'/Encrypt' not in save(); button(f'{name} 닫기').click(); page.wait_for_timeout(300)
     # signed only; changed behind its back, that's seen; changed here, it's said before it's saved
     tabs.locator('[data-name]').last.click(); page.keyboard.press('k'); asks.get_by_role('checkbox', name='암호로 잠그기').click(); asks.get_by_role('checkbox', name='인증서로 서명').click(); page.locator('[data-certificate]').set_input_files(cert); asks.get_by_label('인증서 암호').fill('test')
     with page.expect_download() as d: asks.locator('form button').last.click()
     expect(asks).to_have_count(0); signed = pathlib.Path(d.value.path()).read_bytes(); at = signed.index(b'%PDF-1.') + 7; broken = signed[:at] + bytes([signed[at] ^ 1]) + signed[at + 1:]
     for name, data, intact in (('서명.pdf', signed, 'true'), ('바뀜.pdf', broken, 'false')):
-        picker.set_input_files(file(name, data)); page.wait_for_timeout(1200); page.locator(f'[data-tab]:has-text("{name}") [data-name]').focus(); page.keyboard.press('i'); expect(asks.locator(f'[data-intact={intact}]')).to_have_count(1); esc(); expect(asks).to_have_count(0)
+        picker.set_input_files(file(name, data)); page.wait_for_timeout(1200); page.locator(f'[data-tab]:has-text("{name}") [data-name]').click(); page.keyboard.press('i'); expect(asks.locator(f'[data-intact={intact}]')).to_have_count(1); esc(); expect(asks).to_have_count(0)
     option(1).click(); page.keyboard.press(']'); button('저장').click(); expect(page.get_by_role('dialog', name='서명이 무효가 됩니다')).to_be_visible()
     with page.expect_download() as d: asks.get_by_role('button', name='그래도 저장').click()
     page.wait_for_timeout(300); button('바뀜.pdf 닫기').click(); page.wait_for_timeout(300); button('서명.pdf 닫기').click(); page.wait_for_timeout(300); tabs.locator('[data-name]').last.click(); page.wait_for_timeout(300); save(); button('찾기.pdf 닫기').click(); page.wait_for_timeout(400); tabs.locator('[data-name]').last.click(); page.wait_for_timeout(300)
@@ -62,10 +62,10 @@ with editor() as ed:
 
     # what's told about a document is seen, changed, undone; and taken out
     tabs.locator('[data-name]').last.click(); page.wait_for_timeout(300); page.keyboard.press('i'); page.wait_for_timeout(300); about = page.get_by_role('dialog', name='문서 속성')
-    if not about.count(): tabs.locator('[data-name]').last.focus(); page.keyboard.press('i')
+    if not about.count(): tabs.locator('[data-name]').last.click(); page.keyboard.press('i')
     expect(about.get_by_role('textbox', name='제목')).to_have_value('A title'); about.get_by_role('textbox', name='작성자').fill('작성자 A'); about.get_by_role('button', name='적용').click(); expect(about).to_have_count(0); page.wait_for_timeout(200)
     told = PdfReader(io.BytesIO(save())).metadata; assert told['/Author'] == '작성자 A' and told['/Title'] == 'A title', told
-    tabs.locator('[data-name]').last.focus(); page.keyboard.press('i'); about.get_by_role('button', name='모두 지우기').click(); about.get_by_role('button', name='적용').click(); page.wait_for_timeout(200); assert not PdfReader(io.BytesIO(save())).metadata; page.keyboard.press('Control+z'); page.keyboard.press('Control+z'); page.wait_for_timeout(200)
+    tabs.locator('[data-name]').last.click(); page.keyboard.press('i'); about.get_by_role('button', name='모두 지우기').click(); about.get_by_role('button', name='적용').click(); page.wait_for_timeout(200); assert not PdfReader(io.BytesIO(save())).metadata; page.keyboard.press('Control+z'); page.keyboard.press('Control+z'); page.wait_for_timeout(200)
     # within a tool, what's chosen there is undone, and nothing else
     page.keyboard.press('n'); bar = page.locator('[data-mark-bar]'); begins = bar.get_by_role('spinbutton'); was = begins.input_value(); margin = bar.get_by_role('slider', name='여백'); margin.fill('60'); begins.fill('9'); page.keyboard.press('Control+z'); expect(begins).to_have_value(was); page.keyboard.press('Control+z'); expect(margin).to_have_value('28'); page.keyboard.press('Control+Shift+z'); expect(margin).to_have_value('60'); bar.get_by_role('button', name='기본값으로').click(); expect(margin).to_have_value('28'); bar.get_by_role('button', name='취소').click(); expect(bar).to_have_count(0); save()
 

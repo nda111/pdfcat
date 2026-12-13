@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 HERE = pathlib.Path(__file__).resolve().parent
 EXTENSION = HERE.parents[1] / 'extension/public/icon'
 APP = HERE.parents[1] / 'web/public/icons'  # (the installed app's)
-RED = '#d31510'  # (--primary in packages/ui/src/styles.css)
+RED = '#d31510'  # (--primary in @corecat/ui's themes/pdfcat.css)
 
 
 def cat(size, color=RED): return (HERE / f'raw/PDFCat-{size}.svg').read_text().replace('#000', color)

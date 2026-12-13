@@ -1,4 +1,4 @@
-import { fade } from '@pdfcat/ui/motion'
+import { fade } from '@corecat/ui/motion'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { Page } from './documents'

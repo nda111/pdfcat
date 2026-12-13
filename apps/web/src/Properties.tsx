@@ -1,5 +1,5 @@
-import { Button } from '@pdfcat/ui/components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@pdfcat/ui/components/dialog'
+import { Button } from '@corecat/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
 import { cn } from 'cn'
 import { BadgeCheck, BadgeHelp, BadgeX, Copy, Eraser } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'

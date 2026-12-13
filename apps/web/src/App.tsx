@@ -1,17 +1,17 @@
 import { cn } from 'cn'
-import type { MenuItem } from '@pdfcat/ui/components/action-menu'
-import { Button } from '@pdfcat/ui/components/button'
-import { Segmented } from '@pdfcat/ui/components/segmented'
-import { Toaster } from '@pdfcat/ui/components/toaster'
-import { Tooltips } from '@pdfcat/ui/components/tooltips'
-import { ChangingText } from '@pdfcat/ui/components/changing-text'
-import { ZoomControl } from '@pdfcat/ui/components/zoom-control'
-import { isTyping, keyOf } from '@pdfcat/ui/lib/keys'
-import { draggedPanel, onFolding, roomToCome } from '@pdfcat/ui/lib/folding'
-import { Spinner } from '@pdfcat/ui/components/spinner'
-import { changeSmoothly } from '@pdfcat/ui/lib/smoothly'
-import { fade, transitions } from '@pdfcat/ui/motion'
-import { AppWindow, ArrowRightToLine, Columns2, CopyX, FileUp, Info, LayoutGrid, Link2, Menu, PencilRuler, Undo2, X } from 'lucide-react'
+import type { MenuItem } from '@corecat/ui/components/action-menu'
+import { Button } from '@corecat/ui/components/button'
+import { Segmented } from '@corecat/ui/components/segmented'
+import { Toaster } from '@corecat/ui/components/toaster'
+import { Tooltips } from '@corecat/ui/components/tooltips'
+import { ChangingText } from '@corecat/ui/components/changing-text'
+import { ZoomControl } from '@corecat/ui/components/zoom-control'
+import { isTyping, keyOf } from '@corecat/ui/lib/keys'
+import { draggedPanel, onFolding, roomToCome } from '@corecat/ui/lib/folding'
+import { Loading } from '@corecat/ui/components/loading'
+import { changeSmoothly } from '@corecat/ui/lib/smoothly'
+import { fade, transitions } from '@corecat/ui/motion'
+import { AppWindow, LibraryBig, ArrowRightToLine, Columns2, CopyX, FileUp, Info, LayoutGrid, Link2, Menu, PencilRuler, Undo2, X } from 'lucide-react'
 import { AnimatePresence, motion, type Variants } from 'motion/react'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
@@ -30,7 +30,7 @@ import { type Moved, moveOn, readPdf, readWeb, isDefault, setUpDefault, takeFrom
 import { chooseFiles, isImage, isPdf, isWriting, type Opened } from './files'
 import { HiddenDialog } from './HiddenDialog'
 import { OutlinePanel } from './OutlinePanel'
-import { t, useLang } from './i18n'
+import { currentLang, t, useLang } from './i18n'
 import { PagesIcon } from './icons'
 import { inTurn, isAbort, job, jobStore } from './jobs'
 import { Jobs } from './Jobs'
@@ -49,6 +49,16 @@ import { PageNumber, ReadingFoot, ReadingHead } from './ReadingBars'
 import { ReferencesDialog } from './references/ReferencesDialog'
 import { BibDialog } from './BibDialog'
 import { paperToBibcat } from './bibcat'
+import { family } from '@corecat/client'
+import { accountKey, startHub } from './hub'
+import { onSignedOut, onSigningOut, startAccount, useAccount } from './account'
+import { askVault, VaultDialog } from '@corecat/ui/components/vault-dialog'
+import { vaultWords, VaultForgotDialog } from './VaultForgot'
+import { ShelfDeleteDialog, ShelfDialog } from './ShelfDialog'
+import { FirstConnectHost } from './FirstConnect'
+import { docKeys, fetchPdf, idOf, itemOf, put, remove as removeFromShelf, saveBack, saveHeld, shelf } from './shelf'
+import { heldFor, hold, letGo } from './held'
+import { sealFile } from '@corecat/client/vault'
 import { clearViewers, noteViewer, onHanded, openWindow, EXPECTING, FRAMED, IN_PLACE, VIEWING, type Handed } from './windows'
 import { BreaksDialog, ProtectDialog, UnlockDialog, type Locked } from './Locks'
 import type { Tone } from './scan/flatten'
@@ -88,7 +98,7 @@ const grow: Variants = {
 
 const asked = (key: string) => { try { return !!localStorage.getItem(key) } catch { return true } }
 
-type Asking = { what: 'fix'; how: 'scan' | 'tilt'; id: string; picked: ReadonlySet<string>; at?: string } | { what: 'close' | 'breaks'; ids: string[] } | { what: 'split'; id: string; picked: ReadonlySet<string> } | { what: 'merge' | 'pipeline' | 'web' | 'address' } | { what: 'properties' | 'protect' | 'compress' | 'flatten' | 'hidden'; id: string; /** what's to be pointed out in it */ point?: Hidden['field'] } | { what: 'compare'; ids: readonly [string, string] } | { what: 'link'; url: string } | { what: 'code'; code: Code } | { what: 'references' | 'bibtex'; id: string } | { what: 'export'; picked: ReadonlySet<string>; /** those alone, rather than the ones shown */ ids?: string[] }
+type Asking = { what: 'fix'; how: 'scan' | 'tilt'; id: string; picked: ReadonlySet<string>; at?: string } | { what: 'close' | 'breaks'; ids: string[] } | { what: 'split'; id: string; picked: ReadonlySet<string> } | { what: 'merge' | 'pipeline' | 'web' | 'address' | 'shelf' } | { what: 'properties' | 'protect' | 'compress' | 'flatten' | 'hidden'; id: string; /** what's to be pointed out in it */ point?: Hidden['field'] } | { what: 'compare'; ids: readonly [string, string] } | { what: 'link'; url: string } | { what: 'code'; code: Code } | { what: 'references' | 'bibtex'; id: string } | { what: 'export'; picked: ReadonlySet<string>; /** those alone, rather than the ones shown */ ids?: string[] }
 
 export function App() {
   useLang()
@@ -99,6 +109,7 @@ export function App() {
   const [reveal, setReveal] = useState<Reveal | null>(null), [spots, setSpots] = useState<Spot[]>([])
   const [saving, setSaving] = useState(false)
   const [asking, setAsking] = useState<Asking | null>(null)
+  const account = useAccount(), [offShelfAsk, setOffShelfAsk] = useState<string[] | null>(null)
   const [tool, setTool] = useState<'crop' | 'markup' | 'ocrReview' | MarkKind | null>(null) // what's being done in the page view
   const [images, setImages] = useState<PickedImage[] | null>(null) // to be made into a PDF
   const [signing, setSigning] = useState(0)
@@ -177,12 +188,12 @@ export function App() {
   }, [unsaved, kept])
 
   /** Opens a PDF there is (or was made just now: then it isn't saved yet) */
-  async function openPdf(blob: Blob, name: string, { lock, from = blob, signatures: known, handle, saved = true, quietly, progress, signal }: { /** (told already) */ signatures?: Signature[]; /** what its lock was, taken off now */ lock?: LockInfo; /** the file as it was with that */ from?: Blob; handle?: Opened['handle']; saved?: boolean; quietly?: boolean; progress?: (done: number) => void; signal?: AbortSignal } = {}) {
+  async function openPdf(blob: Blob, name: string, { lock, from = blob, signatures: known, handle, saved = true, quietly, progress, signal, shelf }: { /** the bookshelf's file it is (shelf.ts) */ shelf?: string; /** (told already) */ signatures?: Signature[]; /** what its lock was, taken off now */ lock?: LockInfo; /** the file as it was with that */ from?: Blob; handle?: Opened['handle']; saved?: boolean; quietly?: boolean; progress?: (done: number) => void; signal?: AbortSignal } = {}) {
     const source = await openSource(blob, handle, progress, signal), signatures = known ?? (saved ? await signaturesIn(from).catch((e) => { console.error(e); return [] }) : [])
     if (lock) source.lock = lock
     if (signatures.length) source.signatures = signatures
     if (kept) await keepSource(source).catch(notKept)
-    const doc = newDocument(name, source.id, source.sizes.length, saved)
+    const doc: OpenDocument = { ...newDocument(name, source.id, source.sizes.length, saved), ...(shelf && { shelf }) }
     const others = store.get().docs.length > 0
     // (where it was read is known before it's seen)
     if (VIEWING && !earlier.current.has(doc.id)) earlier.current.set(doc.id, (await recallPlace(source).catch(() => null)) ?? { page: 0, down: 0 })
@@ -194,7 +205,7 @@ export function App() {
   }
 
   /** What's behind the viewer's + */
-  const more = { file: () => choose('pdf'), address: () => setAsking({ what: 'address' }) }
+  const more = { file: () => choose('pdf'), address: () => setAsking({ what: 'address' }), ...(account && { shelf: () => setAsking({ what: 'shelf' }) }) }
   /** A PDF on the web, read by the extension (a page may not) */
   async function openAddress(url: string) {
     setAsking(null)
@@ -202,6 +213,20 @@ export function App() {
     if (!(await readPdf(url))) toast.error(t('extOld'), { id: 'address', duration: 12_000 })
   }
   const choose = (what: Parameters<typeof chooseFiles>[0]) => void chooseFiles(what, picker.current!).then(openFiles)
+  // The other CSW Studio apps asking pdfcat to open a PDF at an address (through the user's server, or another tab here): read by the
+  // extension, as the address one gives here is (a page may not fetch another site's file). The hub put in first, as this page has it
+  // (hub.ts); the plugin on the server says pdfcat answers `open`
+  useEffect(() => {
+    void startHub().then(startAccount)
+    family.answer('open', async (body) => {
+      const url = String((body as { url?: unknown } | null)?.url ?? '')
+      try { if (!/^https?:$/.test(new URL(url).protocol)) return { ok: false, reason: 'address' } } catch { return { ok: false, reason: 'address' } }
+      toast.loading(t('addressReading'), { id: 'address', duration: 60_000 })
+      if (await readPdf(url)) return { ok: true }
+      toast.dismiss('address')
+      return { ok: false, reason: 'extension' }
+    })
+  }, [])
 
   /** A locked file without its lock, once its password is given (or that one may change it); it's only ever used for this */
   async function unlock(file: Blob, name: string, needs: 'password' | 'leave', signal: AbortSignal) {
@@ -424,7 +449,15 @@ export function App() {
     setSaving(true)
     let saved = 0
     try {
-      const finished = await saveDocuments(which, (doc, size) => {
+      // (those from the bookshelf: back there, in their place; the rest to files)
+      for (const doc of which.filter((d) => d.shelf && itemOf(d.shelf))) {
+        const blob = await fileOf(doc)
+        await saveBack(doc.shelf!, blob, doc.pages.length)
+        saved++
+        dispatch({ type: 'saved', id: doc.id, pages: doc.pages, info: doc.info, size: blob.size })
+      }
+      const files = which.filter((d) => !(d.shelf && itemOf(d.shelf)))
+      const finished = !files.length || await saveDocuments(files, (doc, size) => {
         saved++
         dispatch({ type: 'saved', id: doc.id, pages: doc.pages, info: doc.info, size })
       })
@@ -447,6 +480,82 @@ export function App() {
     if (!closing?.docs.some((d) => which.includes(d))) return
     toast(t('closedSome', { name: which.length > 1 ? t('closedMany', { n: String(which.length) }) : which[0]!.name }), { id: 'closed', duration: 6000, action: { label: t('reopenIt'), onClick: () => { const now = store.get(); if (now.closed.at(-1) === closing && now.step === closing.step) dispatch({ type: 'undo' }) } } })
   }
+  // ---- the bookshelf (shelf.ts): PDFs on the user's server
+  /** Opened from it: fetched (the vault opened first for those locked), each among the documents, marked as the shelf's */
+  async function openFromShelf(ids: string[]) {
+    const items = ids.flatMap((id) => shelf().find((i) => i.id === id) ?? [])
+    // (the vault's password asked, once for those locked: its key kept for each while it's open, to be saved locked again)
+    const key = items.some((i) => i.locked && !docKeys.has(i.id)) ? await askVault() : null
+    if (items.some((i) => i.locked && !docKeys.has(i.id)) && !key) return
+    for (const item of items) {
+      const there = store.get().docs.find((d) => d.shelf === item.id)
+      if (there) { dispatch({ type: 'show', id: there.id, mode: 'only' }); continue }
+      const name = shelf().find((i) => i.id === item.id)?.shownName || 'document.pdf'
+      try {
+        const mine = item.locked ? docKeys.get(item.id) ?? key! : undefined
+        await job('open', name, async () => openPdf(await fetchPdf(item.id, mine), name, { shelf: item.id }))
+        if (mine) docKeys.set(item.id, mine)
+      } catch (e) { if (!isAbort(e)) { console.error(e); toast.error(t('shelfOpenFailed', { name })) } }
+    }
+  }
+  /** Put on it, as they are now (locked with the vault, if asked), and marked as the shelf's from then on */
+  async function putOnShelf(which: OpenDocument[], locked: boolean) {
+    const key = locked ? await askVault() : null
+    if (locked && !key) return
+    for (const doc of which.filter((d) => !d.shelf && !d.missing)) {
+      try {
+        const blob = await fileOf(doc), first = doc.pages[0]
+        const thumb = first ? await pictureOf(first, doc.pages, 'image/jpeg', 30).then((b) => new Promise<string>((done) => { const r = new FileReader(); r.onload = () => done(String(r.result)); r.readAsDataURL(b) })).catch(() => undefined) : undefined
+        // (marked first, so its row shows it syncing as it goes up; unmarked again if it doesn't get there)
+        const id = idOf()
+        dispatch({ type: 'shelve', id: doc.id, shelf: id })
+        try { await put(blob, { name: fileName(doc.name), pages: doc.pages.length, thumb, key: key ?? undefined, id }) } catch (e) { dispatch({ type: 'shelve', id: doc.id, shelf: null }); throw e }
+        if (key) docKeys.set(id, key) // (open here: saved locked again without the password asked)
+        dispatch({ type: 'saved', id: doc.id, pages: doc.pages, info: doc.info, size: blob.size })
+        toast.success(t('shelfPut', { name: doc.name }))
+      } catch (e) { console.error(e); toast.error(t('shelfPutFailed', { name: doc.name })) }
+    }
+  }
+  /** Taken off it (the server's file deleted: no key needed), and those open of it are this browser's own from now on */
+  async function offShelf(ids: string[]) {
+    for (const id of ids) {
+      try {
+        await removeFromShelf(id)
+        for (const d of store.get().docs.filter((x) => x.shelf === id)) dispatch({ type: 'shelve', id: d.id, shelf: null })
+      } catch (e) { console.error(e); toast.error(t('shelfRemoveFailed')) }
+    }
+  }
+  // (signed out: the account's documents out of this browser, as all its data (corecat's rule); those with changes not saved held for
+  // the account first (held.ts: locked as their file is), and saved when it's signed in again)
+  useEffect(() => onSigningOut(async () => {
+    const key = accountKey()
+    for (const doc of store.get().docs.filter((d) => d.shelf && isDirty(d) && !d.missing)) {
+      const item = itemOf(doc.shelf!)
+      const docKey = item?.locked ? docKeys.get(doc.shelf!) : undefined
+      if (!item || (item.locked && !docKey)) continue
+      const blob = await fileOf(doc), bytes = new Uint8Array(await blob.arrayBuffer())
+      await hold({ key, shelf: doc.shelf!, name: doc.name, pages: doc.pages.length, locked: item.locked, blob: docKey ? await sealFile(docKey, bytes, `file ${doc.shelf}`) : blob })
+    }
+  }), [])
+  useEffect(() => onSignedOut(() => {
+    docKeys.clear()
+    const theirs = store.get().docs.filter((d) => d.shelf)
+    if (theirs.length) { dispatch({ type: 'close', ids: new Set(theirs.map((d) => d.id)) }); toast.info(t('shelfSignedOut', { n: String(theirs.length) })) }
+  }), [])
+  // (a locked document's key kept only while it's open here)
+  useEffect(() => { for (const id of [...docKeys.keys()]) if (!docs.some((d) => d.shelf === id)) docKeys.delete(id) }, [docs])
+  // (signed in again as the account whose documents were held: saved to its bookshelf now)
+  useEffect(() => {
+    const key = accountKey()
+    if (!account || !key) return
+    void heldFor(key).then(async (held) => {
+      let n = 0
+      for (const h of held) {
+        try { if (await saveHeld(h.shelf, h.blob, h.pages)) n++; await letGo(h) } catch (e) { console.error(e) }
+      }
+      if (n) toast.success(t('shelfHeldSaved', { n: String(n) }))
+    }, console.error)
+  }, [!!account])
   function askToClose(which: OpenDocument[]) {
     const asks = (d: OpenDocument) => isDirty(d) && !d.missing
     const clean = which.filter((d) => !asks(d)), dirty = which.filter(asks)
@@ -913,6 +1022,7 @@ export function App() {
                       state={state} head={layoutChoice} dispatch={dispatch} onOpen={() => choose('any')} onClose={askToClose}
                       onSave={(which) => void save(which)} onMerge={() => setAsking({ what: 'merge' })} onView={(doc) => openElsewhere('view', doc)} onCompare={(a, b) => setAsking({ what: 'compare', ids: [a.id, b.id] })} onProperties={(doc) => setAsking({ what: 'properties', id: doc.id })} onLock={(doc) => setAsking({ what: 'protect', id: doc.id })} onExport={(which) => setAsking({ what: 'export', picked: new Set(), ids: which.map((d) => d.id) })}
                       onSplit={(doc) => setAsking({ what: 'split', id: doc.id, picked: doc.selected })} onPrint={(which) => void printDocs(which)} onReferences={(doc) => setAsking({ what: 'references', id: doc.id })} onBibtex={(doc) => setAsking({ what: 'bibtex', id: doc.id })} onBibcat={(doc) => void paperToBibcat(doc)}
+                      onShelf={() => setAsking({ what: 'shelf' })} onPutOnShelf={(which, locked) => void putOnShelf(which, locked)} onOffShelf={(ids) => setOffShelfAsk(ids)}
                     />
                     )
   )
@@ -983,8 +1093,9 @@ export function App() {
                   </motion.div>
                 </motion.div>
               ) : loading ? (
-                <motion.main key="loading" aria-busy variants={fade} initial="hidden" animate="shown" exit="gone" className="absolute inset-0 flex flex-col">
-                  <p role="status" className="text-muted-foreground animate-in fade-in fill-mode-both m-auto flex flex-col items-center gap-4 p-8 text-sm delay-200 duration-300"><Spinner className="size-8" /> {t('opening')}</p>
+                // (corecat's loading look: the circle with pdfcat's logo, no words; it takes over from index.html's own without a blink)
+                <motion.main key="loading" aria-busy exit={{ opacity: 0 }} className="absolute inset-0 flex flex-col">
+                  <Loading label={t('opening')} />
                 </motion.main>
               ) : (
                 <motion.main key="empty" variants={grow} initial="hidden" animate="shown" exit="gone" className="absolute inset-0 flex flex-col">
@@ -993,6 +1104,8 @@ export function App() {
                     <p className="text-muted-foreground text-balance break-keep">{t(viewing ? 'emptyViewText' : 'emptyText')}</p>
                     <Button size="lg" className="mt-3" onClick={() => choose(VIEWING ? 'pdf' : 'any')}><FileUp /> {t('open')}</Button>
                     {viewing && withExtension && <Button variant="outline" size="sm" onClick={more.address}><Link2 /> {t('address')}</Button>}
+                    {/* (the bookshelf, connected: what's on the user's server, to open from) */}
+                    {account && <Button id="shelf-empty" variant="outline" size="sm" onClick={() => setAsking({ what: 'shelf' })}><LibraryBig /> {t('shelf')}</Button>}
                     {/* (how else files get here: by the system, with the app; from the web, with the extension) */}
                     {viewing && !NO_EXTENSIONS && <p className="text-muted-foreground mt-4 text-xs leading-relaxed text-balance break-keep">{!withExtension && t('emptyViewWeb')}</p>}
                     {closed && <Button variant="ghost" size="sm" title="Ctrl+Z" className="text-muted-foreground max-w-full" onClick={() => dispatch({ type: 'undo' })}><Undo2 /> <span className="truncate">{t('reopen', { name: closed.docs.map((d) => d.name).join(', ') })}</span></Button>}
@@ -1088,6 +1201,11 @@ export function App() {
       {/* (with the images' dialog open, that shows it) */}
       <DropTarget over={images ? null : over} />
       <Toaster />
+      <VaultDialog lang={currentLang()} words={vaultWords(currentLang())} />
+      <VaultForgotDialog onDeleteShelf={offShelf} />
+      <FirstConnectHost />
+      <ShelfDeleteDialog ids={offShelfAsk} onCancel={() => setOffShelfAsk(null)} onDelete={() => { const ids = offShelfAsk ?? []; setOffShelfAsk(null); void offShelf(ids) }} />
+      <ShelfDialog open={asking?.what === 'shelf'} onClose={() => setAsking(null)} onOpen={(ids) => void openFromShelf(ids)} onDelete={offShelf} />
       <Tooltips />
     </div>
   )

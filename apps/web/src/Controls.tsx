@@ -1,5 +1,5 @@
-import { Button } from '@pdfcat/ui/components/button'
-import { transitions } from '@pdfcat/ui/motion'
+import { Button } from '@corecat/ui/components/button'
+import { transitions } from '@corecat/ui/motion'
 import { Redo2, Save, Undo2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Dispatch, ReactNode } from 'react'

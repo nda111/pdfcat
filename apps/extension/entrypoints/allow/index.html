@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pdfcat</title>
+<link rel="icon" href="/icon/cat-32.png">
+<style>
+:root {
+  color-scheme: light dark; --bg: light-dark(#f4f2ef, #18171a); --panel: light-dark(#fff, #222125); --text: light-dark(#24211e, #ebe8e4); --muted: light-dark(#6b645d, #9a958f);
+  --border: light-dark(#e4e0da, #34323a); --accent: light-dark(#d31510, #ff6f61); --on: light-dark(#1e7b45, #6fce95);
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); font: 14px/1.6 "Archivo", "Pretendard", system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; word-break: keep-all; }
+main { width: min(440px, 100%); padding: 28px 32px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); box-shadow: 0 10px 30px light-dark(rgb(60 45 30 / .09), rgb(0 0 0 / .35)); display: flex; flex-direction: column; gap: 14px; }
+header { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--accent); }
+header img { width: 28px; height: 28px; }
+h1 { margin: 0; font-size: 18px; line-height: 1.35; }
+p { margin: 0; color: var(--muted); }
+#site { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); font-weight: 600; word-break: break-all; }
+#result[data-ok=false] { color: var(--accent); }
+#result[data-ok=true] { color: var(--on); }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; }
+button { min-width: 80px; height: 34px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--accent); color: light-dark(#fff, #2a0f0c); font: inherit; font-weight: 500; cursor: pointer; }
+button.quiet { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--border); }
+button:hover { opacity: .88; }
+button:disabled { opacity: .6; cursor: default; }
+button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="/icon/cat-48.png" alt="">pdfcat</header>
+  <h1 data-say="allowTitle"></h1>
+  <p id="site" hidden></p>
+  <p data-say="allowText"></p>
+  <p id="next" data-say="allowNext"></p>
+  <p id="result" role="status"></p>
+  <div class="buttons"><button type="button" id="cancel" class="quiet" data-say="allowCancel"></button><button type="button" id="allow" data-say="allowGo"></button><button type="button" id="close" data-say="allowClose" hidden></button></div>
+</main>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

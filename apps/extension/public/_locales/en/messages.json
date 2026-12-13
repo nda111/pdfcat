@@ -89,61 +89,51 @@
   "trouble_fileAccess": {
     "message": "Files on this computer need \"Allow access to file URLs\" in the extension's settings."
   },
-  "linkTitle": {
-    "message": "Link an app with pdfcat"
+  "setupSitesAllowed": {
+    "message": "Servers’ own sites"
   },
-  "linkAllow": {
-    "message": "Let this address use pdfcat"
+  "setupSitesAllowedText": {
+    "message": "pdfcat at these addresses may ask this extension, as it may at pdfcat.ghyeok.com. Take one back to stop that."
   },
-  "linkAllowText": {
-    "message": "An app of the CSW Studio family (such as bibcat) on a server of your own can then ask which version the extension is, and have it open PDFs in pdfcat from sites you’ve already allowed. You can undo this in the extension’s settings."
+  "setupTakeBack": {
+    "message": "Take back"
   },
-  "linkGo": {
-    "message": "Allow and link"
+  "allowTitle": {
+    "message": "Allow pdfcat on this site?"
   },
-  "linkDone": {
-    "message": "Linked"
+  "allowText": {
+    "message": "pdfcat at this address, a CSW Studio server’s own site, could then ask this extension to open PDFs, as pdfcat.ghyeok.com can. Allow it only for a server you run or trust."
   },
-  "linkWrong": {
-    "message": "This isn’t an address that can be linked."
+  "allowNext": {
+    "message": "Your browser asks you next."
   },
-  "setupLinked": {
-    "message": "Linked addresses"
+  "allowCancel": {
+    "message": "Cancel"
   },
-  "setupLinkedText": {
-    "message": "Apps of the CSW Studio family on servers of your own that may use the extension. Type an app’s address to link it."
+  "allowGo": {
+    "message": "Allow"
   },
-  "setupUnlink": {
-    "message": "Unlink"
+  "allowClose": {
+    "message": "Close"
   },
-  "setupLink": {
-    "message": "Link"
+  "allowed": {
+    "message": "Allowed. Its pages open now are loading again, with the extension."
   },
-  "setupLinkHint": {
-    "message": "https://my-server.example"
+  "allowedBefore": {
+    "message": "This site is allowed already."
   },
-  "setupFind": {
-    "message": "Find"
+  "allowDenied": {
+    "message": "Not allowed: nothing changed."
   },
-  "setupFinding": {
-    "message": "Finding…"
+  "allowNoSite": {
+    "message": "No site was given to allow."
   },
-  "setupFoundNone": {
-    "message": "No new servers found. They’re found through the servers linked already."
-  },
-  "setupIgnore": {
-    "message": "Ignore"
-  },
-  "menuLinked": {
-    "message": "Linked addresses"
-  },
-  "menuLinkHere": {
-    "message": "Link this site"
-  },
-  "menuFind": {
-    "message": "Find on this network"
-  },
-  "menuManage": {
-    "message": "Manage…"
+  "allowFailed": {
+    "message": "It could not be allowed: $WHY$",
+    "placeholders": {
+      "why": {
+        "content": "$1"
+      }
+    }
   }
 }

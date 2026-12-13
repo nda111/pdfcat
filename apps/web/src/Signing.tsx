@@ -1,19 +1,24 @@
-import { Button } from '@pdfcat/ui/components/button'
-import { Checkbox } from '@pdfcat/ui/components/checkbox'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@pdfcat/ui/components/dialog'
-import { Input } from '@pdfcat/ui/components/input'
-import { Segmented } from '@pdfcat/ui/components/segmented'
-import { fade } from '@pdfcat/ui/motion'
-import { cn } from 'cn'
-import { ImageUp, Image as ImageIcon, Keyboard, PenLine, RotateCcw, Trash2, X } from 'lucide-react'
+import { Button } from '@corecat/ui/components/button'
+import { Checkbox } from '@corecat/ui/components/checkbox'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
+import { Input } from '@corecat/ui/components/input'
+import { Segmented } from '@corecat/ui/components/segmented'
+import { fade } from '@corecat/ui/motion'
 import { motion } from 'motion/react'
+import { cn } from 'cn'
+import { ImageUp, Image as ImageIcon, Keyboard, LockKeyhole, PenLine, RotateCcw, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { toast } from 'sonner'
-import { t } from './i18n'
+import { currentLang, t, useLang } from './i18n'
 import { pictureFrom, type Picture } from './marks'
 import { fetchFont } from './pdf/fonts'
+import { add as addSignature, onAccountNow, opened as openedSignature, remove as removeSignature, removeAll as removeSignatures, useSignatures } from './signatures'
+import type { VaultKey } from '@corecat/client/vault'
+import { askVault, useVaultField, VaultField } from '@corecat/ui/components/vault-dialog'
+import { ForgotLink, vaultWords } from './VaultForgot'
 
-const KEY = 'pdfcat:signatures'
+/** A data address's bytes, as a Blob (PNG) */
+const blobOf = (url: string) => new Blob([Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0))], { type: url.slice(5, url.indexOf(';')) || 'image/png' })
 const INKS = ['#111111', '#1b3f9c', '#c3170f'] as const
 const FACES = [
   { id: 'pen', file: 'NanumPenScript-Regular', css: 'pdfcat Pen', latin: false }, { id: 'brush', file: 'NanumBrushScript-Regular', css: 'pdfcat Brush', latin: false },
@@ -24,9 +29,6 @@ const isLatin = (text: string) => /^[\u0000-\u024f\u2018\u2019]*$/.test(text)
 type Way = 'draw' | 'type' | 'image'
 type Spot = { x: number; y: number; t: number }
 
-/** Those kept in this browser, if that was asked for */
-const kept = (): string[] => { try { const all: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(all) ? all.filter((s): s is string => typeof s === 'string' && s.startsWith('data:image/png;')) : [] } catch { return [] } }
-const keep = (all: string[]) => { try { localStorage.setItem(KEY, JSON.stringify(all)); return true } catch { return false } }
 
 /** What's drawn on a canvas, without what's empty around it; null: nothing is */
 async function cut(canvas: HTMLCanvasElement | OffscreenCanvas): Promise<Picture | null> {
@@ -48,7 +50,8 @@ async function urlOf({ blob }: Picture) {
 export function SignDialog({ open, onClose, onUse }: { open: boolean; onClose: () => void; onUse: (picture: Picture) => void }) {
   return (
     <Dialog open={open} onOpenChange={(now) => { if (!now) onClose() }}>
-      <DialogContent showCloseButton={false} aria-describedby={undefined} className="sm:max-w-lg">
+      {/* (its top stays where it is as what's in it grows or shrinks: a choice that brings a field doesn't move the rest) */}
+      <DialogContent showCloseButton={false} aria-describedby={undefined} className="top-[8vh]! translate-y-0! sm:max-w-lg">
         <DialogHeader><DialogTitle>{t('sign')}</DialogTitle></DialogHeader>
         <Form onClose={onClose} onUse={onUse} />
       </DialogContent>
@@ -57,7 +60,8 @@ export function SignDialog({ open, onClose, onUse }: { open: boolean; onClose: (
 }
 
 function Form({ onClose, onUse }: { onClose: () => void; onUse: (picture: Picture) => void }) {
-  const [way, setWay] = useState<Way>('draw'), [ink, setInk] = useState<string>(INKS[0]), [there, setThere] = useState(kept), [keeps, setKeeps] = useState(false)
+  const [way, setWay] = useState<Way>('draw'), [ink, setInk] = useState<string>(INKS[0]), kept = useSignatures(), there = kept.list, [keeps, setKeeps] = useState(false), [locks, setLocks] = useState(true)
+  const locking = keeps && locks && onAccountNow(), field = useVaultField({ shown: locking }), lang = (useLang(), currentLang())
   const [drawn, setDrawn] = useState(0), [name, setName] = useState(''), [face, setFace] = useState<(typeof FACES)[number]['id']>('pen'), [image, setImage] = useState<Picture | null>(null), [clear, setClear] = useState(true), [loaded, setLoaded] = useState(false)
   const pad = useRef<HTMLCanvasElement>(null), strokes = useRef<Spot[][]>([]), last = useRef<Spot>(null), picker = useRef<HTMLInputElement>(null), preview = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
@@ -162,11 +166,25 @@ function Form({ onClose, onUse }: { onClose: () => void; onUse: (picture: Pictur
   async function use() {
     const made = way === 'draw' ? await cut(pad.current!) : way === 'type' ? await written() : await inked(image!)
     if (!made) return void toast.info(t('signEmpty'))
-    if (keeps && !keep([await urlOf(made), ...there])) toast.warning(t('signNotKept'))
+    // (kept on the account, locked with the vault: its password given here, the vault made with it the first time)
+    let key: VaultKey | undefined
+    if (keeps && locking) {
+      const got = await field.key() // (null: what's wrong said under the field)
+      if (!got) return
+      key = got
+    }
+    if (keeps && !(await addSignature(await urlOf(made), key))) toast.warning(t('signNotKept'))
     onUse(made)
   }
-  async function again(url: string) {
-    const blob = await (await fetch(url)).blob(), { width, height } = await createImageBitmap(blob)
+  async function again(id: string, url: string, locked: boolean) {
+    // (a locked one: the vault's password asked, each time it's used)
+    if (locked) {
+      const key = await askVault()
+      if (!key) return
+      try { url = await openedSignature(id, key) } catch { return void toast.error(t('vaultFailed')) }
+    }
+    // (from its data address as it is: the page may not fetch one (its Content-Security-Policy's connect-src))
+    const blob = blobOf(url), { width, height } = await createImageBitmap(blob)
     onUse({ blob, width, height, name: t('sign') })
   }
   const paper = 'relative h-44 w-full rounded-lg border bg-white'
@@ -203,21 +221,28 @@ function Form({ onClose, onUse }: { onClose: () => void; onUse: (picture: Pictur
       {there.length > 0 && (
         <div className="flex flex-col gap-2 border-t pt-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-muted-foreground text-xs">{t('signKept')}</p>
-            <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => { keep([]); setThere([]) }}><Trash2 /> {t('signForgetAll')}</Button>
+            <p className="text-muted-foreground flex items-center gap-2 text-xs">{t(onAccountNow() ? 'signKeptAccount' : 'signKept')}{there.some((s) => s.locked) && <ForgotLink />}</p>
+            <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => removeSignatures()}><Trash2 /> {t('signForgetAll')}</Button>
           </div>
           {/* (as many as there are, in a line that's scrolled; the wheel goes along it) */}
           <ul ref={line} data-kept className="-mx-1 flex gap-2 overflow-x-auto overflow-y-hidden px-1 pt-2 pb-1.5 [scrollbar-color:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)_transparent] [scrollbar-width:thin]">
-            {there.map((url) => (
-              <li key={url} className="group/kept relative shrink-0">
-                <button type="button" aria-label={t('signUse')} title={t('signUse')} onClick={() => void again(url)} className="focus-visible:ring-ring/50 hover:border-primary/60 block h-14 w-26 overflow-hidden rounded-md border bg-white p-1.5 transition-colors duration-200 outline-none focus-visible:ring-3"><img src={url} alt="" className="block size-full object-contain" /></button>
-                <Button type="button" variant="secondary" size="icon-xs" className="absolute -top-2 -right-2 size-5 rounded-full opacity-0 shadow-sm transition-opacity duration-200 group-hover/kept:opacity-100 focus-visible:opacity-100" aria-label={t('signForget')} title={t('signForget')} onClick={() => { const left = there.filter((u) => u !== url); keep(left); setThere(left) }}><X /></Button>
+            {there.map(({ id, url, locked }) => (
+              <li key={id} data-locked={locked || undefined} className="group/kept relative shrink-0">
+                {locked && <LockKeyhole aria-label={t('signLockedOne')} className="text-muted-foreground bg-background absolute bottom-1 left-1 z-1 size-3.5 rounded-sm p-px" />}
+                <button type="button" aria-label={t('signUse')} title={t('signUse')} onClick={() => void again(id, url, locked)} className="focus-visible:ring-ring/50 hover:border-primary/60 block h-14 w-26 overflow-hidden rounded-md border bg-white p-1.5 transition-colors duration-200 outline-none focus-visible:ring-3"><img src={url} alt="" className="block size-full object-contain" /></button>
+                <Button type="button" variant="secondary" size="icon-xs" className="absolute -top-2 -right-2 size-5 rounded-full opacity-0 shadow-sm transition-opacity duration-200 group-hover/kept:opacity-100 focus-visible:opacity-100" aria-label={t('signForget')} title={t('signForget')} onClick={() => removeSignature(id)}><X /></Button>
               </li>
             ))}
           </ul>
         </div>
       )}
-      <label className="flex cursor-pointer items-center gap-2 text-sm"><Checkbox checked={keeps} onCheckedChange={(on) => setKeeps(on === true)} /> {t('signKeep')}</label>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <label className="flex cursor-pointer items-center gap-2 text-sm"><Checkbox checked={keeps} onCheckedChange={(on) => setKeeps(on === true)} /> {t(onAccountNow() ? 'signKeepAccount' : 'signKeep')}</label>
+        {/* (on the account: locked with the vault, or not, as chosen each time) */}
+        {keeps && onAccountNow() && <label className="flex cursor-pointer items-center gap-2 text-sm"><Checkbox id="sign-lock" checked={locks} onCheckedChange={(on) => setLocks(on === true)} /> <LockKeyhole className="size-3.5" /> {t('signLock')}</label>}
+      </div>
+      {/* (locking it: the vault's password, here; made with it the first time, typed twice) */}
+      <VaultField field={field} lang={lang} words={vaultWords(lang, 'sign')} id="sign-vault" />
       <DialogFooter><Button type="button" variant="outline" onClick={onClose}>{t('cancel')}</Button><Button disabled={!ready}>{t('signPlace')}</Button></DialogFooter>
     </form>
   )

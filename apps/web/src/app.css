@@ -1,4 +1,5 @@
-@import "@pdfcat/ui/styles.css";
+@import "@corecat/ui/styles.css";
+@import "@corecat/ui/themes/pdfcat.css";
 
 /* A page's text, laid by pdf.js over its drawing: unseen, there to be selected (after pdf.js's own pdf_viewer.css) */
 .text-layer {
@@ -66,3 +67,9 @@ html, body { overscroll-behavior: none; }
 
 /* Pinched (see pinch-layout.ts): what's under each page is out of sight until it's laid out again, where it stays as big as it is */
 [data-pinching] [data-caption] { opacity: 0; }
+
+/* While something's dragged, the document rows it passes over don't answer to the pointer (no hover lighting them): where it goes is
+   shown by the others making room (corecat's useList) */
+:root[data-dragging] [data-list="documents"] > [data-tab] { pointer-events: none; }
+/* (pages passing under what's carried don't light up as the pointer's over them) */
+:root[data-dragging] [data-zooms] > [data-page] { pointer-events: none; }

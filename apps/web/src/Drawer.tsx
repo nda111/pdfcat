@@ -1,4 +1,4 @@
-import { Button } from '@pdfcat/ui/components/button'
+import { Button } from '@corecat/ui/components/button'
 import { cn } from 'cn'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'

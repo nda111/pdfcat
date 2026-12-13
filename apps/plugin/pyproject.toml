@@ -1,0 +1,35 @@
+# pdfcat-server 2.0: pdfcat's plugin for the CSW Studio server (corecat-server; hubcat-server bundles it). It has no API or tables of its
+# own yet: it tells the server pdfcat is there (the admin page's apps, the bus, the hub's list, and that pdfcat answers `open`), and
+# carries pdfcat's pages, for a server's own site.
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pdfcat-server"
+dynamic = ["version"]
+description = "pdfcat's plugin for the CSW Studio server: pdfcat known to the server, and its pages for a server's own site"
+license = "AGPL-3.0-only"
+requires-python = ">=3.11"
+dependencies = ["corecat-server>=1.2.2,<2"]  # (in step with plugin.py's App(corecat=...), and with the corecat hubcat bundles)
+
+[project.urls]
+Homepage = "https://pdfcat.ghyeok.com"
+Source = "https://github.com/nda111/pdfcat"
+
+[project.entry-points.'corecat.apps']
+pdfcat = 'pdfcat_server.plugin:app'
+
+# (the repository's one version, in its root package.json)
+[tool.hatch.version]
+path = "../../package.json"
+pattern = '"version":\s*"(?P<version>[^"]+)"'
+
+[tool.hatch.build.targets.wheel]
+packages = ["pdfcat_server"]
+
+# (pdfcat's build, apps/web/dist, in the wheel as pdfcat_server/web: see hatch_build.py)
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.uv.sources]
+corecat-server = { url = "https://github.com/nda111/corecat/releases/download/v1.2.2/corecat_server-1.2.2-py3-none-any.whl" }

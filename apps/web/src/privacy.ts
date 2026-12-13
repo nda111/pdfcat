@@ -1,5 +1,5 @@
 // The privacy page: in the editor's language, or the browser's; and it scrolls as the editor does
-import { scrollFeel } from '@pdfcat/ui/lib/scroll-feel'
+import { scrollFeel } from '@corecat/ui/lib/scroll-feel'
 
 const root = document.documentElement, select = document.querySelector<HTMLSelectElement>('#lang')!, scroller = document.querySelector<HTMLElement>('#scroller')!
 let kept: string | null = null

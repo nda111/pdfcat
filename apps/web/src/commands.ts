@@ -1,6 +1,6 @@
 // What can be done to pages and documents, once for all the places it's offered: the tools, the menu, the keyboard.
-import type { MenuItem } from '@pdfcat/ui/components/action-menu'
-import { isKey, type Key } from '@pdfcat/ui/lib/keys'
+import type { MenuItem } from '@corecat/ui/components/action-menu'
+import { isKey, type Key } from '@corecat/ui/lib/keys'
 import { BookCheck, Quote, BookOpenText, CheckCheck, Combine, Crop, DraftingCompass, FileDown, FileOutput, FileUp, GitCompareArrows, Globe, Hash, Highlighter, Image, Layers2, Minimize2, PencilRuler, Printer, RotateCcw, RotateCw, ScanEye, ScanLine, SpellCheck, Scissors, Share, ShieldCheck, Signature, Stamp, Trash2, Workflow } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { t, type TextKey } from './i18n'

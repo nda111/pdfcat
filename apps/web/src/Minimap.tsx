@@ -1,5 +1,5 @@
-import type { ScrollAreaHandle } from '@pdfcat/ui/components/scroll-area'
-import { press } from '@pdfcat/ui/lib/press'
+import type { ScrollAreaHandle } from '@corecat/ui/components/scroll-area'
+import { press } from '@corecat/ui/lib/press'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type RefObject } from 'react'
 import { FittedPage, scaled, type Fitted } from './PageView'

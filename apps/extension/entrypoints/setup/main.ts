@@ -1,6 +1,6 @@
 // Where pdfcat is made what the browser opens PDFs with: the user has to allow that, once for sites and once for files
 import { isAlways, setAlways } from '../../always'
-import { look, render } from './linked-list'
+import { allowedSites, disallowSite } from '@corecat/extension/sites'
 
 const say = (name: string) => browser.i18n.getMessage(name as never), sites = document.querySelector<HTMLButtonElement>('#sites')!, files = document.querySelector<HTMLButtonElement>('#files')!
 document.documentElement.lang = browser.i18n.getUILanguage()
@@ -41,8 +41,23 @@ function label(button: HTMLButtonElement, on: boolean, text: string) {
     void o.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).finished.then(() => o.remove())
   }
 }
+/** The sites of servers of one's own allowed for pdfcat (from their allow.html): each can be taken back here */
+async function listSites() {
+  const sites = await allowedSites(), box = document.querySelector<HTMLElement>('#sites-allowed')!, list = box.querySelector('ul')!
+  box.hidden = !sites.length
+  list.replaceChildren(...sites.map((site) => {
+    const row = document.createElement('li'), name = document.createElement('span'), back = document.createElement('button')
+    name.textContent = new URL(site).host
+    name.title = site
+    back.type = 'button'
+    back.textContent = say('setupTakeBack')
+    back.addEventListener('click', () => void disallowSite(site).then(show))
+    row.append(name, back)
+    return row
+  }))
+}
 async function show() {
-  await render()
+  await listSites()
   for (const [button, on, name] of [[sites, await isAlways(), 'setupAllow'], [files, await browser.extension.isAllowedFileSchemeAccess(), 'setupOpen']] as const) label(button, on, say(on ? 'setupOn' : name))
 }
 sites.addEventListener('click', async () => {
@@ -54,6 +69,3 @@ files.addEventListener('click', () => void browser.tabs.create({ url: `chrome://
 window.addEventListener('focus', () => void show())
 browser.storage.onChanged.addListener(() => void show())
 void show()
-// (come for the linked addresses, from the button's menu: there; to find more, too)
-if (location.hash === '#find') void look()
-if (location.hash === '#linked' || location.hash === '#find') document.querySelector('#linked')!.scrollIntoView({ block: 'center' })

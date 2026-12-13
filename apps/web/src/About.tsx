@@ -1,5 +1,5 @@
-import { Button } from '@pdfcat/ui/components/button'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@pdfcat/ui/components/dialog'
+import { Button } from '@corecat/ui/components/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
 import { useExtensionVersion } from './extension'
 import { useEffect, useState, type ReactNode } from 'react'
 import { forget, forgetAll, keptNow, roomTaken, type Kept } from './stored'

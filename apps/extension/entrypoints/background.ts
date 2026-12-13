@@ -6,8 +6,8 @@
 import { isAlways, putInPages, setAlways } from '../always'
 import { packPage } from '../page'
 import { originsOf } from '../web'
-import { CAPS, hello, isFamily } from '../family'
-import { link, linkedIn, originOf } from '../linked'
+import { answerFamily } from '@corecat/extension/family'
+import { allowedSites, disallowSite, sitePattern } from '@corecat/extension/sites'
 import { EDITOR_URL, nameOf, PIECE, type Moved, type Mode, type ToEditor, type Trouble } from '../editor'
 
 
@@ -19,6 +19,7 @@ export default defineBackground(() => {
   const say = (name: string) => browser.i18n.getMessage(name as never), MODES = [['view', 'openView'], ['edit', 'openEdit']] as const
   browser.runtime.onInstalled.addListener(async ({ reason }) => {
     if (reason === 'install' && import.meta.env.MODE !== 'test') void setUp()
+    if (reason === 'update') await forget1x()
     await browser.contextMenus.removeAll()
     // (more than one for the same place, the browser puts them under the extension's name)
     for (const [mode, title] of MODES) {
@@ -30,28 +31,24 @@ export default defineBackground(() => {
     const always = await isAlways()
     await putInPages(always)
     browser.contextMenus.create({ id: 'always', contexts: ['action'], type: 'checkbox', checked: always, title: say('always') })
-    // (the family's apps on servers of one's own: see linked.ts)
-    browser.contextMenus.create({ id: 'linked', contexts: ['action'], title: say('menuLinked') })
-    browser.contextMenus.create({ id: 'linked here', parentId: 'linked', contexts: ['action'], title: say('menuLinkHere') })
-    browser.contextMenus.create({ id: 'linked find', parentId: 'linked', contexts: ['action'], title: say('menuFind') })
-    browser.contextMenus.create({ id: 'linked manage', parentId: 'linked', contexts: ['action'], title: say('menuManage') })
   })
+  /** What 1.x left of linking servers of one's own (2.0 has a server's own site instead, allowed from allow.html): its connection
+   *  script, and the addresses linked and ignored. (The sites the user granted stay granted: reading PDFs there uses them too) */
+  async function forget1x() {
+    const old = await browser.scripting.getRegisteredContentScripts({ ids: ['bridge'] }).catch(() => [])
+    if (old.length) await browser.scripting.unregisterContentScripts({ ids: ['bridge'] }).catch(() => {})
+    await browser.storage.local.remove(['linked', 'ignored'])
+  }
   // (PDFs come to the viewer by themselves, or by the menus: the button is for how)
   browser.action.onClicked.addListener(() => void setUp())
-  async function setUp(part = '') {
+  async function setUp() {
     const url = browser.runtime.getURL('/setup.html'), [there] = await browser.runtime.getContexts({ contextTypes: ['TAB'], documentUrls: [url] })
-    if (!there) return void (await browser.tabs.create({ url: url + part }))
-    await browser.tabs.update(there.tabId, { active: true, ...(part && { url: url + part }) })
+    if (!there) return void (await browser.tabs.create({ url }))
+    await browser.tabs.update(there.tabId, { active: true })
     await browser.windows.update(there.windowId, { focused: true })
   }
   browser.contextMenus.onClicked.addListener((info, tab) => {
     const [what, mode = 'view'] = String(info.menuItemId).split(' ') as [string, Mode?]
-    // (the site in front linked, asked right away (only right after a click can it be): then where they're listed. One that can't be is shown there too.)
-    if (what === 'linked') {
-      const origin = mode === ('here' as Mode) ? originOf(tab?.url ?? '') : ''
-      if (origin) return void link(origin).finally(() => void setUp('#linked'))
-      return void setUp(mode === ('find' as Mode) ? '#find' : '#linked')
-    }
     if (what === 'always') void setAlways(!!info.checked)
       .finally(() => void tick())
     else if (what === 'web' && tab?.id !== undefined) void pack(tab.id, tab.url ?? '')
@@ -337,23 +334,23 @@ export default defineBackground(() => {
       if (waiting.get(key) === mine!) waiting.delete(key) // (not another's, that came since)
     }
   }
-  // ---- the family's apps (see family.ts): what one of them may ask, from its page at *.ghyeok.com, or through bridge.ts at an address the user has linked (linked.ts)
-  async function asked(message: { type?: unknown; url?: unknown; mode?: unknown }): Promise<object> {
-    const type = String(message?.type ?? '')
-    if (type === 'hello') return { ...hello(browser.runtime.getManifest().version), editor: EDITOR_URL }
-    if (!(CAPS as readonly string[]).includes(type)) return { ok: false, reason: 'unknown' }
+  // ---- the CSW Studio apps (family protocol 1, corecat's): what one of them may ask, from its page at *.ghyeok.com, or through the
+  // connection script at a server's own site the user allowed (allow.html). `hello` says where pdfcat is, too
+  answerFamily({
+    app: 'pdfcat', caps: ['open'], local: import.meta.env.MODE === 'test' || import.meta.env.DEV,
+    more: () => ({ editor: EDITOR_URL }),
     // (a PDF at an address, read as the user, into pdfcat: only where reading that site is already allowed, as no one has clicked here)
-    const url = String(message.url ?? ''), mode: Mode = message.mode === 'edit' ? 'edit' : 'view', origins = originsOf(url)
-    if (!origins) return { ok: false, reason: 'address' }
-    if (!(await browser.permissions.contains({ origins }))) return { ok: false, reason: 'permission' }
-    void send(() => read(url), url, mode)
-    return { ok: true }
-  }
-  browser.runtime.onMessageExternal.addListener((message, sender, answer) => {
-    const origin = sender.origin ?? (sender.url ? new URL(sender.url).origin : '')
-    const here = (import.meta.env.MODE === 'test' || import.meta.env.DEV) && /^http:\/\/localhost(:\d+)?$/.test(origin) // (see wxt.config.ts)
-    if (!isFamily(origin) && !here) return void answer({ ok: false, reason: 'origin' })
-    return void asked(message).then(answer), true
+    asked: async (_type, message) => {
+      const url = String(message.url ?? ''), mode: Mode = message.mode === 'edit' ? 'edit' : 'view', origins = originsOf(url)
+      if (!origins) return { ok: false, reason: 'address' }
+      if (!(await browser.permissions.contains({ origins }))) return { ok: false, reason: 'permission' }
+      void send(() => read(url), url, mode)
+      return { ok: true }
+    },
+  })
+  // (a site's access taken away in the browser's own settings: no longer allowed for pdfcat either)
+  browser.permissions.onRemoved.addListener(async ({ origins = [] }) => {
+    for (const site of await allowedSites()) if (origins.includes(sitePattern(site))) await disallowSite(site)
   })
   const waiting = new Map<string, (frameId: number | null) => void>()
   browser.runtime.onMessage.addListener((message, sender, answer) => {
@@ -373,10 +370,6 @@ export default defineBackground(() => {
     if (message?.type === 'pdf allowed' && sender.url?.startsWith(browser.runtime.getURL('/web.html'))) return answer(true), void openAt(String(message.url), { tabId: Number(message.tab), frameId: Number(message.frame) }, true)
     if (message?.type === 'web allowed' && sender.url?.startsWith(browser.runtime.getURL('/web.html'))) return answer(true), void packAt(String(message.url), true)
     if (message?.type === 'setup') return void setUp()
-    if (message?.type === 'family' && sender.id === browser.runtime.id && sender.tab && sender.origin) {
-      const origin = sender.origin
-      return void linkedIn().then((all) => (all.includes(origin) ? asked(message.message) : { ok: false, reason: 'origin' })).then(answer), true
-    }
     if (sender.tab?.id !== undefined && sender.url?.startsWith(EDITOR_URL)) {
       const id = sender.tab.id
       if (message?.type === 'move begins') return void moving.set(id, []), answer(true)
@@ -390,5 +383,5 @@ export default defineBackground(() => {
   })
 
   // (for the tests, which can't click the menus)
-  if (import.meta.env.MODE === 'test') Object.assign(globalThis, { openTab, openLink, pack, always: async () => { await browser.storage.local.set({ always: true }); await putInPages(true) } })
+  if (import.meta.env.MODE === 'test') Object.assign(globalThis, { openTab, openLink, pack, forget1x, always: async () => { await browser.storage.local.set({ always: true }); await putInPages(true) } })
 })

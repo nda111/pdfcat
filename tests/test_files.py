@@ -21,7 +21,7 @@ with editor() as ed:
     picker.set_input_files([file('long.pdf', make_pdf(600))])
     expect(page.locator('main footer')).to_contain_text('600 페이지'); page.wait_for_timeout(1500)
     n = page.locator('[data-page]').count(); assert 10 < n < 80, n
-    page.keyboard.press('End'); last = page.locator('[data-page][aria-posinset="600"]'); expect(last.locator('canvas')).to_have_count(1); expect(last).to_be_focused(); expect(last).to_be_in_viewport()
+    page.evaluate('document.activeElement.blur()'); page.keyboard.press('End'); last = page.locator('[data-page][aria-posinset="600"]'); expect(last.locator('canvas')).to_have_count(1); expect(last).to_be_focused(); expect(last).to_be_in_viewport()
     page.keyboard.press('Control+a'); expect(page.get_by_text('600개 선택됨', exact=True)).to_be_visible()
 
     # images: in order, on pages their own size or on A4; saved as they're opened, one with its camera's note of which way up
@@ -30,8 +30,8 @@ with editor() as ed:
     exif = b'Exif\0\0' + b'MM\0*\0\0\0\x08\0\x01' + struct.pack('>HHIHH', 0x0112, 3, 1, 6, 0) + b'\0\0\0\0'
     turned = jpg[:2] + b'\xff\xe1' + struct.pack('>H', len(exif) + 2) + exif + jpg[2:]
     picker.set_input_files([file('빨강.png', png(200, 100, (220, 30, 30)), 'image/png'), file('파랑.jpg', jpg, 'image/jpeg'), file('세움.jpg', turned, 'image/jpeg')])
-    expect(dialog).to_contain_text('이미지를 PDF로'); expect(dialog.locator('[data-sortable]')).to_have_count(3); shot(page, 'images')
-    dialog.get_by_role('button', name='파랑.jpg 옮기기').focus(); page.keyboard.press('ArrowUp'); page.wait_for_timeout(300)
+    expect(dialog).to_contain_text('이미지를 PDF로'); expect(dialog.get_by_role('option')).to_have_count(3); shot(page, 'images')
+    dialog.get_by_role('option').filter(has_text='파랑.jpg').click(position={'x': 120, 'y': 12}); dialog.get_by_role('listbox').focus(); page.keyboard.press('Alt+ArrowUp'); page.wait_for_timeout(300)
     dialog.get_by_role('button', name='이미지 3개로 PDF 만들기').click(); expect(dialog).to_have_count(0)
     expect(page.get_by_role('textbox', name='이름 수정').last).to_have_value('파랑 외 2개.pdf'); page.wait_for_timeout(600)
     data = save(); boxes = [tuple(round(float(v)) for v in pg.mediabox[2:]) for pg in PdfReader(io.BytesIO(data)).pages]; assert boxes == [(300, 150), (150, 75), (150, 300)], boxes
@@ -108,14 +108,14 @@ with editor() as ed:
 
     # images added by dropping them on the dialog; their text read, to be selected and searched
     words = bytes(page.evaluate("""async () => { const c = new OffscreenCanvas(900, 260), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 900, 260); x.fillStyle = '#000'; x.font = '64px "Noto Sans CJK KR", "Noto Sans KR", sans-serif'; x.fillText('Hello world 2026', 40, 100); x.fillText('안녕하세요 문서', 40, 200); return [...new Uint8Array(await (await c.convertToBlob()).arrayBuffer())] }"""))
-    picker.set_input_files([file('글자.png', words, 'image/png')]); expect(dialog.locator('[data-sortable]')).to_have_count(1)
+    picker.set_input_files([file('글자.png', words, 'image/png')]); expect(dialog.get_by_role('option')).to_have_count(1)
     drag_over('dragover', 'image/png'); expect(dialog.locator('[data-drop-images]')).to_be_visible(); assert target.count() == 0; shot(page, 'images-drop'); drag_over('dragleave', ''); expect(dialog.locator('[data-drop-images]')).to_have_count(0)
     drag_over('dragover', 'application/pdf'); page.wait_for_timeout(200); assert target.count() == 0 and dialog.locator('[data-drop-images]').count() == 0; drag_over('dragleave', '')  # (a PDF isn't for it)
-    # dragged into order, the others keep still under the pointer
+    # dragged into order, as every list: the row itself carried, see-through, the others making room; dropped, it's where it was put
     for n in '가나다': picker.set_input_files([file(f'{n}.png', words, 'image/png')])
-    rows = dialog.locator('[data-sortable]'); expect(rows).to_have_count(4); page.wait_for_timeout(700); g = rows.nth(0).get_by_role('button').first.bounding_box(); page.mouse.move(g['x'] + 8, g['y'] + 15); page.wait_for_timeout(300); page.mouse.down(); looks = set()
-    for y in range(0, 130, 6): page.mouse.move(g['x'] + 60, g['y'] + 15 + y); page.wait_for_timeout(25); looks |= {tuple(dialog.locator('[data-sortable]').evaluate_all("els => [...new Set(els.map(e => getComputedStyle(e).backgroundColor))].length.toString()")) if y > 60 else ('2',)}
-    page.mouse.up(); assert looks == {('2',)}, looks  # (the one held, and the rest)
+    rows = dialog.get_by_role('option'); expect(rows).to_have_count(4); page.wait_for_timeout(700); g = rows.nth(0).bounding_box(); page.mouse.move(g['x'] + 120, g['y'] + 15); page.mouse.down(); carried = 0
+    for y in range(0, 130, 6): page.mouse.move(g['x'] + 120, g['y'] + 15 + y); page.wait_for_timeout(25); carried = max(carried, page.locator('.corecat-carried').count())
+    page.mouse.up(); page.wait_for_timeout(500); assert carried == 1, carried; expect(rows.nth(0)).not_to_contain_text('글자.png')
     esc(); expect(dialog).to_have_count(0)
     # to be made into a PDF: whatever can be is asked for at once
     page.wait_for_timeout(400); page.evaluate('document.activeElement.blur()')  # (in the list of documents, that key is another)
@@ -147,9 +147,9 @@ with editor() as ed:
     assert turns() == 90; page.mouse.down(); page.mouse.up(); assert turns() == 180; assert floating.count() == 0; again.get_by_role('button', name='반시계 방향으로 회전').click(); assert turns() == 90 and chosen.count() == 0
     page.mouse.move(at[0] + 260, at[1] + 120, steps=4); expect(again).to_have_count(0)
 
-    # dragged to where they are already: no line, no count, and nothing to undo
-    b = option(2).bounding_box(); badge = page.get_by_text(re.compile(r'^(\+ )?1 페이지$')).locator('visible=true').and_(page.locator('.fixed')); page.mouse.move(b['x'] + b['width'] / 2, b['y'] + 90); page.mouse.down(); page.mouse.move(b['x'] + b['width'] / 2 + 20, b['y'] + 95, steps=4); page.wait_for_timeout(100); assert page.locator('[data-drop-line]:visible').count() == 0 and badge.count() == 0
-    q = option(1).bounding_box(); page.mouse.move(q['x'] + 10, q['y'] + 95, steps=4); expect(page.locator('[data-drop-line]')).to_be_visible(); assert badge.count() == 1; page.keyboard.press('Escape'); page.mouse.up()
+    # dragged a little (to where it is already) and on, the page itself carried; Escape: back, and nothing to undo
+    b = option(2).bounding_box(); ids = ed.ids(); page.mouse.move(b['x'] + b['width'] / 2, b['y'] + 90); page.mouse.down(); page.mouse.move(b['x'] + b['width'] / 2 + 20, b['y'] + 95, steps=4); page.wait_for_timeout(100)
+    q = option(1).bounding_box(); page.mouse.move(q['x'] + 10, q['y'] + 95, steps=4); expect(page.locator('.corecat-lifted')).to_have_count(1); page.keyboard.press('Escape'); page.mouse.up(); page.wait_for_timeout(400); assert ed.ids() == ids
 
     # with the focus on them, neither the pages nor the page view have a frame
     page.keyboard.press('Tab'); page.keyboard.press('Shift+Tab')

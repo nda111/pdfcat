@@ -1,4 +1,5 @@
 // Several things done to documents one after another, put together once and kept in this browser. They're done to copies: what's open stays as it is.
+import { accountDoc, change } from './account'
 import { contentOf, fromShown, shownSize } from './crop'
 import { merge, newDocument, partOf, type OpenDocument, type Page } from './documents'
 import type { TextKey } from './i18n'
@@ -66,9 +67,10 @@ export function movedStep(steps: Step[], id: string, to: Place): Step[] {
 
 const KEY = 'pdfcat:workflows' // (what they were called first)
 /** (from this browser, where anything may have written: only what's known is taken, the rest as it is at first) */
+/** The pipelines kept: the account's when connected (account.ts), else this browser's own */
 export function keptPipelines(): Pipeline[] {
   try {
-    const all = JSON.parse(localStorage.getItem(KEY) ?? '[]') as Pipeline[]
+    const all = accountDoc()?.pipelines ?? JSON.parse(localStorage.getItem(KEY) ?? '[]') as Pipeline[]
     return all.filter((w) => w && typeof w.id === 'string' && typeof w.name === 'string' && Array.isArray(w.steps)).map((w) => ({ ...w, steps: knownSteps(w.steps) }))
   } catch { return [] }
 }
@@ -87,7 +89,10 @@ function known(step: Step, deep: number): Step {
   if (s.kind === 'compress' && s.level !== 'own' && !(s.level in LEVELS)) s.level = 'usual'
   return s
 }
-export function keepPipelines(all: Pipeline[]) { try { localStorage.setItem(KEY, JSON.stringify(all)) } catch { /* not allowed: they aren't kept */ } }
+export function keepPipelines(all: Pipeline[]) {
+  if (accountDoc()) return change({ o: 'pipelines', all })
+  try { localStorage.setItem(KEY, JSON.stringify(all)) } catch { /* not allowed: they aren't kept */ }
+}
 
 // ---- in files, to be given to others: with those they call
 const MARK = 'pipeline', VERSION = 1

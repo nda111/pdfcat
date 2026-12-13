@@ -11,42 +11,53 @@ With "Always open PDFs in pdfcat" on (`entrypoints/setup`, `always.ts`), it asks
 Web pages as PDFs (`page.ts`, `entrypoints/web`): from a page's context menu, or an address given to the editor, what's seen is gathered into one HTML file and handed to the editor, which lays it out on paper. For an address, access to that site only is asked for then.
 The viewer's "Open from an address" (`WebDialog.tsx`, `openAt` in `background.ts`) has the extension read the PDF at that address too and hand it to the viewer as a tab. A site not allowed yet is asked about first, in the same window.
 
+The CSW Studio apps' pages may ask it things (family protocol 1, corecat's `answerFamily`): what it is (`hello`), and to `open` a PDF
+in pdfcat where reading that site is allowed already. At *.ghyeok.com they ask it straight; at a server's own site, once the person has
+allowed that site (`entrypoints/allow`, opened by the site's page), through corecat's connection script there
+(`entrypoints/corecat-bridge.content.ts`). The settings list the sites allowed, to take one back. Updated from 1.x, what its linking of
+servers left is removed (`forget1x`).
+
 To try it with the development server (`localhost:5173`): `npm run build:local -w @pdfcat/extension`, then switch on developer mode in `chrome://extensions` and load the folder `apps/extension/.output/chrome-mv3-localhost` with "Load unpacked".
 
 ## Icons (`apps/assets/icons`)
 
 Made for now from the cat in `raw/`. After changing them: `python apps/assets/icons/make.py`.
 
-## Shared design (`packages/ui`)
+## Shared design and the CSW Studio parts (corecat)
 
-- Colours, corners, fonts: `src/styles.css`. The app uses them as Tailwind classes such as `bg-card` and `text-primary`.
-- Motion: the presets in `src/motion.ts` (`fade`, `pop`, `transitions`), rather than durations and curves of one's own.
-- What's used in several places is here:
-  - `components/scroll-area`: scrolling that bounces at its ends, with a thin scrollbar (from tabcat)
-  - `components/glide-list`: a list that makes only the items in sight; items that change places glide there
-  - `components/side-panel`: a side panel that can be resized, closed, or take the whole screen
-  - `components/tooltips`: the service's tooltips (tabcat's design). One in the app, and every `title` looks like this
-  - `components/segmented`: pill-shaped icon buttons to pick one of a few
-  - `components/sortable-list`: a short list reordered by its handles
-  - `components/editable-text`: text that becomes an input when clicked
-  - `components/action-menu`: context menus. The shortcuts written on items work while the menu is open, too
-  - `components/button-menu`: a menu of things to do, opened by a button
-  - `components/slider`, `components/choice-menu`: a thin slider; a menu to choose from, opened by a button
-  - `components/select`: a dropdown showing what's chosen. When that changes, its text cross-fades and its width follows
-  - `components/number-input`: a number typed, or stepped up and down by its arrows (held, on and on)
-  - `components/resizes`: a box that grows or shrinks to the height of what's in it
-  - `components/cross-fade`: when what's in a place becomes something else, a copy of what was there fades away over the new (the viewer's tabs)
-  - `components/changing-text`: text whose numbers change. Digits that stay slide; those that come and go fade
-  - `components/color-picker`: a palette to pick a colour from (typed in, or the browser's own picker)
-  - `components/copy-box`: a box of text with a copy button at its top right (addresses, code)
-  - `components/selection-frame`: a frame that picks a part of something (cropping)
-  - `lib/smoothly`: a cross-fade for when much of the screen changes at once (the language; View Transitions)
-  - `components/radio`, `components/spinner`: radio buttons, a loading indicator
-  - `components/zoom-control`, `lib/wheel-zoom`: a zoom bar, and zooming with `Ctrl`+scroll
-  - `lib/keys`: telling shortcuts (also while typing Korean)
-  - `lib/folding`: while a panel folds and unfolds, what's beside it is laid out once, at its final width, and moves only after that (`useFold`)
-  - `lib/press`: pressing and dragging (pages, documents, selecting a range, panels' sizes)
-- Adding a component: `npx shadcn add <name>` in `packages/ui`.
+The look, the components and the motion are the CSW Studio apps' own, from [corecat](https://github.com/nda111/corecat) (`@corecat/ui`,
+`@corecat/client`, `@corecat/extension`), taken from its release files (the URLs in `apps/*/package.json`). Its README says what's in
+each. What pdfcat adds:
+
+- `src/app.css`: corecat's `styles.css` and `themes/pdfcat.css` (pdfcat's red), then what's pdfcat's own. Colours, corners and the
+  letters (Archivo, Pretendard) come from corecat only; motion from `@corecat/ui/motion`.
+- `src/main.tsx`: `setApp('pdfcat')` (the side panels' widths kept as `pdfcat:side:*`), `setMotion('system')` (motion as the system
+  asks).
+- Lists (corecat's `useList`, `lib/list`): the document list (`DocumentList.tsx`), the saved pipelines (`PipelineDialog.tsx`), and
+  short lists put in order by hand (`Ordered.tsx`: the files to merge, the images to make a PDF of).
+- Loading: `index.html` shows corecat's loading circle from the first paint (the logo: `public/app-logo.js`, a file, as the page's
+  Content-Security-Policy runs no script written in it); `<Loading>` while a document opens.
+
+## The CSW Studio server (`src/hub.ts`, `src/Account.tsx`, `apps/plugin`)
+
+- `hub.ts`: the hub (hubcat.ghyeok.com's hidden iframe, `@corecat/client`): whether this browser is connected to a CSW Studio server,
+  as whom, and why it can't be reached. Through it the apps ask each other things (`family`). At localhost itself there's none
+  ("web only"); a test or development build may be given one in localStorage `pdfcat:hub`.
+- `Account.tsx`: the tool panel's Account button and its dialog (connect, switch account, disconnect: the hub's, for every app).
+- `account.ts`: the account's pdfcat data, kept the same in its browsers by corecat's sync engine (`createSync`): the pipelines, the
+  signatures kept for reuse, the vault's salt and check, the bookshelf's list. Not connected, pdfcat uses this browser's own, as before.
+  `FirstConnect.tsx` asks, at a first connect to an account with data, what to do with this browser's (corecat's `FirstConnectDialog`).
+  Signed out, the account's data leaves the browser (corecat's rule).
+- `vault.ts`, `VaultDialog.tsx`: the vault: a password of the user's own (not the account's, not a PDF's), scrypt to an AES-GCM key,
+  asked each time something locked is opened or something is locked, and never kept (a locked document open keeps its key until it's
+  closed, to be saved locked again). Locks signatures (`signatures.ts`) and bookshelf files.
+- `shelf.ts`, `ShelfDialog.tsx`: the bookshelf: PDFs on the user's server (`/api/pdfcat/files/<id>`, through the hub, with their
+  progress), each with its name and a small picture beside it (`/about`, written over: a mosaic of it in the clear when it's locked,
+  `mosaic.ts`). `held.ts`: bookshelf documents with changes not saved when signed out, kept for that account and saved when it's back.
+- `bibcat.tsx`: works handed to bibcat the first way there is (`family.find('bibcat')`, asked to `add`), else bibcat's page.
+- `App.tsx` answers `open` (`{url, mode}`) from the other apps: the PDF read by the extension, as an address given here is.
+- `apps/plugin` (`pdfcat-server`): pdfcat's plugin for the server (hubcat bundles it): the account's data synced (`sync=True`), the
+  bookshelf's files and what's said of each, `open` on the bus, and pdfcat's build (`hatch_build.py`) for a server's own site.
 
 ## The editor (`apps/web/src`)
 

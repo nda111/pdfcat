@@ -1,6 +1,6 @@
 {
   "name": "@pdfcat/web",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -13,6 +13,8 @@
   "dependencies": {
     "@aiden0z/pptx-renderer": "^1.4.0",
     "@cantoo/pdf-lib": "^2.11.1",
+    "@corecat/client": "https://github.com/nda111/corecat/releases/download/v1.2.2/corecat-client-1.2.2.tgz",
+    "@corecat/ui": "https://github.com/nda111/corecat/releases/download/v1.2.2/corecat-ui-1.2.2.tgz",
     "@embedpdf/pdfium": "^2.15.1",
     "@expo-google-fonts/arimo": "^0.4.3",
     "@expo-google-fonts/caladea": "^0.4.2",
@@ -29,7 +31,6 @@
     "@noble/hashes": "^2.4.0",
     "@noble/post-quantum": "^0.7.1",
     "@okathira/ghostpdl-wasm": "^1.1.0",
-    "@pdfcat/ui": "*",
     "cn": "^0.5.2",
     "docx-preview": "^0.4.1",
     "echarts": "^6.1.0",
@@ -45,6 +46,7 @@
     "path-bool": "^1.0.4",
     "pdfjs-dist": "^6.5.438",
     "pptxgenjs": "^4.0.1",
+    "radix-ui": "^1.8.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sonner": "^2.0.8",

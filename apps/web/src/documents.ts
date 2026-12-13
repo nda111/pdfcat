@@ -53,6 +53,8 @@ export type OpenDocument = Content & {
   past: Past[]
   future: Past[]
   selected: ReadonlySet<string>
+  /** the bookshelf's file it is (shelf.ts: on the user's server), saved back there */
+  shelf?: string
 }
 
 /** Documents made in one step (by a split, say), and those they were made from */
@@ -100,6 +102,10 @@ export type Action =
   | { type: 'fold'; id: string }
   | { type: 'close'; ids: ReadonlySet<string> }
   | { type: 'show'; id: string; mode: 'only' | 'toggle' | 'range' }
+  /** put on the bookshelf (its file's id there), or no longer */
+  | { type: 'shelve'; id: string; shelf: string | null }
+  /** these shown, as the document list has them picked (`active`: the last one clicked, if it's among them) */
+  | { type: 'showSet'; ids: readonly string[]; active: string | null }
   | { type: 'moveDocs'; parentId: string | null; ids: ReadonlySet<string>; to: number } // to a place among those under that parent
   | { type: 'orderDocs'; ids: string[] } // all of them, side by side (the viewer's tabs)
   | { type: 'rename'; id: string; name: string }
@@ -259,6 +265,13 @@ export function reduce(state: State, action: Action): State {
       const next = mode === 'toggle' ? toggled(shown, id) : new Set([id])
       if (!next.size) return state
       return { ...state, shown: next, activeId: next.has(id) ? id : docs.find((d) => next.has(d.id))!.id }
+    }
+    case 'shelve':
+      return { ...state, docs: docs.map((d) => (d.id === action.id ? (action.shelf ? { ...d, shelf: action.shelf } : (({ shelf: _, ...rest }) => rest)(d)) : d)) }
+    case 'showSet': {
+      const ids = action.ids.filter((id) => docs.some((d) => d.id === id))
+      if (!ids.length || (ids.length === shown.size && ids.every((id) => shown.has(id)) && (!action.active || action.active === state.activeId || !ids.includes(action.active)))) return state
+      return { ...state, shown: new Set(ids), activeId: action.active && ids.includes(action.active) ? action.active : ids.includes(state.activeId ?? '') ? state.activeId : ids[0]! }
     }
     case 'moveDocs': {
       const { parentId, ids, to } = action

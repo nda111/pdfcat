@@ -1,15 +1,17 @@
-import { ActionMenu } from '@pdfcat/ui/components/action-menu'
-import { Button } from '@pdfcat/ui/components/button'
-import { ChangingText } from '@pdfcat/ui/components/changing-text'
-import { EditableText } from '@pdfcat/ui/components/editable-text'
-import { GlideList, type GlideListHandle } from '@pdfcat/ui/components/glide-list'
-import { ScrollArea, type ScrollAreaHandle } from '@pdfcat/ui/components/scroll-area'
-import { isTyping } from '@pdfcat/ui/lib/keys'
-import { dropLine } from '@pdfcat/ui/lib/drop-line'
-import { press } from '@pdfcat/ui/lib/press'
-import { useWheelZoom } from '@pdfcat/ui/lib/wheel-zoom'
-import { onFolding, roomToCome } from '@pdfcat/ui/lib/folding'
-import { fade, slide, transitions } from '@pdfcat/ui/motion'
+import { ActionMenu } from '@corecat/ui/components/action-menu'
+import { Button } from '@corecat/ui/components/button'
+import { ChangingText } from '@corecat/ui/components/changing-text'
+import { EditableText } from '@corecat/ui/components/editable-text'
+import { GlideList, type GlideListHandle } from '@corecat/ui/components/glide-list'
+import { ScrollArea, type ScrollAreaHandle } from '@corecat/ui/components/scroll-area'
+import { isTyping } from '@corecat/ui/lib/keys'
+import { createDrag, type Point } from '@corecat/ui/lib/drag'
+import { useList, type DropKeys, type ListTo } from '@corecat/ui/lib/list'
+import { createSelection } from '@corecat/ui/lib/selection'
+import { press } from '@corecat/ui/lib/press'
+import { useWheelZoom } from '@corecat/ui/lib/wheel-zoom'
+import { onFolding, roomToCome } from '@corecat/ui/lib/folding'
+import { fade, slide, transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { AnimatePresence, motion } from 'motion/react'
 import { FileX } from 'lucide-react'
@@ -24,6 +26,14 @@ import { LABEL, PageThumb } from './PageThumb'
 import { getSource } from './pdf/source'
 import { askUnread, mayBeUnread, useUnread } from './pdf/unread'
 import { useTurnAgain } from './TurnAgain'
+
+// Pages are moved as every list's things are (corecat's useList, 52_v2_lists_rule.md; corecat 1.1.0, 72): the pages themselves carried,
+// see-through, the others making room, to any document shown or onto one in the document list; Ctrl held as they're dropped, they're
+// copied. Picking stays pdfcat's own (63, the user's choice): a click turns a page on or off, Shift and Ctrl as below; a drag from
+// beside the pages picks a range in reading order; the keys are below. The selection is the documents' (documents.ts): corecat's is
+// only a mirror of it, for useList to know what's carried (dragged by itself, one not picked is carried alone, as in 1.x).
+const pagePick = createSelection('pages'), pageDrag = createDrag<{ ids: string[] }>()
+type PageMove = (p: { ids: string[] }, to: ListTo, keys: DropKeys) => void
 
 const GAP = 8, TOP = 8, BOTTOM = 24
 const SIDE = 2 * GAP // (at least: never less than twice the gap between pages)
@@ -79,8 +89,6 @@ type Props = {
 export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, onReveal, onWouldEmpty, onClose, onZoom }: Props) {
   const area = useRef<ScrollAreaHandle>(null)
   const content = useRef<HTMLDivElement>(null)
-  const line = useRef(dropLine('bg-primary/60 w-[3px] rounded-full'))
-  const badge = useRef<HTMLDivElement>(null)
   const band = useRef<HTMLDivElement>(null)
   const endPress = useRef<() => void>(undefined)
   const latest = useRef(state)
@@ -173,74 +181,35 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
     return visible.findLast((d) => y >= (content.current!.querySelector(`[data-section="${d.id}"]`)?.getBoundingClientRect().top ?? Infinity)) ?? visible[0]
   }
 
-  /**
-   * Dragging pages, those selected or one that isn't by itself (what's selected stays so): a line where they'd go, in any document shown, or the document's line lit up in the list. With Ctrl
-   * they're copied. (The line and the badge are moved directly: rendering at every movement is slow.)
-   */
-  /** `undo`: what was done as it was pressed, called off once it's dragged */
-  function dragPages(e: PointerEvent, pageId: string, click: () => void, undo?: () => void) {
-    const selected = new Set(shownDocs(latest.current).flatMap((d) => [...d.selected]))
-    const ids = selected.has(pageId) ? selected : new Set([pageId])
-    let target: { docId: string; to: number } | null = null
-    let lit: HTMLElement | null = null
-    /** Whether they're there already: next to each other, and going right before, between or after them */
-    const stays = ({ docId, to }: { docId: string; to: number }) => {
-      const places = latest.current.docs.find((d) => d.id === docId)!.pages.flatMap((p, i) => (ids.has(p.id) ? [i] : []))
-      return places.length === ids.size && places.at(-1)! - places[0]! === places.length - 1 && to >= places[0]! && to <= places.at(-1)! + 1
-    }
-    const light = (row: HTMLElement | null) => {
-      if (row === lit) return
-      delete lit?.dataset.drop
-      lit = row
-      if (lit) lit.dataset.drop = ''
-    }
-    endPress.current = press(e, {
-      scroller: area.current!.element, click,
-      start: () => { undo?.(); content.current!.classList.add('pointer-events-none') }, // (the pages passing under the pointer don't answer to it)
-      move: ({ x, y, ctrl }) => {
-        const tab = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-tab]')
-        const there = tab && latest.current.docs.find((d) => d.id === tab.dataset.tab && !d.missing)
-        light(there ? tab.querySelector<HTMLElement>('[data-row]') : null)
-        if (there) {
-          target = { docId: there.id, to: there.pages.length }
-          line.current.hide()
-        } else {
-          const doc = docAt(y)!
-          const g = gridOf(doc.id), count = doc.pages.length
-          const row = Math.max(0, Math.min(Math.floor((count - 1) / g.columns), Math.floor((y - g.top) / g.height)))
-          const inRow = Math.min(g.columns, count - row * g.columns)
-          const column = Math.max(0, Math.min(inRow, Math.round((x - g.left) / g.width)))
-          target = { docId: doc.id, to: row * g.columns + column }
-          const box = content.current!.getBoundingClientRect()
-          line.current.show(content.current!, `${doc.id} ${row} ${column}`, {
-            left: g.left - box.left + column * g.width - GAP / 2 - 1.5, top: g.top - box.top + row * g.height, height: g.height - GAP,
-          })
-        }
-        if (!ctrl && stays(target)) {
-          // (they'd stay where they are: nothing to show, and nothing to do)
-          target = null
-          line.current.hide()
-          badge.current!.style.removeProperty('display')
-          return
-        }
-        Object.assign(badge.current!.style, { display: 'block', left: `${x + 14}px`, top: `${y + 14}px` })
-        badge.current!.textContent = `${ctrl ? '+ ' : ''}${t('pageCount', { n: String(ids.size) })}`
-      },
-      drop: ({ ctrl }) => {
-        if (!target) return
-        const { docId } = target, visible = shownDocs(latest.current)
-        if (!ctrl && visible.some((d) => d.id !== docId && d.pages.every((p) => ids.has(p.id)))) return onWouldEmpty()
-        const copies = ctrl ? copyPages(visible.flatMap((d) => d.pages.filter((p) => ids.has(p.id)))) : undefined
-        dispatch({ type: 'send', ids, ...target, copies })
-      },
-      end: () => {
-        light(null)
-        content.current?.classList.remove('pointer-events-none')
-        line.current.hide()
-        badge.current?.style.removeProperty('display')
-      },
-    })
+  // The mirror of what's picked, for the lists; as it was again once a drag's over (one not picked was carried alone)
+  const pickedNow = () => shownDocs(latest.current).flatMap((d) => [...d.selected])
+  const pickedKey = docs.map((d) => [...d.selected].join()).join('|')
+  // (not while a page is pressed with a mouse: it's picked at once then, as in 1.x, but what's carried is what was picked before)
+  const pressed = useRef<{ before: string[]; mouse: boolean } | null>(null)
+  // (what's picked as last drawn: the press's end may come between a change and its drawing)
+  const drawnPicked = useRef<string[]>([])
+  useLayoutEffect(() => { drawnPicked.current = docs.flatMap((d) => [...d.selected]); if (!pressed.current?.mouse) pagePick.set(drawnPicked.current) }, [pickedKey])
+  useEffect(() => pageDrag.onDragEnd(() => pagePick.set(drawnPicked.current)), [])
+
+  /** Dropped in a document's list (or onto one in the document list: at its end) */
+  const moved: PageMove = ({ ids: carried }, to, { ctrl }) => {
+    const ids = new Set(carried), visible = shownDocs(latest.current), doc = latest.current.docs.find((d) => d.id === to.list)
+    if (!doc) return
+    if (!ctrl && visible.some((d) => d.id !== doc.id && d.pages.length && d.pages.every((p) => ids.has(p.id)))) return onWouldEmpty()
+    // (before `before`, among all its pages: those carried, there too, are taken out first)
+    const at = to.before ? doc.pages.findIndex((p) => p.id === to.before) : doc.pages.length
+    const copies = ctrl ? copyPages(latest.current.docs.flatMap((d) => d.pages.filter((p) => ids.has(p.id)))) : undefined
+    dispatch({ type: 'send', ids, docId: doc.id, to: Math.max(0, at), copies })
   }
+  // (a document in the document list takes them, at its end; lit while they're over it)
+  useEffect(() => pageDrag.addResolver((p, at: Point, under) => {
+    // (the document list's rows don't answer the pointer while something's carried (app.css): found by where they are)
+    const inList = under.closest('[data-tab], [data-list="documents"]')
+    const tab = inList && [...document.querySelectorAll<HTMLElement>('[data-tab]')].find((el) => { const r = el.getBoundingClientRect(); return at.x >= r.left && at.x < r.right && at.y >= r.top && at.y < r.bottom })
+    const there = tab && latest.current.docs.find((d) => d.id === tab.dataset.tab && !d.missing)
+    if (!there) return null
+    return { key: `doc ${there.id} ${at.ctrl}`, into: tab.querySelector('[data-row]') ?? tab, copy: at.ctrl, run: () => moved(p, { list: there.id, index: there.pages.length, before: null }, { ctrl: at.ctrl, shift: false, alt: false }) }
+  }), [])
 
   /** Where a point is among all the pages, in reading order: 2.5 is halfway across the third */
   function placeAt(x: number, y: number) {
@@ -287,27 +256,41 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
     })
   }
 
+  /** What a click on a page does (pdfcat's own rule: see above) */
+  function clicked(pageId: string | undefined, { ctrl, shift }: { ctrl: boolean; shift: boolean }) {
+    // (those selected stay so; with Ctrl it's never let go of, and the page view goes to it: just that, if none is selected)
+    const mode = shift ? 'extend' : ctrl ? 'add' : 'toggle'
+    if (pageId && mode === 'add' && !shownDocs(latest.current).some((d) => d.selected.size)) return onReveal(pageId)
+    dispatch(pageId ? { type: 'select', pageId, mode } : { type: 'selectThese', ids: new Set() })
+    if (pageId && mode === 'add') onReveal(pageId)
+  }
+
+  /** A page's sheet pressed (its list carries it, if it's dragged): with a mouse it's picked (or not) at once, and dragged, that's
+   *  taken back, what was picked before going; else it's picked when it's let go of, as a click */
+  function pressPage(e: PointerEvent, pageId: string) {
+    if (e.button !== 0) return
+    const mouse = e.pointerType === 'mouse'
+    const mine = { before: pickedNow(), mouse }
+    pressed.current = mine
+    // (after the click it may be, which is told on the same pointerup; not over the next press, which may come first)
+    window.addEventListener('pointerup', () => setTimeout(() => { if (pressed.current !== mine) return; pressed.current = null; pagePick.set(drawnPicked.current) }), { once: true, capture: true })
+    if (mouse) clicked(pageId, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })
+  }
+  /** Carried: what the press did taken back */
+  const carrying = () => {
+    const was = pressed.current
+    if (was?.mouse) dispatch({ type: 'selectThese', ids: new Set(was.before) })
+  }
+  /** Let go of without being dragged */
+  const clickedPage = (pageId: string, keys: { ctrl: boolean; shift: boolean }) => { if (!pressed.current?.mouse) clicked(pageId, keys) }
+
   function down(e: PointerEvent) {
     const target = e.target as Element
-    // (React tells of presses in the menu too, which is elsewhere in the page)
-    if (e.button !== 0 || !e.currentTarget.contains(target) || target.closest('button, input')) return
+    // (React tells of presses in the menu too, which is elsewhere in the page; a page's sheet is its list's, to be carried)
+    if (e.button !== 0 || !e.currentTarget.contains(target) || target.closest('button, input') || target.closest('[data-page] [data-sheet]')) return
     endPress.current?.()
     const pageId = target.closest<HTMLElement>('[data-page]')?.dataset.page
-    const ctrl = e.ctrlKey || e.metaKey
-    // (those selected stay so; with Ctrl it's never let go of, and the page view goes to it: just that, if none is selected)
-    const mode = e.shiftKey ? 'extend' : ctrl ? 'add' : 'toggle'
-    const click = () => {
-      if (pageId && mode === 'add' && !shownDocs(latest.current).some((d) => d.selected.size)) return onReveal(pageId)
-      dispatch(pageId ? { type: 'select', pageId, mode } : { type: 'selectThese', ids: new Set() })
-      if (pageId && mode === 'add') onReveal(pageId)
-    }
-    // (with a mouse it's selected as soon as it's pressed; dragged then, to another place, that's taken back, and what was selected goes)
-    if (pageId && target.closest('[data-sheet]') && e.pointerType === 'mouse') {
-      const before = new Set(shownDocs(latest.current).flatMap((d) => [...d.selected]))
-      dragPages(e, pageId, () => {}, () => dispatch({ type: 'selectThese', ids: before }))
-      click()
-    } else if (pageId && target.closest('[data-sheet]')) dragPages(e, pageId, click)
-    else dragRange(e, click)
+    dragRange(e, () => clicked(pageId, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }))
   }
 
   /** The menu is for the pages selected, or one that isn't by itself: marked while the menu is there, not selected */
@@ -421,7 +404,7 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
                           </AnimatePresence>
                         </header>
                         <Pages
-                          doc={doc} size={size} width={width} focusable={focusable} pointed={pointed} ref={(list) => { if (list) lists.current.set(doc.id, list); else lists.current.delete(doc.id) }} />
+                          doc={doc} size={size} width={width} focusable={focusable} pointed={pointed} onMove={moved} onClick={clickedPage} onPress={pressPage} onCarry={carrying} area={() => content.current} scroller={() => area.current?.element ?? null} ref={(list) => { if (list) lists.current.set(doc.id, list); else lists.current.delete(doc.id) }} />
                       </>
                     )}
                     </motion.div>
@@ -435,7 +418,6 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
       </ActionMenu>
       {/* (on the pages, which go under the names) */}
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-[4] shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]" style={{ height: HEADER }} />
-      <div ref={badge} className="bg-primary text-primary-foreground pointer-events-none fixed z-50 hidden rounded-md px-2 py-1 text-xs font-medium shadow-lg" />
       <HoverPreview docs={docs} area={area} thumbSize={gridLayout(0, size, width).cell} />
       {buttons}
     </div>
@@ -449,19 +431,35 @@ type PagesProps = {
   width: number
   focusable: string | null | undefined
   pointed: string | null
+  onMove: PageMove
+  onClick: (pageId: string, keys: { ctrl: boolean; shift: boolean }) => void
+  onPress: (e: PointerEvent, pageId: string) => void
+  onCarry: () => void
+  area: () => Element | null
+  scroller: () => HTMLElement | null
 }
 
-function Pages({ ref, doc, size, width, focusable, pointed }: PagesProps) {
+function Pages({ ref, doc, size, width, focusable, pointed, onMove, onClick, onPress, onCarry, area, scroller }: PagesProps) {
   const g = gridLayout(doc.pages.length, size, width)
   const items = width ? doc.pages.map((page, i) => ({
     key: page.id, page, x: g.left + (i % g.columns) * g.stepX, y: TOP + Math.floor(i / g.columns) * g.stepY, width: g.cell, height: g.cell + LABEL,
   })) : []
   const numbers = numbersOf(doc.pages)
+  const list = useList({
+    drag: pageDrag, pick: pagePick, id: doc.id, keys: doc.pages.map((p) => p.id), axis: 'grid', box: false, copy: true,
+    payload: (ids) => { onCarry(); return { ids } }, onMove, click: (key, keys) => onClick(key, keys), places: () => items, area, scroller,
+    label: (ids) => t('pageCount', { n: String(ids.length) }),
+  })
+  // (its keys are the workspace's own, as its focus is: see onKey)
+  const { onKeyDown: _keys, ...listProps } = list.props
   return (
     <GlideList
       ref={ref} items={items} width="100%" height={g.height} always={focusable}
-      list={{ role: 'listbox', 'aria-multiselectable': true, 'aria-label': `${doc.name}: ${t('pages')}`, 'data-doc': doc.id, 'data-zooms': '' }}
+      list={{ ...listProps, tabIndex: -1, 'aria-multiselectable': true, 'aria-label': `${doc.name}: ${t('pages')}`, 'data-doc': doc.id, 'data-zooms': '' }}
       item={({ page }, i) => ({
+        ...list.item(page.id),
+        // (carried by its sheet; a press beside it picks a range, the workspace's)
+        onPointerDown: (e) => { if ((e.target as Element).closest('[data-sheet]')) { onPress(e, page.id); list.item(page.id).onPointerDown(e) } },
         role: 'option', 'aria-selected': doc.selected.has(page.id), 'aria-label': t('page', { n: String(i + 1) }),
         'aria-setsize': doc.pages.length, 'aria-posinset': i + 1, 'data-page': page.id, tabIndex: page.id === focusable ? 0 : -1,
         className: 'group cursor-default outline-none select-none',

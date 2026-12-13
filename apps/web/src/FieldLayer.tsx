@@ -1,4 +1,4 @@
-import { ChoiceMenu } from '@pdfcat/ui/components/choice-menu'
+import { ChoiceMenu } from '@corecat/ui/components/choice-menu'
 import { cn } from 'cn'
 import { ChevronDown, Signature } from 'lucide-react'
 import { useEffect, useState, type CSSProperties } from 'react'

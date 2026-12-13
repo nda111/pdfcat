@@ -1,4 +1,4 @@
-import { pop } from '@pdfcat/ui/motion'
+import { pop } from '@corecat/ui/motion'
 import { motion } from 'motion/react'
 import { createPortal } from 'react-dom'
 import type { Crop, Page } from './documents'

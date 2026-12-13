@@ -12,7 +12,7 @@ with editor() as ed:
     assert names() == ['b.pdf', '보고서.pdf', 'many.pdf'], names()
     f, g = tab('many.pdf').bounding_box(), tab('b.pdf').bounding_box()
     page.mouse.move(f['x'] + 40, f['y'] + 15); page.mouse.down(); page.mouse.move(g['x'] + 40, g['y'] + 5, steps=8)
-    expect(tabs.locator('[data-drop-line]')).to_be_visible(); page.mouse.up()
+    expect(page.locator('.corecat-carried')).to_have_count(1); page.mouse.up()  # (the document itself carried, see-through, the others making room)
     page.wait_for_timeout(400); assert names() == ['many.pdf', 'b.pdf', '보고서.pdf'], names()
     tab('b.pdf').click(); expect(page.get_by_role('option')).to_have_count(2)
     tab('보고서.pdf').click(modifiers=['Shift'])
@@ -97,11 +97,12 @@ with editor() as ed:
     # merged: pages, bookmarks and fields of both (those named alike told apart), and links to their own pages
     button('합치기').click(); boxes = dialog.get_by_role('checkbox')
     assert [b.is_checked() for b in boxes.all()] == [True, True, False, False, False]
-    grip = dialog.get_by_role('button', name='보고서.pdf 옮기기'); b1, b2 = grip.bounding_box(), dialog.get_by_role('button', name='b.pdf 옮기기').bounding_box()
+    # (in order by hand, as every list: the row itself dragged, or picked and moved by Alt+arrows)
+    grip = dialog.get_by_role('option').filter(has_text='보고서.pdf'); b1, b2 = grip.bounding_box(), dialog.get_by_role('option').filter(has_text='b.pdf').bounding_box()
     page.mouse.move(b1['x'] + 10, b1['y'] + 15); page.mouse.down(); page.mouse.move(b1['x'] + 10, b1['y'], steps=4); page.mouse.move(b2['x'] + 10, b2['y'] + 2, steps=10); page.wait_for_timeout(200); page.mouse.up(); page.wait_for_timeout(400)
     def listed(): return [e.get_attribute('aria-label') for e in dialog.get_by_role('checkbox').all()]
     assert listed()[:2] == ['보고서.pdf', 'b.pdf'], listed()
-    grip.focus(); page.keyboard.press('ArrowDown'); page.wait_for_timeout(300); assert listed()[:2] == ['b.pdf', '보고서.pdf'], listed(); page.keyboard.press('ArrowUp'); page.wait_for_timeout(300)
+    grip.click(position={'x': 200, 'y': 10}); dialog.get_by_role('listbox').focus(); page.keyboard.press('Alt+ArrowDown'); page.wait_for_timeout(300); assert listed()[:2] == ['b.pdf', '보고서.pdf'], listed(); page.keyboard.press('Alt+ArrowUp'); page.wait_for_timeout(300)
     shot(page, 'merge'); dialog.get_by_role('button', name='2개 합치기').click()
     assert shown_names() == ['합본']
     expect(tabs.locator('[data-tab]').last).to_contain_text('보고서.pdf, b.pdf 합침')
@@ -126,7 +127,8 @@ with editor() as ed:
     assert counts() == [1, 5], counts()
     esc(); drop(items.nth(0), b['x'] + 4, b['y'] + 100); expect(page.get_by_text('페이지가 하나도 없는 문서')).to_be_visible(); assert counts() == [1, 5]
     page.keyboard.press('Control+z'); page.wait_for_timeout(400); assert counts() == [2, 4], counts()
-    esc(); items.nth(2).click(); b = items.nth(5).bounding_box(); drop(items.nth(3), b['x'] + b['width'] - 4, b['y'] + 100)  # (one not selected, by itself: what's selected stays so)
+    # (the others making room as it's carried: the left half of where the third is, the fourth there by then, is before the fourth)
+    ids0 = ed.ids(); esc(); items.nth(2).click(); b = items.nth(4).bounding_box(); drop(items.nth(3), b['x'] + 8, b['y'] + 100); assert [ids0.index(i) for i in ed.ids()] == [0, 1, 2, 4, 3, 5]  # (one not selected, by itself, moved: what's selected stays so)
     assert page.eval_on_selector_all('[data-page]', "els => els.map(e => e.ariaSelected === 'true')").index(True) == 2 and chosen.count() == 1
     page.keyboard.press('Control+z'); page.wait_for_timeout(400)
     b = tab('보고서.pdf').bounding_box(); esc(); drop(items.nth(0), b['x'] + 30, b['y'] + 15, ctrl=True)

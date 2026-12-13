@@ -1,4 +1,4 @@
-import { fade, pop } from '@pdfcat/ui/motion'
+import { fade, pop } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { FileUp, FileX, FolderX } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'

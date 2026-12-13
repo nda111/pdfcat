@@ -1,6 +1,6 @@
 // Watermarks and page numbers: what's written on pages, over or under what's there. A page has only how it's to look; what its
 // number is follows from where the page is in its document, whenever that changes.
-import { rgbOf } from '@pdfcat/ui/lib/color'
+import { rgbOf } from '@corecat/ui/lib/color'
 import { sizeOf } from './crop'
 import type { OpenDocument, Page } from './documents'
 import { layoutOf, type Markup } from './markup'

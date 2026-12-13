@@ -1,4 +1,4 @@
-import { Button } from '@pdfcat/ui/components/button'
+import { Button } from '@corecat/ui/components/button'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, LayoutGrid } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import type { ComponentType } from 'react'

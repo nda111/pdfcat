@@ -1,6 +1,6 @@
 import { cn } from 'cn'
-import { Button } from '@pdfcat/ui/components/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@pdfcat/ui/components/dialog'
+import { Button } from '@corecat/ui/components/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { t } from '../i18n'
 import { comingStore, OCR_SIZE, type Coming } from './files'

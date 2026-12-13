@@ -26,7 +26,7 @@ Straighten scans, correct OCR, check every reference, and the everyday things to
 
 Open as many PDFs as you like, side by side. pdfcat reads, organizes, marks up and converts them, and does the
 things most PDF tools can't: it lays crooked scans level, reads the text in them so you can correct it, and checks
-every reference in a paper against the literature. It's free, there's no account, and your files are never uploaded.
+every reference in a paper against the literature. It's free, you need no account, and your files are never uploaded.
 
 ## Getting started
 
@@ -35,6 +35,10 @@ Open <https://pdfcat.ghyeok.com/> and drop PDFs on it, or press <kbd>Ctrl</kbd>+
 - **As an app.** Install pdfcat from your browser's address bar to give it a window of its own. Then choose it in your
   file manager's *Open with* for PDFs, or make it the default, and PDFs open in pdfcat with a double click.
 - **Without a network.** Once you've opened pdfcat, it works offline too.
+- **With the other CSW Studio apps.** pdfcat belongs to [CSW Studio](https://hubcat.ghyeok.com/), with tabcat and bibcat.
+  Connect them to your own CSW Studio server (pdfcat's *Account*) for one account in all of them, your pipelines and signatures
+  in every browser, a **bookshelf** of PDFs on your server, and the apps reaching each other (adding a paper to bibcat, say).
+  What you lock with your vault password is locked in your browser first: your server can't read it.
 - **With the Chrome extension.** Right-click a PDF, a link to one, or the toolbar button to open it in pdfcat's viewer
   or editor, or have every PDF you open shown in pdfcat, links and file paths included. Install it from the
   [Chrome Web Store](https://chromewebstore.google.com/detail/pdfcat/bpbdkmakflggdmadmhpgodbfncgbfacb).
@@ -78,9 +82,10 @@ and stack all of this into pipelines that run on many files at once.
 ## Your files
 
 Everything happens in your browser: files are opened, changed and saved on your computer, and never uploaded.
-There are two exceptions, both when you ask for them. Checking references sends the titles, first authors, DOIs and
+There are three exceptions, all when you ask for them. Checking references sends the titles, first authors, DOIs and
 arXiv numbers of the references you pick to look them up. What text recognition needs (about 20 MB) is fetched from
-pdfcat's own site the first time you agree to it. The [privacy statement](https://pdfcat.ghyeok.com/privacy.html)
+pdfcat's own site the first time you agree to it. Connected to your own CSW Studio server, pdfcat keeps your pipelines,
+signatures and the PDFs you put on your bookshelf there, locked first if you choose; your other documents don't go there. The [privacy statement](https://pdfcat.ghyeok.com/privacy.html)
 has the details.
 
 ## Questions and problems
