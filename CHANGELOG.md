@@ -3,6 +3,13 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
+## 2.0.1 (2026-12-13)
+
+**Fixed**
+
+- The loading circle shown while pdfcat first loads is in the middle of the screen, not near the top (at pdfcat.ghyeok.com since
+  2.0.0's day; now also in the plugin's pages for a server's own site).
+
 ## 2.0.0 (2026-12-13)
 
 pdfcat made on the CSW Studio apps' shared core ([corecat](https://github.com/nda111/corecat)), with the same tools and the same
