@@ -53,9 +53,6 @@
 
 /* Not the browser's swipe back, nor its pull to reload: a page swiped or the list pulled isn't to cost what's open */
 html, body { overscroll-behavior: none; }
-/* (index.html's own loading circle, before the app's drawn: in the middle of the screen. Nothing above #root gives it a height, so
-   corecat's 100% would be its own 200px at the top) */
-#root > .corecat-loading { min-height: 100dvh; }
 /* Fingers scroll, and pinch what pdfcat zooms itself (see wheel-zoom.ts): never the browser's whole page, which nothing here is for.
    (Each element: what's in a box that scrolls goes by that box's, not the page's) */
 @layer base { * { touch-action: pan-x pan-y; } } /* (in the base layer: touch-none and the like are over it) */

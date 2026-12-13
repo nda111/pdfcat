@@ -3,6 +3,24 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
+## 2.0.2 (2026-12-13)
+
+On corecat 1.3.3: the same account window, questions and page moves as the other CSW Studio apps.
+
+**Changed**
+
+- The account window is the CSW Studio apps' shared one: it shows how the sync is going, has a button for your vault password, and
+  asks before disconnecting in a window of its own. The account button shows a dot when the sync or the server is in trouble.
+- "Decide later" in the first-connect question now waits: this browser's pipelines and signatures stay out of your account until you
+  choose ("Choose now" in the account window).
+- Dragging pages carries the ones picked before you pressed (or just the one you pressed), and dropping past the last row puts them
+  at the end.
+- Nothing shows a coloured ring or border when it has the keyboard focus.
+
+**Fixed**
+
+- The first loading circle is placed and faded in by the shared core (as in 2.0.1, in the middle of the screen).
+
 ## 2.0.1 (2026-12-13)
 
 **Fixed**

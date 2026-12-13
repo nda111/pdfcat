@@ -252,7 +252,7 @@ export function NumberingFields({ value, onChange }: { value: Numbering; onChang
         {PLACES.map((at) => (
           <button
             key={at} type="button" role="radio" aria-checked={value.at === at} aria-label={t(at)} title={t(at)} onClick={() => onChange({ ...value, at })}
-            className="group/spot grid h-4 place-items-center rounded-xs outline-none focus-visible:ring-2"
+            className="group/spot grid h-4 place-items-center rounded-xs outline-none"
           >
             <span className={cn('h-1 w-2.5 rounded-full transition-colors duration-200', value.at === at ? 'bg-primary' : 'bg-muted-foreground/35 group-hover/spot:bg-primary/60')} />
           </button>

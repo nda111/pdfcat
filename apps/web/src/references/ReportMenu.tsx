@@ -49,7 +49,7 @@ export function ReportMenu({ title, name: whose, from, disabled, write, onOpen, 
               return (
                 <button
                   key={each} type="button" role="radio" aria-checked={as === each} onClick={() => setAs(each)}
-                  className={cn('ease-out-soft focus-visible:ring-ring/40 flex flex-col items-center gap-2 rounded-lg border px-1 py-3.5 transition-[color,background-color,border-color] duration-200 outline-none focus-visible:ring-3', as === each ? 'border-primary bg-selected text-primary' : 'bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground')}
+                  className={cn('ease-out-soft flex flex-col items-center gap-2 rounded-lg border px-1 py-3.5 transition-[color,background-color,border-color] duration-200 outline-none', as === each ? 'border-primary bg-selected text-primary' : 'bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground')}
                 >
                   <Icon className="size-6" /> <span className="text-xs font-medium">{FORMATS[each].name}</span>
                 </button>

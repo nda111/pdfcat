@@ -179,7 +179,7 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
           {account && (
             // (as a document's row is: its frame, its icon's size and place, where its words are)
             <div className="px-2 pt-1">
-              <button type="button" id="shelf-open" onClick={onShelf} className={cn('group/row ease-out-soft text-foreground/75 hover:bg-accent hover:text-foreground focus-visible:ring-ring my-px flex min-h-9 w-full items-center rounded-md pr-1.5 text-left transition-[color,background-color,box-shadow] duration-300 outline-none hover:duration-100 focus-visible:ring-2')}>
+              <button type="button" id="shelf-open" onClick={onShelf} className={cn('group/row ease-out-soft text-foreground/75 hover:bg-accent hover:text-foreground my-px flex min-h-9 w-full items-center rounded-md pr-1.5 text-left transition-[color,background-color,box-shadow] duration-300 outline-none hover:duration-100')}>
                 <span className={cn('shrink-0', tree ? 'w-5' : 'w-2')} />
                 <span className="ml-1 grid size-4 shrink-0 place-items-center"><LibraryBig aria-hidden className="text-muted-foreground size-4" /></span>
                 <span className="min-w-0 flex-1 py-1 pl-2"><Fading>{t('shelf')}</Fading></span>

@@ -1049,7 +1049,7 @@ function Aligns({ value, onChange }: { value: Align; onChange: (value: Align) =>
   return (
     <div role="radiogroup" aria-label={t('align')} className="bg-background grid size-8 grid-cols-3 rounded-sm border p-0.5">
       {ALIGNS.map((at) => (
-        <button key={at} type="button" role="radio" aria-checked={value === at} aria-label={t(`align ${at}`)} title={t(`align ${at}`)} onClick={() => onChange(at)} className="group/spot focus-visible:ring-ring/60 grid place-items-center rounded-xs outline-none focus-visible:ring-2">
+        <button key={at} type="button" role="radio" aria-checked={value === at} aria-label={t(`align ${at}`)} title={t(`align ${at}`)} onClick={() => onChange(at)} className="group/spot grid place-items-center rounded-xs outline-none">
           <span className={cn('ease-out-soft rounded-full transition-all duration-200', value === at ? 'bg-primary h-1.5 w-2' : 'bg-muted-foreground/40 group-hover/spot:bg-primary/70 size-1')} />
         </button>
       ))}

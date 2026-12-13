@@ -48,7 +48,7 @@ export function PageNumber({ doc, spread, onGo }: { doc: OpenDocument; spread: S
           if (e.key === 'Escape') setText(null)
           if (e.key === 'Enter' || e.key === 'Escape') { e.stopPropagation(); e.currentTarget.blur() }
         }}
-        className="text-foreground hover:border-input focus-visible:border-ring focus-visible:ring-ring/40 h-6 rounded-md border border-transparent bg-transparent text-center tabular-nums transition-[border-color,box-shadow] duration-200 outline-none focus-visible:ring-3"
+        className="text-foreground hover:border-input h-6 rounded-md border border-transparent bg-transparent text-center tabular-nums transition-[border-color,box-shadow] duration-200 outline-none"
       />
       <span className="px-1 tabular-nums">/ {doc.pages.length}</span>
       <Button variant="ghost" size="icon-xs" aria-label={t('pageAfter')} title={`${t('pageAfter')} (→)`} disabled={now >= doc.pages.length} onClick={() => onGo(Math.min(doc.pages.length, now + step))}><ChevronRight className="size-4" /></Button>

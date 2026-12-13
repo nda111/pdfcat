@@ -8,7 +8,10 @@
 // account's data leaves this browser (corecat's rule: `clear`), what wasn't sent yet kept for that account; the vault is locked.
 import { useSyncExternalStore } from 'react'
 import { hub } from '@corecat/client'
-import { createSync, type Kept, type SyncStatus } from '@corecat/client/sync'
+import { createSync, LATER, type Kept, type SyncStatus } from '@corecat/client/sync'
+import { askFirst, type FirstChoice } from '@corecat/ui/first-connect'
+import { toast } from 'sonner'
+import { t } from './i18n'
 import type { Pipeline } from './pipeline'
 import type { Sealed } from '@corecat/client/vault'
 
@@ -48,12 +51,10 @@ const hashOf = (text: string) => { let h = 2166136261; for (let i = 0; i < text.
 /** This browser's own, as the account's data would have it */
 const browsers = (): AccountDoc => ({ ...EMPTY, pipelines: browserPipelines(), signatures: browserSignatures() })
 
-// ---- the first connect: this browser's own meeting an account that has data already (FirstConnect.tsx asks how)
-export type FirstChoice = 'import' | 'keep' | 'merge' | 'replace'
-export type FirstInfo = { mine: AccountDoc; theirs: AccountDoc; server: string }
-let asker: ((info: FirstInfo) => Promise<FirstChoice | null>) | null = null
-export const setFirstAsker = (fn: typeof asker) => { asker = fn }
+// ---- the first connect: this browser's own meeting an account that has data already (corecat's askFirst, in FirstConnect.tsx's host)
+export type { FirstChoice }
 /** What each choice does, as changes over the account's */
+const SAID = { import: 'firstDoneImport', merge: 'firstDoneMerge', replace: 'firstDoneReplace', keep: 'firstDoneKeep' } as const
 export function firstChanges(how: FirstChoice | null, mine: AccountDoc, theirs: AccountDoc): Change[] {
   if (how === 'import') return [{ o: 'pipelines+', some: mine.pipelines }, ...mine.signatures.filter((s) => !theirs.signatures.some((t) => t.id === s.id)).map((s): Change => ({ o: 'sign+', s }))]
   if (how === 'merge') {
@@ -107,7 +108,10 @@ const engine = createSync<AccountDoc, Change>({
   onFirst: async (mine) => {
     // (asked once the account's data is here: it's what's shown now)
     const theirs = doc ?? { ...EMPTY }
-    const how = asker ? await asker({ mine, theirs, server: (() => { try { return new URL(hub.state.server ?? '').host } catch { return '' } })() }) : 'import'
+    const how = await askFirst<AccountDoc>({ mine, theirs, server: (() => { try { return new URL(hub.state.server ?? '').host } catch { return '' } })() })
+    // (put off: asked again from the account's dialog, "Choose now", or on the next page; meanwhile nothing of this browser's goes)
+    if (!how) return LATER
+    toast.success(t(SAID[how]))
     return firstChanges(how, mine, theirs)
   },
 })
@@ -126,6 +130,9 @@ export const accountDoc = () => (status === 'off' ? null : doc)
 export const onAccount = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } }
 export const useAccount = () => useSyncExternalStore(onAccount, accountDoc)
 export const syncStatus = () => status
+export const useSyncStatus = () => useSyncExternalStore(onAccount, syncStatus)
+/** The first-connect question, put off, asked again */
+export const askAgain = () => engine.askAgain()
 
 /** A change to the account's data: made here at once, and sent */
 export function change(c: Change) {

@@ -192,7 +192,7 @@ function Form({ onClose, onUse }: { onClose: () => void; onUse: (picture: Pictur
     <form className="flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (ready) void use() }}>
       <div className="flex items-center justify-between gap-3">
         <Segmented label={t('signWay')} value={way} onChange={setWay} options={[{ value: 'draw', label: t('signDraw'), icon: PenLine }, { value: 'type', label: t('signType'), icon: Keyboard }, { value: 'image', label: t('signImage'), icon: ImageIcon }]} />
-        {way !== 'image' && <div role="radiogroup" aria-label={t('markColor')} className="flex gap-2">{INKS.map((c) => <button key={c} type="button" role="radio" aria-checked={ink === c} aria-label={c} onClick={() => setInk(c)} className={cn('ease-out-soft focus-visible:ring-ring size-5 rounded-full ring-offset-2 ring-offset-[var(--background)] transition-[box-shadow,scale] duration-200 outline-none hover:scale-110 focus-visible:ring-2', ink === c && 'ring-primary ring-2')} style={{ background: c }} />)}</div>}
+        {way !== 'image' && <div role="radiogroup" aria-label={t('markColor')} className="flex gap-2">{INKS.map((c) => <button key={c} type="button" role="radio" aria-checked={ink === c} aria-label={c} onClick={() => setInk(c)} className={cn('ease-out-soft size-5 rounded-full ring-offset-2 ring-offset-[var(--background)] transition-[box-shadow,scale] duration-200 outline-none hover:scale-110', ink === c && 'ring-primary ring-2')} style={{ background: c }} />)}</div>}
       </div>
       <motion.div key={way} variants={fade} initial="hidden" animate="shown" className="flex flex-col gap-3">
         {way === 'draw' ? (
@@ -205,13 +205,13 @@ function Form({ onClose, onUse }: { onClose: () => void; onUse: (picture: Pictur
           <>
             <Input autoFocus aria-label={t('signName')} placeholder={t('signName')} value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
             <div role="radiogroup" aria-label={t('signHand')} className="grid grid-cols-2 gap-2">
-              {faces.map((f) => <button key={f.id} type="button" role="radio" aria-checked={hand.id === f.id} aria-label={t(`signHand_${f.id}`)} onClick={() => setFace(f.id)} className={cn('focus-visible:ring-ring/50 flex h-24 items-center justify-center overflow-hidden rounded-lg border bg-white whitespace-nowrap [container-type:inline-size] transition-[border-color,box-shadow,opacity] duration-200 outline-none focus-visible:ring-3', hand.id === f.id && 'border-primary shadow-[0_0_0_1px_var(--primary)]', !loaded && 'opacity-0')} style={{ fontFamily: `"${f.css}"`, color: ink, fontSize: `min(3rem, ${(84 / Math.max(1, [...(name || t('signName'))].reduce((w, c) => w + (isLatin(c) ? 0.52 : 0.85), 0))).toFixed(1)}cqw)` }}>{name || t('signName')}</button>)}
+              {faces.map((f) => <button key={f.id} type="button" role="radio" aria-checked={hand.id === f.id} aria-label={t(`signHand_${f.id}`)} onClick={() => setFace(f.id)} className={cn(' flex h-24 items-center justify-center overflow-hidden rounded-lg border bg-white whitespace-nowrap [container-type:inline-size] transition-[border-color,box-shadow,opacity] duration-200 outline-none ', hand.id === f.id && 'border-primary shadow-[0_0_0_1px_var(--primary)]', !loaded && 'opacity-0')} style={{ fontFamily:`"${f.css}"`, color: ink, fontSize: `min(3rem, ${(84 / Math.max(1, [...(name || t('signName'))].reduce((w, c) => w + (isLatin(c) ? 0.52 : 0.85), 0))).toFixed(1)}cqw)` }}>{name || t('signName')}</button>)}
             </div>
           </>
         ) : (
           <>
             <input ref={picker} type="file" hidden data-sign-file accept="image/png,image/jpeg,image/svg+xml,image/webp" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void pictureFrom(f).then(setImage, () => toast.error(t('watermarkImageFailed', { name: f.name }))) }} />
-            <button type="button" className={cn(paper, 'focus-visible:ring-ring/50 hover:border-primary/60 grid place-items-center transition-colors duration-200 outline-none focus-visible:ring-3')} aria-label={t('signImageChoose')} onClick={() => picker.current!.click()}>
+            <button type="button" className={cn(paper, 'hover:border-primary/60 grid place-items-center transition-colors duration-200 outline-none')} aria-label={t('signImageChoose')} onClick={() => picker.current!.click()}>
               {image ? <canvas ref={preview} width={1440} height={528} className="absolute inset-0 size-full" /> : <span className="flex items-center gap-2 text-sm text-black/60"><ImageUp className="size-4" /> {t('signImageChoose')}</span>}
             </button>
             <label className="flex cursor-pointer items-center gap-2 text-sm"><Checkbox checked={clear} onCheckedChange={(on) => setClear(on === true)} /> {t('signClear')}</label>
@@ -229,7 +229,7 @@ function Form({ onClose, onUse }: { onClose: () => void; onUse: (picture: Pictur
             {there.map(({ id, url, locked }) => (
               <li key={id} data-locked={locked || undefined} className="group/kept relative shrink-0">
                 {locked && <LockKeyhole aria-label={t('signLockedOne')} className="text-muted-foreground bg-background absolute bottom-1 left-1 z-1 size-3.5 rounded-sm p-px" />}
-                <button type="button" aria-label={t('signUse')} title={t('signUse')} onClick={() => void again(id, url, locked)} className="focus-visible:ring-ring/50 hover:border-primary/60 block h-14 w-26 overflow-hidden rounded-md border bg-white p-1.5 transition-colors duration-200 outline-none focus-visible:ring-3"><img src={url} alt="" className="block size-full object-contain" /></button>
+                <button type="button" aria-label={t('signUse')} title={t('signUse')} onClick={() => void again(id, url, locked)} className="hover:border-primary/60 block h-14 w-26 overflow-hidden rounded-md border bg-white p-1.5 transition-colors duration-200 outline-none"><img src={url} alt="" className="block size-full object-contain" /></button>
                 <Button type="button" variant="secondary" size="icon-xs" className="absolute -top-2 -right-2 size-5 rounded-full opacity-0 shadow-sm transition-opacity duration-200 group-hover/kept:opacity-100 focus-visible:opacity-100" aria-label={t('signForget')} title={t('signForget')} onClick={() => removeSignature(id)}><X /></Button>
               </li>
             ))}

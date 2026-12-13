@@ -162,7 +162,7 @@ const Gap = () => <motion.div data-gap initial={{ height: 0, opacity: 0 }} anima
 
 function Chip({ colour, icon: Icon, label, title, onGrab, onAdd, ...data }: { colour: Colour; icon: Icon; label: string; title?: string; 'data-add': string; onGrab: (e: PointerEvent<HTMLElement>) => void; onAdd: () => void }) {
   return (
-    <button type="button" {...data} title={title} onPointerDown={onGrab} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAdd() } }} style={{ background: colour.back, color: colour.ink }} className="focus-visible:ring-ring! ease-out-soft relative flex cursor-grab touch-none items-center gap-2 rounded-md px-2.5 py-1.5 w-full text-left text-xs font-medium shadow-xs ring-1 ring-current/12 ring-inset transition-[filter,translate] duration-200 outline-none hover:translate-x-0.5 hover:brightness-97 dark:hover:brightness-115 focus-visible:ring-2">
+    <button type="button" {...data} title={title} onPointerDown={onGrab} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onAdd() } }} style={{ background: colour.back, color: colour.ink }} className="ease-out-soft relative flex cursor-grab touch-none items-center gap-2 rounded-md px-2.5 py-1.5 w-full text-left text-xs font-medium shadow-xs ring-1 ring-current/12 ring-inset transition-[filter,translate] duration-200 outline-none hover:translate-x-0.5 hover:brightness-97 dark:hover:brightness-115">
       <Icon className="size-3.5 shrink-0" /> <span className="truncate">{label}</span>
     </button>
   )
@@ -176,9 +176,9 @@ function Block({ step, all, checked, open, onGrab, onToggle, onKeys, onChange, o
   if (step.kind === 'note') return (
     <div className="text-muted-foreground border-muted-foreground/35 bg-card/60 relative my-1 rounded-md border border-dashed">
       <div data-grab onPointerDown={onGrab} className="flex cursor-grab touch-none items-start gap-2 py-1 pr-1.5 pl-3 text-sm">
-        <button type="button" aria-label={t('step_note')} title={t('blockKeys')} onKeyDown={onKeys} className="focus-visible:ring-ring mt-1.5 cursor-[inherit] rounded-sm outline-none focus-visible:ring-2"><Sign kind="note" /></button>
+        <button type="button" aria-label={t('step_note')} title={t('blockKeys')} onKeyDown={onKeys} className="mt-1.5 cursor-[inherit] rounded-sm outline-none"><Sign kind="note" /></button>
         <textarea data-own aria-label={t('step_note')} placeholder={t('noteText')} value={step.text} maxLength={2000} rows={1} autoFocus={open && !step.text} onChange={(e) => onChange({ ...step, text: e.target.value })} className="placeholder:text-muted-foreground/60 focus:text-foreground min-w-0 flex-1 cursor-text resize-none bg-transparent py-1 text-xs leading-5 outline-none [field-sizing:content]" />
-        <button type="button" data-own aria-label={t('removeItem', { name: t('step_note') })} title={t('removeItem', { name: t('step_note') })} onClick={onRemove} className="hover:bg-accent focus-visible:ring-ring mt-0.5 grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm opacity-70 transition-[opacity,background-color] duration-150 outline-none hover:opacity-100 focus-visible:ring-2"><X className="size-3.5" /></button>
+        <button type="button" data-own aria-label={t('removeItem', { name: t('step_note') })} title={t('removeItem', { name: t('step_note') })} onClick={onRemove} className="hover:bg-accent mt-0.5 grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm opacity-70 transition-[opacity,background-color] duration-150 outline-none hover:opacity-100"><X className="size-3.5" /></button>
       </div>
     </div>
   )
@@ -186,12 +186,12 @@ function Block({ step, all, checked, open, onGrab, onToggle, onKeys, onChange, o
   return (
     <div className={cn('relative mt-px rounded-md', EDGE)} style={colourOf(step.kind)}>
       <div data-grab onPointerDown={onGrab} className="flex cursor-grab touch-none items-center gap-2 py-1.5 pr-1.5 pl-3 text-sm">
-        <button type="button" aria-expanded={sets ? open : undefined} title={t('blockKeys')} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } else onKeys(e) }} className="flex min-w-0 flex-1 cursor-[inherit] items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-current">
+        <button type="button" aria-expanded={sets ? open : undefined} title={t('blockKeys')} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } else onKeys(e) }} className="flex min-w-0 flex-1 cursor-[inherit] items-center gap-2 rounded-sm text-left outline-none">
           <Sign kind={step.kind} /> <span className={cn('font-medium', step.kind === 'call' ? 'truncate' : 'shrink-0')}>{name}</span> <span data-said className="min-w-0 truncate text-xs opacity-80">{saidOf(step)}</span>
           {sets && <ChevronDown className={cn('ease-out-soft ml-auto size-4 shrink-0 transition-transform duration-200', open && 'rotate-180')} />}
         </button>
         <AnimatePresence initial={false}>{checked && <Ports key="ports" {...checked} error={!!error} />}</AnimatePresence>
-        <button type="button" data-own aria-label={t('removeItem', { name })} title={t('removeItem', { name })} onClick={onRemove} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm opacity-70 transition-[opacity,background-color] duration-150 outline-none hover:bg-white/50 hover:opacity-100 focus-visible:ring-2 focus-visible:ring-current dark:hover:bg-white/15"><X className="size-3.5" /></button>
+        <button type="button" data-own aria-label={t('removeItem', { name })} title={t('removeItem', { name })} onClick={onRemove} className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm opacity-70 transition-[opacity,background-color] duration-150 outline-none hover:bg-white/50 hover:opacity-100 dark:hover:bg-white/15"><X className="size-3.5" /></button>
       </div>
       <div className="px-1.5 empty:hidden">
         <Grows when={!!problem}><p role={error ? 'alert' : undefined} className={cn('bg-card mb-1.5 flex items-start gap-1.5 rounded-sm px-2 py-1.5 text-xs break-keep', error ? 'text-destructive' : 'text-[light-dark(#a35405,#f5b458)]')}><Warn className="mt-px size-3.5 shrink-0" /> <span key={last && saidProblem(last)} className="animate-in fade-in duration-300">{last && saidProblem(last)}</span></p></Grows>

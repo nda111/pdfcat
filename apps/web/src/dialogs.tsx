@@ -264,7 +264,7 @@ function Tiles<T extends string>({ label, tiles, value, onChoose }: { label: str
         <button
           key={each} type="button" aria-pressed={value === undefined ? undefined : value === each} onClick={() => onChoose(each)}
           className={cn(
-            'ease-out-soft focus-visible:ring-ring/40 flex flex-col items-center gap-2 rounded-lg border px-3 py-4 transition-[color,background-color,border-color,box-shadow] duration-200 outline-none focus-visible:ring-3',
+            'ease-out-soft flex flex-col items-center gap-2 rounded-lg border px-3 py-4 transition-[color,background-color,border-color,box-shadow] duration-200 outline-none',
             value === each ? 'border-primary bg-selected text-primary' : 'bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground',
           )}
         >

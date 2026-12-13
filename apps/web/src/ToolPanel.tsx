@@ -76,7 +76,7 @@ export function ToolPanel({ actions, on, drawer }: {
       {!drawer && <div data-scrolled={scrolled} className="relative z-10 flex h-12 shrink-0 items-center bg-inherit px-2 transition-shadow duration-200 data-[scrolled=true]:shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]">
         <button
           type="button" aria-label={t(open ? 'collapseTools' : 'expandTools')} title={open ? undefined : t('expandTools')} aria-hidden={open} tabIndex={open ? -1 : 0} {...folds}
-          className="text-primary focus-visible:ring-ring/50 group/logo flex h-10 min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-1 text-lg font-bold outline-none focus-visible:ring-3"
+          className="text-primary group/logo flex h-10 min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-1 text-lg font-bold outline-none"
         >
           <Logo className="ease-out-soft size-8 shrink-0 transition-transform duration-200 group-hover/logo:scale-110" /> <span className={fades}>pdfcat</span>
         </button>

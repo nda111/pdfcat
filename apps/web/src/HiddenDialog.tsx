@@ -75,7 +75,7 @@ function Results({ doc, onClose, onShow, onOpen }: { doc: OpenDocument } & Omit<
                       <li key={h.id}>
                         <button
                           type="button" data-hidden={rank(h)} onClick={() => onShow(h)}
-                          className="focus-visible:ring-ring/50 hover:border-primary/50 flex w-full min-w-0 flex-col items-start gap-1.5 rounded-lg border p-3 text-left transition-colors duration-200 outline-none focus-visible:ring-3"
+                          className="hover:border-primary/50 flex w-full min-w-0 flex-col items-start gap-1.5 rounded-lg border p-3 text-left transition-colors duration-200 outline-none"
                         >
                           <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                             <span className={cn('flex items-center gap-1 rounded-full px-2 py-0.5 font-medium', color)}><Icon className="size-3.5" /> {t(label)}</span>

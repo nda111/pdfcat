@@ -11,7 +11,7 @@ const CODE = 'github.com/nda111/pdfcat'
 
 /** What this is, how new it is, and where more about it is */
 export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const installable = useInstallable(), extension = useExtensionVersion(), link = (to: string, text: string) => <a href={to} target="_blank" rel="noopener noreferrer" className="text-primary focus-visible:ring-ring/50 rounded-xs fades-underline outline-none focus-visible:ring-3">{text}</a>
+  const installable = useInstallable(), extension = useExtensionVersion(), link = (to: string, text: string) => <a href={to} target="_blank" rel="noopener noreferrer" className="text-primary rounded-xs fades-underline outline-none">{text}</a>
   const rows = [
     [t('aboutEditor'), `${__VERSION__} · ${t('aboutUpdated', { date: new Date(__BUILT__).toLocaleDateString(currentLang(), { dateStyle: 'long' }) })}`],
     [t('aboutExtension'), extension ?? t('aboutNoExtension')],

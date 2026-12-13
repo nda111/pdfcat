@@ -30,8 +30,8 @@ import { useTurnAgain } from './TurnAgain'
 // Pages are moved as every list's things are (corecat's useList, 52_v2_lists_rule.md; corecat 1.1.0, 72): the pages themselves carried,
 // see-through, the others making room, to any document shown or onto one in the document list; Ctrl held as they're dropped, they're
 // copied. Picking stays pdfcat's own (63, the user's choice): a click turns a page on or off, Shift and Ctrl as below; a drag from
-// beside the pages picks a range in reading order; the keys are below. The selection is the documents' (documents.ts): corecat's is
-// only a mirror of it, for useList to know what's carried (dragged by itself, one not picked is carried alone, as in 1.x).
+// beside the pages picks a range in reading order; the keys are below. The selection is the documents' (documents.ts): useList is told
+// what a drag carries (`carried`: dragged by itself, one not picked is carried alone, as in 1.x); corecat's own stays empty.
 const pagePick = createSelection('pages'), pageDrag = createDrag<{ ids: string[] }>()
 type PageMove = (p: { ids: string[] }, to: ListTo, keys: DropKeys) => void
 
@@ -181,15 +181,12 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
     return visible.findLast((d) => y >= (content.current!.querySelector(`[data-section="${d.id}"]`)?.getBoundingClientRect().top ?? Infinity)) ?? visible[0]
   }
 
-  // The mirror of what's picked, for the lists; as it was again once a drag's over (one not picked was carried alone)
-  const pickedNow = () => shownDocs(latest.current).flatMap((d) => [...d.selected])
-  const pickedKey = docs.map((d) => [...d.selected].join()).join('|')
-  // (not while a page is pressed with a mouse: it's picked at once then, as in 1.x, but what's carried is what was picked before)
+  // What's picked (the documents'), in reading order
+  const pickedNow = () => shownDocs(latest.current).flatMap((d) => d.pages.filter((p) => d.selected.has(p.id)).map((p) => p.id))
+  // (a page pressed with a mouse is picked at once, as in 1.x; what a drag from it carries is what was picked before the press)
   const pressed = useRef<{ before: string[]; mouse: boolean } | null>(null)
-  // (what's picked as last drawn: the press's end may come between a change and its drawing)
-  const drawnPicked = useRef<string[]>([])
-  useLayoutEffect(() => { drawnPicked.current = docs.flatMap((d) => [...d.selected]); if (!pressed.current?.mouse) pagePick.set(drawnPicked.current) }, [pickedKey])
-  useEffect(() => pageDrag.onDragEnd(() => pagePick.set(drawnPicked.current)), [])
+  /** What a drag from a page carries: those picked before it was pressed, if it was one of them; else it alone */
+  const carriedFrom = (key: string) => { const before = pressed.current?.before ?? pickedNow(); return before.includes(key) ? before : [key] }
 
   /** Dropped in a document's list (or onto one in the document list: at its end) */
   const moved: PageMove = ({ ids: carried }, to, { ctrl }) => {
@@ -273,7 +270,7 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
     const mine = { before: pickedNow(), mouse }
     pressed.current = mine
     // (after the click it may be, which is told on the same pointerup; not over the next press, which may come first)
-    window.addEventListener('pointerup', () => setTimeout(() => { if (pressed.current !== mine) return; pressed.current = null; pagePick.set(drawnPicked.current) }), { once: true, capture: true })
+    window.addEventListener('pointerup', () => setTimeout(() => { if (pressed.current === mine) pressed.current = null }), { once: true, capture: true })
     if (mouse) clicked(pageId, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey })
   }
   /** Carried: what the press did taken back */
@@ -404,7 +401,7 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
                           </AnimatePresence>
                         </header>
                         <Pages
-                          doc={doc} size={size} width={width} focusable={focusable} pointed={pointed} onMove={moved} onClick={clickedPage} onPress={pressPage} onCarry={carrying} area={() => content.current} scroller={() => area.current?.element ?? null} ref={(list) => { if (list) lists.current.set(doc.id, list); else lists.current.delete(doc.id) }} />
+                          doc={doc} size={size} width={width} focusable={focusable} pointed={pointed} onMove={moved} carried={carriedFrom} onClick={clickedPage} onPress={pressPage} onCarry={carrying} area={() => content.current} scroller={() => area.current?.element ?? null} ref={(list) => { if (list) lists.current.set(doc.id, list); else lists.current.delete(doc.id) }} />
                       </>
                     )}
                     </motion.div>
@@ -433,13 +430,14 @@ type PagesProps = {
   pointed: string | null
   onMove: PageMove
   onClick: (pageId: string, keys: { ctrl: boolean; shift: boolean }) => void
+  carried: (pageId: string) => string[]
   onPress: (e: PointerEvent, pageId: string) => void
   onCarry: () => void
   area: () => Element | null
   scroller: () => HTMLElement | null
 }
 
-function Pages({ ref, doc, size, width, focusable, pointed, onMove, onClick, onPress, onCarry, area, scroller }: PagesProps) {
+function Pages({ ref, doc, size, width, focusable, pointed, onMove, carried, onClick, onPress, onCarry, area, scroller }: PagesProps) {
   const g = gridLayout(doc.pages.length, size, width)
   const items = width ? doc.pages.map((page, i) => ({
     key: page.id, page, x: g.left + (i % g.columns) * g.stepX, y: TOP + Math.floor(i / g.columns) * g.stepY, width: g.cell, height: g.cell + LABEL,
@@ -447,7 +445,7 @@ function Pages({ ref, doc, size, width, focusable, pointed, onMove, onClick, onP
   const numbers = numbersOf(doc.pages)
   const list = useList({
     drag: pageDrag, pick: pagePick, id: doc.id, keys: doc.pages.map((p) => p.id), axis: 'grid', box: false, copy: true,
-    payload: (ids) => { onCarry(); return { ids } }, onMove, click: (key, keys) => onClick(key, keys), places: () => items, area, scroller,
+    payload: (ids) => { onCarry(); return { ids } }, onMove, carried, click: (key, keys) => onClick(key, keys), places: () => items, area, scroller,
     label: (ids) => t('pageCount', { n: String(ids.length) }),
   })
   // (its keys are the workspace's own, as its focus is: see onKey)

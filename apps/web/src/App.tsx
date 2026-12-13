@@ -53,6 +53,7 @@ import { family } from '@corecat/client'
 import { accountKey, startHub } from './hub'
 import { onSignedOut, onSigningOut, startAccount, useAccount } from './account'
 import { askVault, VaultDialog } from '@corecat/ui/components/vault-dialog'
+import { ConfirmHost } from '@corecat/ui/components/confirm'
 import { vaultWords, VaultForgotDialog } from './VaultForgot'
 import { ShelfDeleteDialog, ShelfDialog } from './ShelfDialog'
 import { FirstConnectHost } from './FirstConnect'
@@ -1203,6 +1204,8 @@ export function App() {
       <Toaster />
       <VaultDialog lang={currentLang()} words={vaultWords(currentLang())} />
       <VaultForgotDialog onDeleteShelf={offShelf} />
+      {/* (corecat's questions asked once more: disconnecting, say) */}
+      <ConfirmHost lang={currentLang() === 'ko' ? 'ko' : 'en'} />
       <FirstConnectHost />
       <ShelfDeleteDialog ids={offShelfAsk} onCancel={() => setOffShelfAsk(null)} onDelete={() => { const ids = offShelfAsk ?? []; setOffShelfAsk(null); void offShelf(ids) }} />
       <ShelfDialog open={asking?.what === 'shelf'} onClose={() => setAsking(null)} onOpen={(ids) => void openFromShelf(ids)} onDelete={offShelf} />

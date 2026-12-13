@@ -73,7 +73,7 @@ function Bib({ doc, onClose }: { doc: OpenDocument; onClose: () => void }) {
       </DialogHeader>
       {seen ? (
         // (as high as what's in it, up to a most: then it scrolls, as lists do here)
-        <ScrollArea className="bg-muted/50 focus-within:ring-ring/50 max-h-72 rounded-md border focus-within:ring-3">
+        <ScrollArea className="bg-muted/50 max-h-72 rounded-md border">
           <Grows value={text} onChange={setText} version={version} />
         </ScrollArea>
       ) : <div className="grid h-24 place-items-center"><Spinner className="size-6" /></div>}

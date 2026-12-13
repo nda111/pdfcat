@@ -210,7 +210,7 @@ function Both({ docs, first, onClose, onOpen }: Props & { docs: Comparable[]; fi
                   <ul ref={list} className="flex flex-col gap-1 p-2">
                     {changes.map((c) => (
                       <li key={c.key}>
-                        <button type="button" data-change={c.key} aria-current={now === c.key} onClick={() => show(c)} className={cn('focus-visible:ring-ring/50 hover:bg-accent flex w-full flex-col gap-1 rounded-md px-2.5 py-2 text-left text-xs leading-relaxed transition-colors duration-200 outline-none focus-visible:ring-3', now === c.key && 'bg-selected hover:bg-selected')}>
+                        <button type="button" data-change={c.key} aria-current={now === c.key} onClick={() => show(c)} className={cn('hover:bg-accent flex w-full flex-col gap-1 rounded-md px-2.5 py-2 text-left text-xs leading-relaxed transition-colors duration-200 outline-none', now === c.key && 'bg-selected hover:bg-selected')}>
                           {([c.before, c.after] as const).map((s, side) => s && <span key={side} className="flex gap-2"><span aria-hidden className={cn('mt-1.5 size-2 shrink-0 rounded-full', side ? ADDED : REMOVED)} />{s.picture ? <img src={s.picture} alt={t('compareLook')} className={cn('max-h-16 max-w-full rounded-[2px] bg-white ring-1 ring-black/10', !side && 'opacity-70')} /> : <span className={cn('line-clamp-3 min-w-0 [overflow-wrap:anywhere]', !side && 'text-muted-foreground', !side && !c.look && 'line-through decoration-1')}>{s.text.slice(0, 400)}{s.set && <span className="text-muted-foreground"> ({s.set})</span>}</span>}</span>)}
                         </button>
                       </li>

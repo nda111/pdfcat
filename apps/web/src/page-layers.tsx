@@ -76,7 +76,7 @@ export function LinkLayer({ source, index, onFollow, onPeek }: LayerProps & { on
         }}
         onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY } }}
         onClick={(e) => { if (e.detail === 0 || Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) < 4) onFollow(link, e.currentTarget.getBoundingClientRect()) }}
-        className={cn('focus-visible:ring-ring absolute cursor-pointer rounded-[2px] ring-1 transition-[background-color,box-shadow] duration-200 outline-none focus-visible:ring-2', over === link ? 'bg-primary/12 ring-primary/40' : 'ring-transparent')}
+        className={cn('absolute cursor-pointer rounded-[2px] ring-1 transition-[background-color,box-shadow] duration-200 outline-none', over === link ? 'bg-primary/12 ring-primary/40' : 'ring-transparent')}
         style={{ left: part(p.left), top: part(p.top), width: part(p.width), height: part(p.height) }}
       />
     )
@@ -95,7 +95,7 @@ export function SpotLayer({ spots, onRemove }: { spots: Spot[]; onRemove: (id: s
               {!i && (
                 <button
                   type="button" data-link aria-label={t('spotRemove')} title={t('spotRemove')} onPointerDown={(e) => e.stopPropagation()} onClick={() => onRemove(id)}
-                  className={cn('bg-primary text-primary-foreground ease-out-soft focus-visible:ring-ring pointer-events-auto absolute grid size-[18px] place-items-center rounded-full shadow-sm transition-transform duration-200 outline-none hover:scale-115 focus-visible:ring-2', whole ? 'top-1.5 right-1.5' : '-top-[11px] -right-[11px]')}
+                  className={cn('bg-primary text-primary-foreground ease-out-soft pointer-events-auto absolute grid size-[18px] place-items-center rounded-full shadow-sm transition-transform duration-200 outline-none hover:scale-115', whole ? 'top-1.5 right-1.5' : '-top-[11px] -right-[11px]')}
                 >
                   <X className="size-3" />
                 </button>
@@ -122,7 +122,7 @@ export function CodeLayer({ source, index, onOpen }: LayerProps & { onOpen: (cod
     <button
       key={i} type="button" data-link data-code={c.format} aria-label={`${t(isQr(c.format) ? 'codeQr' : 'codeBars')}: ${c.text}`} title={`${t(isQr(c.format) ? 'codeQr' : 'codeBars')}\n${c.text.length > 300 ? `${c.text.slice(0, 300)}…` : c.text}`}
       onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY } }} onClick={(e) => { if (e.detail === 0 || Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) < 4) onOpen(c) }}
-      className="focus-visible:ring-ring hover:bg-primary/12 hover:ring-primary/50 animate-in fade-in absolute cursor-pointer rounded-[3px] ring-1 ring-transparent transition-[background-color,box-shadow] duration-200 outline-none focus-visible:ring-2"
+      className="hover:bg-primary/12 hover:ring-primary/50 animate-in fade-in absolute cursor-pointer rounded-[3px] ring-1 ring-transparent transition-[background-color,box-shadow] duration-200 outline-none"
       style={{ left: part(c.part.left), top: part(c.part.top), width: part(c.part.width), height: part(c.part.height) }}
     />
   ))

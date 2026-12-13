@@ -123,7 +123,7 @@ function Sections({ doc, rows, onGo }: { doc: OpenDocument; rows: Row[]; onGo: G
                       fold(r.key)
                     }
                   }}
-                  className="focus-visible:ring-ring flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1.5 pr-2 text-left text-[13px] leading-snug outline-none focus-visible:ring-2"
+                  className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1.5 pr-2 text-left text-[13px] leading-snug outline-none"
                 >
                   <Fading title={r.title} className={cn('flex-1', !r.depth && 'font-medium')}>{r.title}</Fading>
                   {r.page && <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">{r.number}</span>}

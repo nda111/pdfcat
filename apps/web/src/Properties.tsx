@@ -72,7 +72,7 @@ function Form({ doc, point, onClose, onChange }: { doc: OpenDocument; point?: (t
               <textarea
                 ref={f === point ? pointed : undefined} data-pointed={f === point || undefined} rows={1} aria-label={t(`prop_${f}`)} value={fields?.[f] ?? ''} placeholder="-" spellCheck={false} disabled={!fields} onChange={(e) => setFields({ ...fields!, [f]: e.target.value.replace(/\n/g, ' ') })}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form!.requestSubmit() } }}
-                className="data-pointed:border-primary/70 data-pointed:bg-primary/10 hover:border-input focus-visible:border-ring focus-visible:ring-ring/40 placeholder:text-muted-foreground field-sizing-content min-w-0 flex-1 resize-none rounded-md border border-transparent bg-transparent px-[7px] py-[3px] transition-[border-color,box-shadow] duration-200 outline-none focus-visible:ring-3"
+                className="data-pointed:border-primary/70 data-pointed:bg-primary/10 hover:border-input placeholder:text-muted-foreground field-sizing-content min-w-0 flex-1 resize-none rounded-md border border-transparent bg-transparent px-[7px] py-[3px] transition-[border-color,box-shadow] duration-200 outline-none"
               />
             </Row>
           ))}

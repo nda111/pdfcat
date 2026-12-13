@@ -128,7 +128,7 @@ function List({ review, doc, onClose, onLink }: { review: Review; doc: OpenDocum
                     <p className={cn('text-muted-foreground mt-0.5 text-xs break-words', !open && 'max-sm:hidden')}>{[ref.authors, [ref.venue, ref.year].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}{(() => {
                       // (as it's written there; where it isn't, as it was found)
                       const found = i.result?.found ?? recall(ref.text)?.found, doi = ref.doi || (!ref.arxiv && found?.doi), name = doi || (ref.arxiv && `arXiv:${ref.arxiv}`)
-                      return name && <>{ref.authors || ref.venue || ref.year ? ' · ' : ''}<button type="button" data-own className="text-primary fades-underline focus-visible:ring-ring/50 rounded-xs text-left break-all outline-none focus-visible:ring-3" onClick={() => onLink(doi ? `https://doi.org/${doi}` : `https://arxiv.org/abs/${ref.arxiv}`)}>{name}</button></>
+                      return name && <>{ref.authors || ref.venue || ref.year ? ' · ' : ''}<button type="button" data-own className="text-primary fades-underline rounded-xs text-left break-all outline-none" onClick={() => onLink(doi ? `https://doi.org/${doi}` : `https://arxiv.org/abs/${ref.arxiv}`)}>{name}</button></>
                     })()}</p>
                   </div>
                   {/* (checked before, here or where it's cited) */}
@@ -182,7 +182,7 @@ function Results({ review, doc, onClose, onShow, onLink, onOpen }: { review: Rev
     return (
       <button
         key={value} type="button" role="radio" aria-checked={on} disabled={value !== 'all' && !n} onClick={() => setFilter(on ? 'all' : value)}
-        className={cn('ease-out-soft focus-visible:ring-ring/50 flex min-w-20 flex-1 flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left max-sm:min-w-0 max-sm:basis-[30%] max-sm:px-2 max-sm:py-1.5 transition-[border-color,background-color,opacity] duration-200 outline-none focus-visible:ring-3 disabled:opacity-45', on ? cn('border-current', look?.ink, look?.soft ?? 'bg-muted') : 'hover:bg-muted')}
+        className={cn('ease-out-soft flex min-w-20 flex-1 flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left max-sm:min-w-0 max-sm:basis-[30%] max-sm:px-2 max-sm:py-1.5 transition-[border-color,background-color,opacity] duration-200 outline-none disabled:opacity-45', on ? cn('border-current', look?.ink, look?.soft ?? 'bg-muted') : 'hover:bg-muted')}
       >
         <span className={cn('flex items-center gap-1.5 text-lg leading-tight font-semibold tabular-nums', look?.ink)}>{look && <look.icon className="size-4" />}{n}</span>
         <span className="text-muted-foreground max-w-full truncate text-xs whitespace-nowrap">{value === 'all' ? t('refEvery') : t(`ref_${value}`)}</span>
@@ -244,7 +244,7 @@ function Result({ docId, item, number, onShow, onLink }: { docId: string; item: 
         <Tag className="max-sm:ml-8">{t(`refKind_${r?.kind ?? ref.kind}`)}</Tag>
         {verdict && r ? (
           <ChoiceMenu<Verdict | 'auto'> label={t('refVerdict')} value={own ?? 'auto'} options={[{ value: 'auto', label: t('refAsApp', { verdict: t(`ref_${r.verdict}`) }) }, ...VERDICTS.map((v) => ({ value: v, label: t(`ref_${v}`) }))]} onChange={(to) => setItem(docId, ref.id, { own: to === 'auto' ? undefined : to })}>
-            <button type="button" aria-label={t('refSetVerdict', { verdict: t(`ref_${verdict}`) })} className="focus-visible:ring-ring/50 group flex shrink-0 items-center gap-0.5 rounded-full outline-none focus-visible:ring-3"><VerdictBadge verdict={verdict} /><ChevronDown className="text-muted-foreground size-3.5 opacity-50 transition-opacity duration-200 group-hover:opacity-100" /></button>
+            <button type="button" aria-label={t('refSetVerdict', { verdict: t(`ref_${verdict}`) })} className="group flex shrink-0 items-center gap-0.5 rounded-full outline-none"><VerdictBadge verdict={verdict} /><ChevronDown className="text-muted-foreground size-3.5 opacity-50 transition-opacity duration-200 group-hover:opacity-100" /></button>
           </ChoiceMenu>
         ) : <span className="text-muted-foreground flex items-center gap-1.5 text-xs"><Spinner className="size-3.5" /> {t('refWaiting')}</span>}
         {r && <Button variant="ghost" size="icon-xs" aria-expanded={open} aria-label={t('refDetails')} className="text-muted-foreground ml-auto sm:hidden" onClick={() => setOpen(!open)}><ChevronDown className={cn('transition-transform', open && 'rotate-180')} /></Button>}

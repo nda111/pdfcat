@@ -1,6 +1,6 @@
 """pdfcat connected to a CSW Studio server, the real way, as tabcat's tests do it (tabcat/tests/web/server.py): a corecat server (this
 repo's .venv: corecat-server's release and pdfcat's plugin) with a stand-in for bibcat's plugin, and the hub (corecat's own hub code,
-built from tests/hub/ for http://hub.csw.localhost:<port>; it takes http://localhost:<any port> for pdfcat). The editor is told the
+built by corecat's test-hub/build.mjs for http://hub.csw.localhost:<port>; it takes http://localhost:<any port> for pdfcat). The editor is told the
 hub's address in localStorage 'pdfcat:hub' (src/hub.ts: only on localhost).
 - no hub: no Account button ("web only")
 - the Account button, its dialog, connecting (the hub's /connect → the server's sign-in → yes → back), who's connected and where
@@ -25,10 +25,10 @@ SERVER, HUB_PORT = free(), free()
 SRV, HUB = f'http://127.0.0.1:{SERVER}', f'http://hub.csw.localhost:{HUB_PORT}'
 PASSWORD = 'correct horse'
 
-# the hub, built from corecat's sources as installed
+# the hub, corecat's own for an app's tests (as installed: @corecat/client/test-hub)
 hub_out = pathlib.Path(tempfile.mkdtemp(prefix='pdfcat-hub-'))
-subprocess.run(['npx', 'vite', 'build', '--config', str(ROOT / 'tests/hub/vite.config.mjs')], cwd=ROOT, check=True, stdout=subprocess.DEVNULL,
-               env={**os.environ, 'HUB_OUT': str(hub_out), 'PATH': f"{ROOT / '.venv/bin'}:{os.environ['PATH']}"})
+subprocess.run(['node', 'node_modules/@corecat/client/test-hub/build.mjs', '--app', 'pdfcat', '--out', str(hub_out)], cwd=ROOT, check=True, stdout=subprocess.DEVNULL,
+               env={**os.environ, 'PATH': f"{ROOT / '.venv/bin'}:{os.environ['PATH']}"})
 (hub_out / '_corecat').mkdir(); (hub_out / '_corecat/site.json').write_text('{}')  # (no server's own site here: the hub asks)
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -184,9 +184,9 @@ try:
         if page.url.startswith(SRV): page.wait_for_selector('#go', state='visible'); page.click('#go'); page.wait_for_url(lambda u: u.startswith(home.split('#')[0]), timeout=15_000)
         expect(account).to_have_attribute('aria-label', 'cat', timeout=15_000)
 
-        # disconnected: asked once more, in place; then "Account" again, for every app
-        account.click(); page.wait_for_selector('#account-disconnect', state='visible'); page.click('#account-disconnect'); expect(page.locator('#account-sure')).to_contain_text('연결을 끊을까요')
-        page.click('#account-disconnect-sure'); expect(page.locator('#account-connect')).to_be_visible(timeout=15_000)
+        # disconnected: asked once more (corecat's ConfirmHost); then "Account" again, for every app
+        account.click(); page.wait_for_selector('#account-disconnect', state='visible'); page.click('#account-disconnect'); expect(page.locator('#confirm')).to_contain_text('연결을 끊을까요')
+        page.click('#confirm-ok'); expect(page.locator('#account-connect')).to_be_visible(timeout=15_000)
         page.keyboard.press('Escape'); expect(account).to_have_text('계정')
 
         # connected again to boss (who has data), with a pipeline made here meanwhile: asked; imported, it's in boss's account

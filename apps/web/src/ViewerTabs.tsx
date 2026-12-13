@@ -159,14 +159,14 @@ export function ViewerTabs({ docs, active, onShow, onClose, more, picked, onPick
                             onShow(to.id)
                             list.current?.querySelectorAll<HTMLElement>('[role=tab]')[docs.indexOf(to)]?.focus()
                           }}
-                          className="focus-visible:ring-ring/60 flex h-full min-w-0 flex-1 items-center gap-2 rounded-t-lg pl-3 text-left text-sm outline-none select-none focus-visible:ring-2 focus-visible:ring-inset"
+                          className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-t-lg pl-3 text-left text-sm outline-none select-none"
                         >
                           <FileText className={cn('size-3.5 shrink-0', d.id === on ? 'text-primary' : 'text-muted-foreground')} />
                           {/* (one too long for it fades away at its end) */}
                           <span className={cn('min-w-0 flex-1 overflow-hidden mask-r-from-[calc(100%-28px)] whitespace-nowrap', d.id === on ? 'font-medium' : 'text-muted-foreground')}>{d.name}</span>
                           {isDirty(d) && <span role="img" aria-label={t('unsaved')} title={t('unsaved')} className="bg-primary size-1.5 shrink-0 rounded-full" />}
                         </button>
-                        <button type="button" data-closes aria-label={t('viewerTabClose', { name: d.name })} title={`${t('closeIt')} (Alt+W)`} onClick={() => onClose([d])} className={cn('text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:ring-ring/60 mx-1 grid size-5 shrink-0 place-items-center rounded-sm transition-opacity duration-150 outline-none focus-visible:opacity-100 focus-visible:ring-2', d.id !== active && 'opacity-0 group-hover/tab:opacity-100')}><X className="size-3.5" /></button>
+                        <button type="button" data-closes aria-label={t('viewerTabClose', { name: d.name })} title={`${t('closeIt')} (Alt+W)`} onClick={() => onClose([d])} className={cn('text-muted-foreground hover:bg-foreground/10 hover:text-foreground mx-1 grid size-5 shrink-0 place-items-center rounded-sm transition-opacity duration-150 outline-none focus-visible:opacity-100', d.id !== active && 'opacity-0 group-hover/tab:opacity-100')}><X className="size-3.5" /></button>
                       </div>
                     </ActionMenu>
                   </motion.div>
