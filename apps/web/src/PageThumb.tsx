@@ -15,14 +15,15 @@ type Props = { page: Page; /** its place in the document now, from 1 */ number: 
 export const PageThumb = memo(function PageThumb({ page, number, n, of, source, size, selected, pointed }: Props) {
   const { width, height } = sizeOf(page, source)
   const longer = Math.max(width, height)
-  // (selected, it shows so at once, as it's pressed; let go of, it fades)
+  // (selected, it shows so quickly but not at once, as it's pressed (a fifth of a second: a tenth was too quick to see, the user said); let go
+  // of, it fades more slowly. The pointer's over it as it's pressed: the quicker hover doesn't hurry the selection)
   return (
     <div
-      className={cn('ease-out-soft flex size-full flex-col gap-2 rounded-lg transition-colors group-hover:duration-100', selected ? 'bg-selected duration-100' : cn('duration-300', pointed ? 'bg-accent inset-ring-2 inset-ring-primary/50' : 'group-hover:bg-accent group-focus-visible:bg-accent'))}
+      className={cn('ease-out-soft flex size-full flex-col gap-2 rounded-lg transition-colors', selected ? 'bg-selected duration-200' : cn('duration-300 group-hover:duration-100', pointed ? 'bg-accent inset-ring-2 inset-ring-primary/50' : 'group-hover:bg-accent group-focus-visible:bg-accent'))}
       style={{ padding: PADDING }}
     >
       {/* a square, so a page turned on its side fits as it did; the lift is here, as the sheet itself turns */}
-      <div className={cn('ease-out-soft grid aspect-square w-full place-items-center transition-transform', selected ? 'scale-95 duration-100' : 'duration-300 group-hover:scale-[1.03]')}>
+      <div className={cn('ease-out-soft grid aspect-square w-full place-items-center transition-transform', selected ? 'scale-95 duration-200' : 'duration-300 group-hover:scale-[1.03]')}>
         <PageView
           page={page} source={source} counted={n === undefined ? undefined : { n, of: of! }} width={((size - 2 * PADDING) * width) / longer}
           // (in parts of the cell, which grows and shrinks gliding)
@@ -31,10 +32,10 @@ export const PageThumb = memo(function PageThumb({ page, number, n, of, source, 
             const { width: w, height: h } = sizeOf({ ...page, crop }, source), most = Math.max(w, h)
             return { width: `${(w / most) * 100}%`, height: `${(h / most) * 100}%` }
           }}
-          className={cn('ease-out-soft transition-shadow group-hover:shadow-lg', selected ? 'ring-primary ring-[3px] duration-100' : 'duration-300')}
+          className={cn('ease-out-soft transition-shadow group-hover:shadow-lg', selected ? 'ring-primary ring-[3px] duration-200' : 'duration-300')}
         />
       </div>
-      <span data-caption className={cn('text-center text-xs leading-4 tabular-nums transition-colors', selected ? 'text-primary font-semibold duration-100' : 'text-muted-foreground duration-300')}>{number}</span>
+      <span data-caption className={cn('text-center text-xs leading-4 tabular-nums transition-colors', selected ? 'text-primary font-semibold duration-200' : 'text-muted-foreground duration-300')}>{number}</span>
     </div>
   )
 })

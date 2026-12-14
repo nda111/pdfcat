@@ -7,7 +7,7 @@ import { isAlways, putInPages, setAlways } from '../always'
 import { packPage } from '../page'
 import { originsOf } from '../web'
 import { answerFamily } from '@corecat/extension/family'
-import { allowedSites, disallowSite, sitePattern } from '@corecat/extension/sites'
+import { allowedSites, disallowSite, followSites, sitePattern } from '@corecat/extension/sites'
 import { EDITOR_URL, nameOf, PIECE, type Moved, type Mode, type ToEditor, type Trouble } from '../editor'
 
 
@@ -16,6 +16,9 @@ class Blocked extends Error {}
 class NotThere extends Error {}
 
 export default defineBackground(() => {
+  // (the sites allowed (a server's own), made to work again as the extension is updated or reloaded, or the browser starts: Chrome keeps
+  // their permission but loses their connection scripts; corecat 1.4.0, 78)
+  followSites()
   const say = (name: string) => browser.i18n.getMessage(name as never), MODES = [['view', 'openView'], ['edit', 'openEdit']] as const
   browser.runtime.onInstalled.addListener(async ({ reason }) => {
     if (reason === 'install' && import.meta.env.MODE !== 'test') void setUp()

@@ -3,6 +3,20 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
+## 2.0.4 (2026-12-14)
+
+**Changed**
+
+- Picking a page in the page grid shows it a little more slowly, so it can be seen happening (it was too quick to follow).
+
+**Fixed**
+
+- The extension: a server's own site you allowed keeps working after the extension is updated or reloaded, or the browser starts
+  again. Chrome kept the permission but dropped the site's connection script, so the site stopped reaching the extension until it was
+  allowed again.
+
+On corecat 1.4.0.
+
 ## 2.0.3 (2026-12-14)
 
 **Fixed**
