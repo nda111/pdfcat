@@ -40,4 +40,6 @@ assert c.delete(f'/api/pdfcat/files/{f1}').json() == {'ok': True} and c.get(f'/a
 web = plugin._web(); assert web is None or (web / 'index.html').is_file(), web
 # (its pages may be framed anywhere at a server's own site: the extension's viewer over a PDF's tab; corecat 1.2.2)
 assert plugin.app.framed is True
+# (where its releases are: for the server's own command to tell of a newer one; corecat 1.5.0)
+assert plugin.app.repo == 'nda111/pdfcat', plugin.app.repo
 print('all passed')

@@ -3,6 +3,15 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
+## 2.0.5 (2026-12-14)
+
+**Changed**
+
+- The server plugin says where pdfcat's releases are, so a CSW Studio server's own command (hubcat's `hubcat`) can tell of a newer
+  pdfcat. It needs corecat-server 1.5.0 or later.
+
+On corecat 1.5.0.
+
 ## 2.0.4 (2026-12-14)
 
 **Changed**
