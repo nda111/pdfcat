@@ -21,7 +21,12 @@ It straightens scans, corrects OCR and checks every reference, and does the ever
 <a href="https://github.com/nda111/pdfcat/issues">Report a problem</a>
 </p>
 
-<p align="center"><img src="store/en/demo.webp" width="860" alt="pdfcat in use: a report marked up with a highlight, a box and a note, then a crooked, dim scan straightened and made clean"></p>
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="store/en/demo-dark.webp">
+<img src="store/en/demo-light.webp" width="860" alt="pdfcat in use: a report marked up with a highlight, a box and a note, then a crooked, dim scan straightened and made clean">
+</picture>
+</p>
 
 ---
 
