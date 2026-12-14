@@ -53,8 +53,8 @@ wheels = [
 
 [[package]]
 name = "corecat-server"
-version = "1.5.0"
-source = { url = "https://github.com/nda111/corecat/releases/download/v1.5.0/corecat_server-1.5.0-py3-none-any.whl" }
+version = "1.5.1"
+source = { url = "https://github.com/nda111/corecat/releases/download/v1.5.1/corecat_server-1.5.1-py3-none-any.whl" }
 dependencies = [
     { name = "fastapi" },
     { name = "packaging" },
@@ -65,7 +65,7 @@ dependencies = [
     { name = "zeroconf" },
 ]
 wheels = [
-    { url = "https://github.com/nda111/corecat/releases/download/v1.5.0/corecat_server-1.5.0-py3-none-any.whl", hash = "sha256:03532beeef5ab747adfd105ca3a3cc71bd62aa04dccbc6ab50945bf2a49ea677" },
+    { url = "https://github.com/nda111/corecat/releases/download/v1.5.1/corecat_server-1.5.1-py3-none-any.whl", hash = "sha256:7fc05f59af23c6a66df522a93219c084fc91039cef8f67694050c3f934d28d66" },
 ]
 
 [package.metadata]
@@ -308,7 +308,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "corecat-server", url = "https://github.com/nda111/corecat/releases/download/v1.5.0/corecat_server-1.5.0-py3-none-any.whl" },
+    { name = "corecat-server", url = "https://github.com/nda111/corecat/releases/download/v1.5.1/corecat_server-1.5.1-py3-none-any.whl" },
     { name = "httpx" },
     { name = "nodejs-wheel", specifier = ">=24,<25" },
     { name = "pdfcat-server", editable = "apps/plugin" },
@@ -324,7 +324,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "corecat-server", url = "https://github.com/nda111/corecat/releases/download/v1.5.0/corecat_server-1.5.0-py3-none-any.whl" }]
+requires-dist = [{ name = "corecat-server", url = "https://github.com/nda111/corecat/releases/download/v1.5.1/corecat_server-1.5.1-py3-none-any.whl" }]
 
 [[package]]
 name = "playwright"

@@ -3,12 +3,20 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
+## 2.0.6 (2026-12-14)
+
+**Fixed**
+
+- On a phone or tablet, a list or page pulled past its end with a finger gives again, as it did before 2.0.5's corecat.
+
+On corecat 1.5.1.
+
 ## 2.0.5 (2026-12-14)
 
 **Changed**
 
 - The server plugin says where pdfcat's releases are, so a CSW Studio server's own command (hubcat's `hubcat`) can tell of a newer
-  pdfcat. It needs corecat-server 1.5.0 or later.
+  pdfcat. It needs corecat-server 1.5.0 or later (1.5.1 from 2.0.6).
 
 On corecat 1.5.0.
 
