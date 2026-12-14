@@ -21,12 +21,10 @@ It straightens scans, corrects OCR and checks every reference, and does the ever
 <a href="https://github.com/nda111/pdfcat/issues">Report a problem</a>
 </p>
 
-<p align="center">
-<picture>
+<p align="center"><picture>
 <source media="(prefers-color-scheme: dark)" srcset="store/en/demo-dark.webp">
 <img src="store/en/demo-light.webp" width="860" alt="pdfcat in use: a report marked up with a highlight, a box and a note, then a crooked, dim scan straightened and made clean">
-</picture>
-</p>
+</picture></p>
 
 ---
 
@@ -35,7 +33,7 @@ tools can't: it lays crooked scans level, reads the text in them so you can corr
 the literature. It's free, needs no account, and keeps your files in your browser (or, connected to your own CSW Studio server, the
 ones you choose on your bookshelf, in all your browsers).
 
-It's one of the CSW Studio family: [tabcat](https://github.com/nda111/tabcat) keeps your browser's tabs, and
+It's one of the CSW Studio family: [tabcat](https://github.com/nda111/tabcat) keeps your browser's tabs,
 [bibcat](https://github.com/nda111/bibcat) keeps your papers, and [hubcat](https://hubcat.ghyeok.com) is the server they share.
 
 ## Getting started
@@ -140,8 +138,8 @@ Found a bug or have an idea? Tell us in [Issues](https://github.com/nda111/pdfca
 
 © 2026 Yu Geunhyeok. [AGPL-3.0-only](LICENSE).
 
-Anyone may use, change and distribute it. Who distributes a changed version, or offers it as a service over a network, has to publish
-its source under the same licence. PDFs made with pdfcat come with no conditions at all.
+Anyone may use, change and distribute it. Who distributes a changed version, or offers it as a service over a network, has to
+publish its source under the same licence. PDFs made with pdfcat come with no conditions at all.
 
 The name pdfcat and its logo are not given by this licence: a changed version that's distributed has another name and logo.
 
