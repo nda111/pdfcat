@@ -42,6 +42,14 @@ def sign_in(page, home):
     page.wait_for_url(lambda u: u.startswith(f'{SRV}/connect?')); page.wait_for_selector('#go', state='visible'); page.click('#go')
     page.wait_for_url(lambda u: u.startswith(home), timeout=15_000); page.wait_for_load_state('load')
 
+def wears(button, what):
+    """Save's icon: 'dbcat' (its logo, in the colour of the button's words) or 'disk'; the other's gone, and both are in the same place"""
+    disk, logo = button.locator('svg').nth(0), button.locator('svg').nth(1)
+    expect(logo).to_have_css('opacity', '1' if what == 'dbcat' else '0'); expect(disk).to_have_css('opacity', '0' if what == 'dbcat' else '1')
+    # (measured in one go: the button may still be gliding in)
+    assert button.evaluate("b => { const [p, q] = [...b.querySelectorAll('svg')].map(e => e.getBoundingClientRect()); return Math.abs(p.x - q.x) + Math.abs(p.y - q.y) + Math.abs(p.width - q.width) + Math.abs(p.height - q.height) < .01 }")
+    assert logo.locator('path').evaluate("(e, b) => getComputedStyle(e).fill === getComputedStyle(b).color", button.element_handle())
+
 
 try:
     for _ in range(150):
@@ -76,7 +84,7 @@ try:
         downloads = []; page.on('download', lambda d: downloads.append(d.suggested_filename))
 
         # no server: as ever, a download at once, and nothing to choose
-        picker.set_input_files([file('먼저.pdf', make_pdf(1))]); expect(save).to_be_visible(); expect(more).to_have_count(0); turn(); ed.save(); assert downloads.pop() == '먼저.pdf'
+        picker.set_input_files([file('먼저.pdf', make_pdf(1))]); expect(save).to_be_visible(); expect(more).to_have_count(0); wears(save, 'disk'); turn(); ed.save(); assert downloads.pop() == '먼저.pdf'
         page.keyboard.press('Escape'); ed.tab('먼저.pdf').click(button='right'); page.get_by_role('menuitem', name='닫기 D').click(); page.wait_for_timeout(500)
         home = page.url.split('#')[0]; ctx.add_init_script(f"localStorage.setItem('pdfcat:hub', {json.dumps(HUB)})"); page.reload(); sign_in(page, home); expect(page.locator('#btn-account')).to_have_attribute('aria-label', 'boss', timeout=15_000); page.wait_for_timeout(1000)
 
@@ -96,12 +104,14 @@ try:
             turn(); expect(unsaved).to_have_count(1)
             with page.expect_download(): press()
             expect(unsaved).to_have_count(0); expect(menu).to_have_count(0)
+        wears(save, 'disk'); wide = save.bounding_box()['width']
         assert downloads == ['하나.pdf'] * 2 and not there(), (downloads, there()); downloads.clear()
         turn(); more.click(); assert items() == ['dbcat에 저장…', '내려받기'], items(); page.wait_for_timeout(400); m = menu.bounding_box(); assert abs(m['x'] + m['width'] - a['x'] - a['width']) < 2, (m, a); shot(page, 'save-menu'); page.keyboard.press('Escape'); expect(menu).to_have_count(0)
         # by the keys alone: Alt+Down on Save, the first there, where (its name there already), saved; Ctrl+S over the menu isn't the browser's
         save.focus(); page.keyboard.press('Alt+ArrowDown'); expect(menu.get_by_role('menuitem').first).to_be_focused(); page.keyboard.press('Control+s'); expect(menu).to_be_visible()
         page.keyboard.press('Enter'); name = page.locator('#drive-pick-name'); expect(name).to_have_value('하나.pdf'); expect(name).to_be_focused(); expect(page.locator('#drive-pick-ok')).to_be_enabled(); page.wait_for_timeout(500); page.keyboard.press('Enter')
         expect(ask).to_have_count(0); told('하나.pdf'); assert list(there()) == ['하나.pdf'], there(); expect(unsaved).to_have_count(0); assert not downloads
+        wears(save, 'dbcat'); assert save.bounding_box()['width'] == wide; page.mouse.move(5, 790); shot(page, 'save-icon'); page.emulate_media(color_scheme='dark'); wears(save, 'dbcat'); shot(page, 'save-icon-dark'); page.emulate_media(color_scheme='light')
         # its place from then on: that same file, by the button, the keys and the arrow, told each time
         def by_menu(): more.click(); assert items() == ['dbcat에 저장', '내려받기'], items(); menu.get_by_role('menuitem', name='dbcat에 저장').click()
         for press in (save.click, lambda: page.keyboard.press('Control+s'), by_menu):
@@ -118,19 +128,19 @@ try:
 
         # several: each where it goes; or all into dbcat (asked where for the one that isn't there; called off, nothing's saved)
         picker.set_input_files([file('둘.pdf', make_pdf(2))]); expect(ed.tab('둘.pdf')).to_be_visible(); page.wait_for_timeout(600)
-        ed.tab('하나.pdf').click(); page.wait_for_timeout(800); turn(); ed.tab('둘.pdf').click(modifiers=['Control']); page.wait_for_timeout(500); both = page.get_by_role('button', name='2개 저장'); was = content('하나.pdf')
+        ed.tab('하나.pdf').click(); page.wait_for_timeout(800); turn(); ed.tab('둘.pdf').click(modifiers=['Control']); page.wait_for_timeout(500); both = page.get_by_role('button', name='2개 저장'); wears(both, 'disk'); was = content('하나.pdf')
         with page.expect_download() as d: both.click()
         assert d.value.suggested_filename == '둘.pdf'; until(lambda: content('하나.pdf') != was, 'not back in its place'); assert list(there()) == ['하나.pdf']
         page.wait_for_timeout(500); page.locator('[data-page]').first.click(); turn(); expect(unsaved).to_have_count(1); was = content('하나.pdf')
         more.click(); menu.get_by_role('menuitem', name='dbcat에 저장…').click(); expect(name).to_have_value('둘.pdf'); page.keyboard.press('Escape'); expect(ask).to_have_count(0); page.wait_for_timeout(500); assert content('하나.pdf') == was and len(there()) == 1
-        more.click(); menu.get_by_role('menuitem', name='dbcat에 저장…').click(); page.click('#drive-pick-ok'); until(lambda: '둘.pdf' in there() and content('하나.pdf') != was, 'both not saved'); assert len(there()) == 2, there(); expect(unsaved).to_have_count(0)
+        more.click(); menu.get_by_role('menuitem', name='dbcat에 저장…').click(); page.click('#drive-pick-ok'); until(lambda: '둘.pdf' in there() and content('하나.pdf') != was, 'both not saved'); assert len(there()) == 2, there(); expect(unsaved).to_have_count(0); wears(both, 'dbcat')
 
         # a file of this computer's, once it's saved there: written again without asking; and dbcat its place, once it's saved to that
         page.evaluate("""async () => { const dir = await navigator.storage.getDirectory(); window.asked = 0; window.showSaveFilePicker = async o => { window.asked++; return dir.getFileHandle(o.suggestedName, { create: true }) }
             window.sizeOf = async n => { const f = await (await dir.getFileHandle(n)).getFile(); return `${f.size} ${f.lastModified}` } }""")
         picker.set_input_files([file('셋.pdf', make_pdf(2))]); expect(ed.tab('셋.pdf')).to_be_visible(); page.wait_for_timeout(800); turn()
         page.keyboard.press('Control+s'); expect(unsaved).to_have_count(0); assert page.evaluate('asked') == 1
-        was = page.evaluate("sizeOf('셋.pdf')"); turn(); expect(unsaved).to_have_count(1); page.keyboard.press('Control+s'); until(lambda: page.evaluate("sizeOf('셋.pdf')") != was, 'not written again'); expect(unsaved).to_have_count(0); assert page.evaluate('asked') == 1 and '셋.pdf' not in there()
+        was = page.evaluate("sizeOf('셋.pdf')"); turn(); expect(unsaved).to_have_count(1); page.keyboard.press('Control+s'); until(lambda: page.evaluate("sizeOf('셋.pdf')") != was, 'not written again'); expect(unsaved).to_have_count(0); assert page.evaluate('asked') == 1 and '셋.pdf' not in there(); wears(save, 'disk')
         more.click(); assert items() == ['dbcat에 저장…', '내려받기'], items(); menu.get_by_role('menuitem', name='dbcat에 저장…').click(); page.click('#drive-pick-ok'); told('셋.pdf')
         page.wait_for_timeout(500); was, on_disk = content('셋.pdf'), page.evaluate("sizeOf('셋.pdf')"); turn(); page.keyboard.press('Control+s'); until(lambda: content('셋.pdf') != was, 'dbcat is not its place'); assert page.evaluate("sizeOf('셋.pdf')") == on_disk and page.evaluate('asked') == 1
         # renamed in the window on dbcat while it's open here: its tab too, and Save goes to that same file. In the trash: Save asks, nothing's said to be saved
@@ -170,6 +180,7 @@ try:
         expect(page.get_by_role('button', name='다른 저장 방법')).to_have_count(0); box = save.bounding_box(); assert box['x'] >= 0 and box['x'] + box['width'] <= 360, box
         cdp = ctx.new_cdp_session(page); x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
         def touch(kind, *at): cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': a, 'y': b, 'id': 1} for a, b in at]})
+        wears(save, 'disk'); wide = box['width']
         with page.expect_download(): save.tap()
         page.wait_for_timeout(500); assert len(downloads) == 1; expect(menu).to_have_count(0)
         # held: the menu while the finger's still down; lifted, or taken by the system, nothing's saved nor picked; Back closes it
@@ -183,7 +194,7 @@ try:
         touch('touchStart', (x, y)); page.wait_for_timeout(100); touch('touchMove', (x - 30, y + 40)); page.wait_for_timeout(600); expect(menu).to_have_count(0); touch('touchEnd'); page.wait_for_timeout(500); expect(menu).to_have_count(0); assert len(downloads) == 1
         # what's in the menu, tapped right after: that's a press of its own. Saved to its place from then on, told each time (nothing else does there)
         touch('touchStart', (x, y)); page.wait_for_timeout(650); touch('touchEnd'); menu.get_by_role('menuitem', name='dbcat에 저장…').tap(); page.locator('#drive-pick-ok').tap(); told = page.get_by_text('dbcat에 저장했습니다: 폰.pdf')
-        expect(told).to_be_visible(timeout=15_000); assert '폰.pdf' in there(); expect(told).to_have_count(0, timeout=20_000); save.tap(); expect(told).to_be_visible(timeout=15_000); shot(page, 'save-phone-told'); assert len(downloads) == 1
+        expect(told).to_be_visible(timeout=15_000); assert '폰.pdf' in there(); wears(save, 'dbcat'); assert save.bounding_box()['width'] == wide; expect(told).to_have_count(0, timeout=20_000); save.tap(); expect(told).to_be_visible(timeout=15_000); shot(page, 'save-phone-told'); assert len(downloads) == 1
         # (and a tap right after a hold's window is a tap: once the finger's lifted, nothing more is kept from it)
         for _ in range(2): expect(told).to_have_count(0, timeout=20_000); save.tap(); expect(told).to_be_visible(timeout=15_000)
         # the row that opens files, in the drawer: dbcat's part as big as a finger

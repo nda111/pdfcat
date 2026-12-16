@@ -20,7 +20,8 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
 
 - **Save to dbcat from the Save button**: the arrow at its end (on a touch screen, the button held) has Save to dbcat and Download. In the
   popup: the folder (the one saved to last, to begin with), the name, and whether to lock it. From then on Save puts the document back in
-  that same file, and says so. One that isn't in dbcat is downloaded by Save, as before. **Save a copy to dbcat** is in the document's menu.
+  that same file, and says so; its icon is dbcat's logo then, in place of the disk. One that isn't in dbcat is downloaded by Save, as
+  before. **Save a copy to dbcat** is in the document's menu.
 - **Open from dbcat** at the end of the row that opens files, by the documents, or Ctrl+Shift+O.
 - A reference's PDF opened from bibcat (2.1) is saved back to that reference: a new version of the same file.
 - Saving a file that was changed elsewhere meanwhile asks: over it (that version stays in dbcat), or as a copy.

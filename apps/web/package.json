@@ -1,6 +1,6 @@
 {
   "name": "@pdfcat/web",
-  "version": "2.1.0-dev.10",
+  "version": "2.1.0-dev.11",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",

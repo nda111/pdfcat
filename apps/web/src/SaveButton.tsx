@@ -1,10 +1,13 @@
 // Save, at the top: one button. With dbcat there its right end is cut off inside by a thin line, for the arrow that opens what else there is
 // (to dbcat, or downloaded); on a touch screen the button has no arrow, and is held for that menu. Without dbcat it's only Save.
+// Its icon says where a press puts it: dbcat's logo, or the disk.
 import { Button } from '@corecat/ui/components/button'
 import type { MenuItem } from '@corecat/ui/components/action-menu'
+import { DbcatLogo } from '@corecat/ui/drive'
 import { onlyClickOn } from '@corecat/ui/lib/press'
 import { focusOutsideOf, outsideOf } from '@corecat/ui/lib/swallow'
 import { ChevronDown, Download, HardDriveUpload, Save } from 'lucide-react'
+import { cn } from 'cn'
 import { DropdownMenu } from 'radix-ui'
 import { createContext, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { isPhone, NO_EXTENSIONS } from './compact'
@@ -29,7 +32,7 @@ export const saveRoom = (drive: boolean) => (drive && arrowed() ? ARROW - 2 : 0)
 
 type Props = { label: string; title: string; /** dbcat's there */ drive: boolean; /** they're all in it */ all: boolean; disabled: boolean; onSave: (how: SaveHow) => void }
 export function SaveButton({ label, title, drive, all, disabled, onSave }: Props) {
-  const [open, setOpen] = useState(false), arrow = drive && arrowed()
+  const [open, setOpen] = useState(false), arrow = drive && arrowed(), inDbcat = drive && all
   const button = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null), after = useRef<() => void>(undefined), letGo = useRef<() => void>(undefined)
   useEffect(() => () => letGo.current?.(), [])
 
@@ -51,10 +54,14 @@ export function SaveButton({ label, title, drive, all, disabled, onSave }: Props
   const save = (
     <Button
       ref={button} data-morphs size="sm" title={title} disabled={disabled} onClick={() => onSave('place')} onPointerDown={hold}
-      style={arrow ? { paddingRight: ARROW + 8 } : undefined} className={drive ? 'touch-none select-none [-webkit-touch-callout:none]' : undefined}
+      style={arrow ? { paddingRight: ARROW + 8 } : undefined} className={cn('px-2.5', drive && 'touch-none select-none [-webkit-touch-callout:none]')}
       onKeyDown={(e) => { if (drive && e.altKey && e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); setOpen(true) } }}
     >
-      <Save /> {label}
+      {/* (both in one place, the one fading into the other as the place changes: the button's as wide with either) */}
+      <span aria-hidden className="grid size-4 shrink-0 *:col-start-1 *:row-start-1 *:size-4 *:transition-opacity *:duration-200">
+        <Save className={inDbcat ? 'opacity-0' : undefined} /><DbcatLogo className={inDbcat ? undefined : 'opacity-0'} />
+      </span>
+      {label}
     </Button>
   )
   if (!drive) return <span className="ml-2 flex">{save}</span>
