@@ -1,12 +1,13 @@
 import { Button } from '@corecat/ui/components/button'
 import { transitions } from '@corecat/ui/motion'
-import { Redo2, Save, Undo2 } from 'lucide-react'
+import { Redo2, Undo2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Dispatch, ReactNode } from 'react'
 import { COMMANDS } from './commands'
 import { redoStep, shownDocs, undoStep, type Action, type State } from './documents'
 import { t } from './i18n'
 import { RedoAll, UndoAll } from './icons'
+import { SaveButton, type SaveHow } from './SaveButton'
 import { VIEWING } from './windows'
 
 const ICON = 36 // (a button, and the gap after it)
@@ -25,20 +26,22 @@ export function widthOf(text: string, font: string) {
   return pen.measureText(text).width
 }
 const saveText = (count: number) => (count > 1 ? t('saveMany', { n: String(count) }) : t('save'))
+
 /** How wide they are, for so many documents */
-export const controlsWidth = (level: Level, count: number) => BUTTONS[level] * ICON + (BUTTONS[level] ? 8 : 0) + Math.ceil(widthOf(saveText(count), '500 14px')) + 44
+export const controlsWidth = (level: Level, count: number, extra: number) => extra + BUTTONS[level] * ICON + (BUTTONS[level] ? 8 : 0) + Math.ceil(widthOf(saveText(count), '500 14px')) + 44
 /** The least that has to go: `name` and `count` are how wide those are, `other` what else is in the line */
-export function levelFor(width: number, docs: number, name: number, count: number, other: number): Level {
-  for (const level of [0, 1, 2, 3, 4] as const) if (name + (level ? 0 : count) + other + controlsWidth(level, docs) <= width) return level
+export function levelFor(width: number, docs: number, name: number, count: number, other: number, extra: number): Level {
+  for (const level of [0, 1, 2, 3, 4] as const) if (name + (level ? 0 : count) + other + controlsWidth(level, docs, extra) <= width) return level
   return 5
 }
 
-type Props = { state: State; level: Level; saving: boolean; dispatch: Dispatch<Action>; onSave: () => void; /** the viewer, for the document used last; or from there, the editor */ elsewhere?: () => void }
+type Props = { state: State; level: Level; saving: boolean; dispatch: Dispatch<Action>; /** dbcat's there */ drive: boolean; /** where they're saved, in words */ where?: string; onSave: (how: SaveHow) => void; /** the viewer, for the document used last; or from there, the editor */ elsewhere?: () => void }
 
 /** Undo, Redo and Save, for the documents shown */
-export function Controls({ state, level, saving, dispatch, onSave, elsewhere }: Props) {
+export function Controls({ state, level, saving, dispatch, drive, where, onSave, elsewhere }: Props) {
   const shown = shownDocs(state)
   if (!shown.length) return null
+  const title = `${shown.map((d) => d.name).join(', ')}${where ? `\n${where}` : ''} (Ctrl+S)`
   const { icon: Elsewhere, label: elseLabel } = COMMANDS[VIEWING ? 'toEdit' : 'toView']
   const button = (type: 'undo' | 'redo' | 'undoAll' | 'redoAll', icon: ReactNode, off: boolean, keys?: string) => (
     <motion.span
@@ -56,9 +59,7 @@ export function Controls({ state, level, saving, dispatch, onSave, elsewhere }: 
         {level < 3 && button('redo', <Redo2 />, redoStep(state) === null, 'Ctrl+Shift+Z')}
         {level < 2 && button('redoAll', <RedoAll />, redoStep(state, false) === null)}
       </AnimatePresence>
-      <Button data-morphs size="sm" className="ml-2" title={`${shown.map((d) => d.name).join(', ')} (Ctrl+S)`} disabled={saving} onClick={onSave}>
-        <Save /> {saveText(shown.length)}
-      </Button>
+      <SaveButton label={saveText(shown.length)} title={title} drive={drive} all={shown.every((d) => d.shelf)} disabled={saving} onSave={onSave} />
     </div>
   )
 }

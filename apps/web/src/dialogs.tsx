@@ -13,6 +13,7 @@ import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 
 import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
 import type { OpenDocument } from './documents'
+import type { SaveHow } from './SaveButton'
 import { t } from './i18n'
 import { isQr, type Code } from './pdf/codes'
 import type { ImageLayout } from './pdf/images'
@@ -45,10 +46,10 @@ function useLast<T>(value: T | null) {
   return value ?? last
 }
 
-type CloseProps = { docs: OpenDocument[] | null; saving: boolean; onCancel: () => void; onDiscard: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void }
+type CloseProps = { docs: OpenDocument[] | null; saving: boolean; onCancel: () => void; onDiscard: (docs: OpenDocument[]) => void; /** dbcat's there, for some that aren't in it yet */ toDrive: boolean; onSave: (docs: OpenDocument[], how: SaveHow) => void }
 
 /** Closing documents with changes not saved */
-export function CloseDialog({ docs, saving, onCancel, onDiscard, onSave }: CloseProps) {
+export function CloseDialog({ docs, saving, onCancel, onDiscard, toDrive, onSave }: CloseProps) {
   const which = useLast(docs)
   if (!which?.length) return null
   const title = which.length > 1 ? t('closeManyTitle', { n: String(which.length) }) : t('closeTitle', { name: which[0]!.name })
@@ -58,7 +59,8 @@ export function CloseDialog({ docs, saving, onCancel, onDiscard, onSave }: Close
       <DialogFooter>
         <Button variant="outline" onClick={onCancel}>{t('cancel')}</Button>
         <Button variant="outline" onClick={() => onDiscard(which)}>{t('discard')}</Button>
-        <Button disabled={saving} onClick={() => onSave(which)}>{t('save')}</Button>
+        {toDrive && <Button variant="outline" disabled={saving} onClick={() => onSave(which, 'drive')}>{t('driveSave')}</Button>}
+        <Button disabled={saving} onClick={() => onSave(which, 'place')}>{t('save')}</Button>
       </DialogFooter>
     </Frame>
   )

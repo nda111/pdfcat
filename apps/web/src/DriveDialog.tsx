@@ -1,20 +1,24 @@
 // The person's files on their server (My files: dbcat's), in pdfcat: what was its bookshelf (the user's 85). corecat's DriveView, the same as
-// in every app: folders, a list or pictures, searched, what was used lately, PDFs put in. What else there is to do with them (rename,
-// delete, lock, share, earlier versions) is done in dbcat.
+// in every app: folders, a list or pictures, searched, what was used lately, PDFs put in, renamed, put in the trash. What else there is to
+// do with them (lock, share, earlier versions) is done in dbcat.
 import { appOrigin } from '@corecat/client'
 import { Button } from '@corecat/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
-import { DriveView } from '@corecat/ui/drive'
+import { DriveTitle, DriveView, DriveWindow } from '@corecat/ui/drive'
 import { ExternalLink, FolderOpen } from 'lucide-react'
 import { useState } from 'react'
 import type { OpenDocument } from './documents'
-import { files, nameOf, type Node } from './drive'
+import { files, nameOf, sealedAs, type Node } from './drive'
+import { accountKey } from './hub'
 import { currentLang, t } from './i18n'
 
-/** Where it was last, for what's put in or opened next to start there */
-let place: string | null = null
-export const lastPlace = () => place ?? ['AppData', 'pdfcat']
-export const wentTo = (folder: string) => { place = folder }
+/** The folder saved to last, for the next to start there; and where the window to open from was left (looking there alone doesn't change
+ *  where things are saved) */
+let place: string | null = null, seen: string | null = null
+const PLACE = 'pdfcat:drive-folder' // (the folder saved to last, and whose: there again on the next visit)
+const before = () => { try { const p = JSON.parse(localStorage.getItem(PLACE) ?? 'null') as { whose: string; folder: string } | null; return p?.whose === accountKey() ? p.folder : null } catch { return null } }
+export const lastPlace = () => place ?? before() ?? ['AppData', 'pdfcat']
+export const wentTo = (folder: string) => { place = seen = folder; try { localStorage.setItem(PLACE, JSON.stringify({ whose: accountKey(), folder })) } catch { /* not allowed */ } }
 const lang = () => (currentLang() === 'ko' ? 'ko' : 'en') as 'ko' | 'en'
 // (the tab opened as it's pressed, its address after: a browser blocks one opened later)
 const seeInDbcat = () => { const tab = window.open('about:blank', '_blank'); void appOrigin('dbcat').then((at) => { if (tab) { tab.opener = null; tab.location.replace(`${at}/`) } }, () => tab?.close()) }
@@ -22,9 +26,9 @@ const seeInDbcat = () => { const tab = window.open('about:blank', '_blank'); voi
 export function DriveDialog({ open, onClose, onOpen }: { open: boolean; onClose: () => void; onOpen: (nodes: Node[]) => void }) {
   return (
     <Dialog open={open} onOpenChange={(on) => { if (!on) onClose() }}>
-      <DialogContent id="drive" className="flex h-[min(720px,calc(100dvh-2rem))] flex-col gap-3 sm:max-w-[min(960px,92vw)]">
+      <DriveWindow id="drive" className="flex h-[min(720px,calc(100dvh-2rem))] flex-col gap-3 sm:max-w-[min(960px,92vw)]">
         <Inside onClose={onClose} onOpen={onOpen} />
-      </DialogContent>
+      </DriveWindow>
     </Dialog>
   )
 }
@@ -33,10 +37,10 @@ function Inside({ onClose, onOpen }: { onClose: () => void; onOpen: (nodes: Node
   const go = (nodes: Node[]) => { const some = nodes.filter((n) => n.kind === 'file'); if (some.length) { onClose(); onOpen(some) } }
   return (
     <>
-      <DialogHeader><DialogTitle>{t('drive')}</DialogTitle><DialogDescription className="leading-relaxed break-keep">{t('driveText')}</DialogDescription></DialogHeader>
+      <DialogHeader><DriveTitle>{t('drive')}</DriveTitle><DialogDescription className="leading-relaxed break-keep">{t('driveText')}</DialogDescription></DialogHeader>
       <DriveView
-        files={files} lang={lang()} type="application/pdf" several className="min-h-0 flex-1" start={place ?? undefined} nameOf={nameOf}
-        onPick={setPicked} onOpen={(n) => go([n])} onPlace={(at) => { if (at.node && !at.rest.length) place = at.node.id }}
+        files={files} lang={lang()} type="application/pdf" several className="min-h-0 flex-1" start={seen ?? undefined} nameOf={nameOf} sealName={sealedAs}
+        onPick={setPicked} onOpen={(n) => go([n])} onPlace={(at) => { if (at.node && !at.rest.length) seen = at.node.id }}
         menu={(nodes) => [[{ label: t('driveOpen'), icon: FolderOpen, shortcut: 'Enter', run: nodes.some((n) => n.kind === 'file') ? () => go(nodes) : undefined }], [{ label: t('driveSee'), icon: ExternalLink, run: seeInDbcat }]]}
       />
       <DialogFooter>

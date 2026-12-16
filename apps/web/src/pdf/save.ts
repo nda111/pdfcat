@@ -38,15 +38,15 @@ export const askForFile = (doc: Pick<OpenDocument, 'id' | 'baseId'> | undefined,
 /** Where each document was saved to, under which name: saved again, it goes there without asking (renamed, it asks) */
 const handles = new Map<string, { handle: FileHandle; name: string }>()
 
+/** Whether it has a file on this computer that it's saved to, so Save goes there at once */
+export const hasFile = (doc: OpenDocument) => handles.get(doc.id)?.name === fileName(doc.name)
+
 /** A document's name as a file's: ending in .pdf, without what file names can't have */
 export const fileName = (name: string) => `${name.replace(/\.pdf$/i, '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')}.pdf`
 
 /** Saves documents: one to a file, several into a folder. `done` is told of each; false if the user changed their mind. */
-export async function saveDocuments(docs: OpenDocument[], done: (doc: OpenDocument, size: number) => void): Promise<boolean> {
-  const known = (doc: OpenDocument) => {
-    const before = handles.get(doc.id)
-    return before?.name === fileName(doc.name) ? before.handle : undefined
-  }
+export async function saveDocuments(docs: OpenDocument[], done: (doc: OpenDocument, size: number) => void, /** (Download: asked where, though it's been saved somewhere) */ anew = false): Promise<boolean> {
+  const known = (doc: OpenDocument) => (!anew && hasFile(doc) ? handles.get(doc.id)!.handle : undefined)
   const asked = docs.filter((d) => !known(d)), first = asked[0]
   // (asked first: the browser allows it only right after the click)
   const file = asked.length === 1 ? await askForFile(first, fileName(first!.name), [PDF]) : undefined

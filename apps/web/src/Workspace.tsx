@@ -16,9 +16,10 @@ import { fade, slide, transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { AnimatePresence, motion } from 'motion/react'
 import { FileX } from 'lucide-react'
-import { startTransition, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { startTransition, useContext, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MouseEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { commandItems, type Actions, type CommandId } from './commands'
 import { controlsWidth, levelFor, widthOf, type Level } from './Controls'
+import { SaveRoom } from './SaveButton'
 import { copyPages, shownDocs, type Action, type OpenDocument, type State } from './documents'
 import { HoverPreview } from './HoverPreview'
 import { t } from './i18n'
@@ -140,7 +141,8 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
   // The line at the top: with less room, less is in it
   const nameWidth = (d: OpenDocument) => Math.min(160, widthOf(d.name, '600 16px') + 14)
   const counted = Math.max(0, ...docs.map((d) => widthOf(t('pageCount', { n: String(d.pages.length) }), '12px') + 12))
-  const level = width ? levelFor(width, docs.length, Math.max(0, ...docs.map(nameWidth)), counted, 24 + 24 + 16) : 0
+  const saveRoom = useContext(SaveRoom)
+  const level = width ? levelFor(width, docs.length, Math.max(0, ...docs.map(nameWidth)), counted, 24 + 24 + 16, saveRoom) : 0
   useLayoutEffect(() => onLevel(level), [level])
 
   /** A document's grid, and where it is on the screen now */
@@ -396,7 +398,7 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
                     {doc.missing ? <Missing doc={doc} onClose={() => onClose(doc)} /> : (
                       <>
                         {/* (kept at the top while its pages are in sight; the next document's pushes it out) */}
-                        <header data-stays data-head className="bg-background sticky top-0 z-[5] flex items-center gap-3 overflow-hidden pl-3" style={{ height: HEADER, paddingRight: controlsWidth(level, docs.length) + 28 }}>
+                        <header data-stays data-head className="bg-background sticky top-0 z-[5] flex items-center gap-3 overflow-hidden pl-3" style={{ height: HEADER, paddingRight: controlsWidth(level, docs.length, saveRoom) + 28 }}>
                           <EditableText
                             value={doc.name} label={t('rename')} onCommit={(name) => dispatch({ type: 'rename', id: doc.id, name })}
                             className={cn('-ml-[7px] min-w-0 text-base font-semibold', level === 5 && 'invisible opacity-0')}

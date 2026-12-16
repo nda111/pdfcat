@@ -19,6 +19,7 @@ import { allText } from './all-text'
 import { COMMANDS, commandFor, FOR_READING, type Actions, type CommandId } from './commands'
 import { CompareDialog } from './CompareView'
 import { Controls, type Level } from './Controls'
+import { saveRoom, SaveRoom, type SaveHow } from './SaveButton'
 import { CloseDialog, CodeDialog, ExportDialog, ImagesDialog, LinkDialog, MergeDialog, SplitDialog, type PickedImage } from './dialogs'
 import { DocumentList } from './DocumentList'
 import { Drawer } from './Drawer'
@@ -37,7 +38,7 @@ import { useKept } from './kept'
 import type { MarkKind } from './Marking'
 import type { ImageLayout } from './pdf/images'
 import { readImages, readPages } from './pdf/read-pages'
-import { build as fileOf, fileName, askForExport, askForPlace, exportAs, NoTextError, pictureOf, print, saveDocuments, savePages, type Export } from './pdf/save'
+import { build as fileOf, fileName, askForExport, askForPlace, exportAs, hasFile, NoTextError, pictureOf, print, saveDocuments, savePages, type Export } from './pdf/save'
 import { closeSource, drawnFirst, getSource, LockedError, openSource, sourceIds } from './pdf/source'
 import type { LockInfo } from './pdf/protect'
 import type { Signature } from './pdf/signs'
@@ -60,7 +61,7 @@ import { FirstConnectHost } from './FirstConnect'
 import { DriveHost, pickFolder } from '@corecat/ui/drive'
 import { DRIVE, FilesError } from '@corecat/client/files'
 import { ClashDialog, DriveDialog, lastPlace, wentTo, type Clash } from './DriveDialog'
-import { fetched, files as driveFiles, hasDrive, heldAs, linked, nameOf, nodeAt, remembered, NotInPlace, nowOf, putIn, saveHeldNode, saveNode, taken, useDrive, type Node } from './drive'
+import { fetched, files as driveFiles, folderOf, onRenamed, sealedAs, hasDrive, heldAs, linked, nameOf, nodeAt, remembered, NotInPlace, nowOf, putIn, saveHeldNode, saveNode, taken, useDrive, type Node } from './drive'
 import { docKeys, fetchPdf, idOf, itemOf, put, remove as removeFromShelf, saveBack, saveHeld, shelf } from './shelf'
 import { heldFor, hold, letGo } from './held'
 import { sealFile } from '@corecat/client/vault'
@@ -105,7 +106,7 @@ const asked = (key: string) => { try { return !!localStorage.getItem(key) } catc
 
 /** The server has no room left for it (the account's quota, or its disk) */
 const isFull = (e: unknown) => e instanceof FilesError && e.status === 507
-type Asking = { what: 'fix'; how: 'scan' | 'tilt'; id: string; picked: ReadonlySet<string>; at?: string } | { what: 'close' | 'breaks'; ids: string[] } | { what: 'split'; id: string; picked: ReadonlySet<string> } | { what: 'merge' | 'pipeline' | 'web' | 'address' | 'shelf' | 'drive' } | { what: 'properties' | 'protect' | 'compress' | 'flatten' | 'hidden'; id: string; /** what's to be pointed out in it */ point?: Hidden['field'] } | { what: 'compare'; ids: readonly [string, string] } | { what: 'link'; url: string } | { what: 'code'; code: Code } | { what: 'references' | 'bibtex'; id: string } | { what: 'export'; picked: ReadonlySet<string>; /** those alone, rather than the ones shown */ ids?: string[] }
+type Asking = { what: 'fix'; how: 'scan' | 'tilt'; id: string; picked: ReadonlySet<string>; at?: string } | { what: 'close'; ids: string[] } | { what: 'breaks'; ids: string[]; how: SaveHow } | { what: 'split'; id: string; picked: ReadonlySet<string> } | { what: 'merge' | 'pipeline' | 'web' | 'address' | 'shelf' | 'drive' } | { what: 'properties' | 'protect' | 'compress' | 'flatten' | 'hidden'; id: string; /** what's to be pointed out in it */ point?: Hidden['field'] } | { what: 'compare'; ids: readonly [string, string] } | { what: 'link'; url: string } | { what: 'code'; code: Code } | { what: 'references' | 'bibtex'; id: string } | { what: 'export'; picked: ReadonlySet<string>; /** those alone, rather than the ones shown */ ids?: string[] }
 
 export function App() {
   useLang()
@@ -447,50 +448,70 @@ export function App() {
 
   /** Whether it's a file on the user's server (My files, or an older server's bookshelf), to be saved there */
   const onServer = (d: OpenDocument) => !!d.shelf && !!(nodeAt(d.shelf) ?? itemOf(d.shelf))
-  async function save(which: OpenDocument[], anyway = false, /** (My files) though another version was saved meanwhile */ over = false) {
+  const broken = (which: OpenDocument[]) => which.filter((d) => getSource(d.baseId)?.signatures?.length && (d.pages !== d.original || d.info) && isDirty(d) && d.original)
+  /** dbcat's there to save to (until the server has said it isn't) */
+  const toDrive = !!account && drive !== false
+  /** Saved the way chosen, at the button, in a document's menu or in the question as it's closed. True: all of them are */
+  async function saveAs(how: SaveHow, which: OpenDocument[], anyway = false): Promise<boolean> {
+    if (saving || !which.length) return false
+    if (how === 'place' || how === 'download') return save(which, anyway, false, how === 'download')
+    if (how === 'copy') return putInDrive(which.filter((d) => d.shelf), { copy: true })
+    if (!anyway && broken(which).length) { setAsking({ what: 'breaks', ids: which.map((d) => d.id), how }); return false }
+    // (where, asked first for those not there yet: called off, nothing's saved)
+    const into = which.filter((d) => !d.missing && !d.shelf), rest = which.filter((d) => !into.includes(d))
+    if (into.length && !(await putInDrive(into))) return false
+    return !rest.length || save(rest, true)
+  }
+  async function save(which: OpenDocument[], anyway = false, /** (My files) though another version was saved meanwhile */ over = false, /** to files, those with a place too: one of dbcat's is only copied so, its changes still to be saved there */ anew = false) {
     if (saving || !which.length) return false
     // (their signatures cover the files as they were)
-    const breaks = anyway ? [] : which.filter((d) => getSource(d.baseId)?.signatures?.length && (d.pages !== d.original || d.info) && isDirty(d) && d.original)
+    const breaks = anyway ? [] : broken(which)
     if (breaks.length) {
-      setAsking({ what: 'breaks', ids: which.map((d) => d.id) })
+      setAsking({ what: 'breaks', ids: which.map((d) => d.id), how: anew ? 'download' : 'place' })
       return false
     }
     setSaving(true)
-    let saved = 0
+    let saved = 0, at = which[0]
+    // (told of each way: nothing else tells of a save to dbcat; a phone's browser tells of a download itself)
+    const told = (some: OpenDocument[], one: 'drivePut' | 'saved', many: 'drivePutMany' | 'savedMany') => { if (some.length) toast.success(some.length > 1 ? t(many, { n: String(some.length) }) : t(one, { name: some[0]!.name })) }
+    const kept: OpenDocument[] = [], tellKept = () => (drive === false ? told(kept, 'saved', 'savedMany') : told(kept, 'drivePut', 'drivePutMany'))
     try {
-      if (which.some((d) => d.shelf)) await remembered()
+      const there = (d: OpenDocument) => !anew && onServer(d)
+      if (!anew && which.some((d) => d.shelf)) await remembered()
       // (those from the bookshelf: back there, in their place; the rest to files)
       const clashes: Clash[] = []
       // (a locked one whose key isn't here any more (the page loaded again): the vault opened again for it)
-      const shut = which.filter((d) => onServer(d) && (nodeAt(d.shelf) ?? itemOf(d.shelf!))?.locked && !docKeys.has(d.shelf!))
+      const shut = which.filter((d) => there(d) && (nodeAt(d.shelf) ?? itemOf(d.shelf!))?.locked && !docKeys.has(d.shelf!))
       if (shut.length) {
         const key = await askVault()
         if (!key) return false
         for (const d of shut) docKeys.set(d.shelf!, key)
       }
-      for (const doc of which.filter(onServer)) {
+      for (const doc of which.filter(there)) {
+        at = doc
         const blob = await fileOf(doc)
         if (nodeAt(doc.shelf)) {
           try { await saveNode(doc.shelf!, blob, over) } catch (e) { if (!(e instanceof NotInPlace)) throw e; clashes.push({ doc, why: e.why }); continue }
         } else await saveBack(doc.shelf!, blob, doc.pages.length)
-        saved++
+        kept.push(doc)
         dispatch({ type: 'saved', id: doc.id, pages: doc.pages, info: doc.info, size: blob.size })
       }
-      const files = which.filter((d) => !onServer(d))
+      tellKept()
+      const files = which.filter((d) => !there(d))
+      at = files[0] ?? at
       const finished = !files.length || await saveDocuments(files, (doc, size) => {
         saved++
-        dispatch({ type: 'saved', id: doc.id, pages: doc.pages, info: doc.info, size })
-      })
+        if (!anew || !doc.shelf) dispatch({ type: 'saved', id: doc.id, pages: doc.pages, info: doc.info, size })
+      }, anew)
       if (clashes.length) {
-        if (saved) toast.success(t('savedMany', { n: String(saved) }))
         setClashes(clashes)
         return false
       }
-      if (finished && !NO_EXTENSIONS) toast.success(which.length > 1 ? t('savedMany', { n: String(saved) }) : t('saved', { name: which[0]!.name }))
+      if (finished && !NO_EXTENSIONS) told(files, 'saved', 'savedMany')
       return finished
     } catch (e) {
       console.error(e)
-      toast.error(isFull(e) ? t('driveFull') : t('saveFailed', { name: which[saved]?.name ?? '' }))
+      toast.error(isFull(e) ? t('driveFull') : t('saveFailed', { name: (saved ? which.filter((d) => !d.shelf)[saved] : at)?.name ?? '' }))
       return false
     } finally {
       setSaving(false)
@@ -511,6 +532,8 @@ export function App() {
     if (has === null) return void toast.error(t('driveAway'))
     setAsking({ what: has ? 'drive' : 'shelf' })
   }
+  // (one open here renamed in the window: its tab's called that too)
+  useEffect(() => onRenamed((id, name) => { for (const d of store.get().docs) if (d.shelf === id && d.name !== name) dispatch({ type: 'rename', id: d.id, name }) }), [])
   /** Opened from My files (the vault opened first for those locked), each among the documents, saved back there */
   async function openNodes(nodes: Node[]) {
     const closed = nodes.filter((n) => n.locked && !docKeys.has(n.id)), key = closed.length ? await askVault() : null
@@ -530,19 +553,22 @@ export function App() {
   }
   /** Put in My files, in the folder picked, as they are now (locked with the vault, if that's picked there), and that's where they're saved from then
    *  on; or (`copy`) only a copy of it as it is now, the document itself left as it was */
-  async function putInDrive(which: OpenDocument[], { copy = false } = {}) {
+  async function putInDrive(which: OpenDocument[], { copy = false } = {}): Promise<boolean> {
     const some = which.filter((d) => !d.missing && (copy || !d.shelf)), one = some.length === 1 ? some[0]! : null
-    if (!some.length) return
+    if (!some.length) return false
+    // (the server not reached: told, what's chosen otherwise (Download) still there to be)
+    if (!(await hasDrive())) { toast.error(t('driveAway')); return false }
     await remembered()
     const now = one && copy ? nodeAt(one.shelf) : undefined
     // (locked already: its copy is too, never put there in the clear; else asked in the popup)
     const kept = some.flatMap((d) => (copy && nodeAt(d.shelf)?.locked ? [d.shelf!] : [])), lockedToo = new Set(kept)
     const to = await pickFolder({ ...(!kept.length && { lock: true }), title: t(copy ? 'driveCopy' : 'driveSaveTo'), name: one ? (copy ? t('driveCopyName', { name: one.name.replace(/\.pdf$/i, '') }) : fileName(one.name)) : undefined, start: now?.parent ?? lastPlace() })
-    if (!to) return
+    if (!to) return false
     wentTo(to.folder.id)
     const locked = !!to.locked, key = locked || kept.some((id) => !docKeys.has(id)) ? await askVault() : undefined
-    if (key === null) return
+    if (key === null) return false
     let n = 0
+    setSaving(true)
     for (const doc of some) {
       const name = one ? fileName(to.name) : fileName(doc.name)
       try {
@@ -559,7 +585,9 @@ export function App() {
         if (saved) dispatch({ type: 'saved', id: doc.id, pages: doc.pages, info: saved.info, size: blob.size })
       } catch (e) { console.error(e); toast.error(isFull(e) ? t('driveFull') : t('drivePutFailed', { name: doc.name })); if (isFull(e)) break }
     }
+    setSaving(false)
     if (n) toast.success(n > 1 ? t('drivePutMany', { n: String(n) }) : t('drivePut', { name: one ? fileName(to.name) : fileName(some[0]!.name) }))
+    return n === some.length
   }
   /** Opened from it: fetched (the vault opened first for those locked), each among the documents, marked as the shelf's */
   async function openFromShelf(ids: string[]) {
@@ -1000,6 +1028,8 @@ export function App() {
   // Shortcuts (the keys that go from page to page are in Workspace)
   const onKey = (e: KeyboardEvent) => {
     const target = e.target as Element
+    // (Ctrl+S again, over the ▾'s menu: not the browser's own)
+    if ((e.ctrlKey || e.metaKey) && keyOf(e) === 's' && target.closest?.('[role=menu]')) return e.preventDefault()
     // (from within a form: what's being written is done first)
     if ((e.ctrlKey || e.metaKey) && keyOf(e) === 's' && !e.shiftKey && target.closest?.('[data-fields]')) {
       e.preventDefault()
@@ -1021,7 +1051,7 @@ export function App() {
     const run = command && actions[command]
     if (run) return done(run)
     if (e.ctrlKey || e.metaKey) {
-      if (key === 'o') done(() => choose(VIEWING ? 'pdf' : 'any'))
+      if (key === 'o') done(() => { if (e.shiftKey && account) void showServerFiles(); else choose(VIEWING ? 'pdf' : 'any') })
       else if (key === 's') done(() => void save(shown))
       else if (key === 'y' || (key === 'z' && e.shiftKey)) done(() => dispatch({ type: 'redo' }))
       else if (key === 'z') done(() => dispatch({ type: 'undo' }))
@@ -1140,14 +1170,23 @@ export function App() {
                     toRead ? <OutlinePanel doc={toRead} full={full} onGo={(pageId, down) => { setReveal({ pageId, down, time: performance.now() }); if (full) setDrawer(null) }} /> : (
                     <DocumentList full={full}
                       state={state} head={layoutChoice} dispatch={dispatch} onOpen={() => choose('any')} onClose={askToClose}
-                      onSave={(which) => void save(which)} onMerge={() => setAsking({ what: 'merge' })} onView={(doc) => openElsewhere('view', doc)} onCompare={(a, b) => setAsking({ what: 'compare', ids: [a.id, b.id] })} onProperties={(doc) => setAsking({ what: 'properties', id: doc.id })} onLock={(doc) => setAsking({ what: 'protect', id: doc.id })} onExport={(which) => setAsking({ what: 'export', picked: new Set(), ids: which.map((d) => d.id) })}
+                      onSave={(which, how) => void saveAs(how, which)} toDrive={toDrive} onMerge={() => setAsking({ what: 'merge' })} onView={(doc) => openElsewhere('view', doc)} onCompare={(a, b) => setAsking({ what: 'compare', ids: [a.id, b.id] })} onProperties={(doc) => setAsking({ what: 'properties', id: doc.id })} onLock={(doc) => setAsking({ what: 'protect', id: doc.id })} onExport={(which) => setAsking({ what: 'export', picked: new Set(), ids: which.map((d) => d.id) })}
                       onSplit={(doc) => setAsking({ what: 'split', id: doc.id, picked: doc.selected })} onPrint={(which) => void printDocs(which)} onReferences={(doc) => setAsking({ what: 'references', id: doc.id })} onBibtex={(doc) => setAsking({ what: 'bibtex', id: doc.id })} onBibcat={(doc) => void paperToBibcat(doc)}
-                      onShelf={() => void showServerFiles()} onPutOnShelf={(which, locked) => void (drive === false ? putOnShelf(which, locked) : putInDrive(which))} onCopy={(which) => void putInDrive(which, { copy: true })} onOffShelf={(ids) => setOffShelfAsk(ids)}
+                      onShelf={() => void showServerFiles()} onPutOnShelf={(which, locked) => void putOnShelf(which, locked)} onOffShelf={(ids) => setOffShelfAsk(ids)}
                     />
                     )
   )
   const closed = state.closed.at(-1)
-  const controls = (level: Level) => <Controls state={state} level={level} saving={saving} dispatch={dispatch} onSave={() => void save(shown)} elsewhere={VIEWING ? actions.toEdit : actions.toView} />
+  // (which of its two places one goes to is said, so neither is taken for the other; what its folder's called, once that's known)
+  const alone = shown.length === 1 ? shown[0]! : null, node = nodeAt(alone?.shelf), [folder, setFolder] = useState<string | null>(null)
+  useEffect(() => {
+    let off = false
+    setFolder(null)
+    if (node) void folderOf(node).then((name) => { if (!off) setFolder(name) })
+    return () => { off = true }
+  }, [node?.id, node?.parent])
+  const where = !toDrive ? undefined : alone?.shelf && folder ? t('saveInDrive', { folder }) : shown.every((d) => d.shelf) ? t('driveSaveTo') : shown.some((d) => d.shelf) ? t('saveEach') : t(shown.every(hasFile) ? 'saveInFile' : 'download')
+  const controls = (level: Level) => <Controls state={state} level={level} saving={saving} dispatch={dispatch} drive={toDrive} where={where} onSave={(how) => void saveAs(how, shown)} elsewhere={VIEWING ? actions.toEdit : actions.toView} />
   const layoutChoice = (
     <Segmented
       label={t('layout')} value={layout} onChange={setLayout}
@@ -1155,6 +1194,7 @@ export function App() {
     />
   )
   return (
+    <SaveRoom.Provider value={saveRoom(toDrive)}>
     <div data-compact={compact ? (working && (tool || !viewing) ? 'two' : 'one') : undefined} className="flex h-dvh flex-col overflow-hidden">
       <input
         ref={picker} type="file" multiple hidden disabled={!ready}
@@ -1265,7 +1305,8 @@ export function App() {
       )}
       <CloseDialog
         docs={toClose?.length ? toClose : null} saving={saving} onCancel={() => setAsking(null)} onDiscard={close}
-        onSave={async (which) => { if (await save(which)) close(which) }}
+        toDrive={toDrive && !!toClose?.some((d) => !d.shelf)}
+        onSave={async (which, how) => { if (await saveAs(how, which)) close(which) }}
       />
       <SplitDialog
         doc={toSplit} picked={asking?.what === 'split' ? asking.picked : new Set()} onClose={() => setAsking(null)}
@@ -1303,7 +1344,7 @@ export function App() {
       }} onOpen={(file) => { setAsking(null); void openFiles([{ file }]) }} />
       <PropertiesDialog point={asking?.what === 'properties' ? asking.point : undefined} doc={(asking?.what === 'properties' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} onChange={(info) => { if (asking?.what === 'properties') dispatch({ type: 'describe', id: asking.id, info }) }} />
       <UnlockDialog locked={locked} onEnd={() => setLocked(null)} />
-      <BreaksDialog docs={asking?.what === 'breaks' ? docs.filter((d) => asking.ids.includes(d.id)) : null} onCancel={() => setAsking(null)} onSave={(which) => { setAsking(null); void save(which, true) }} />
+      <BreaksDialog docs={asking?.what === 'breaks' ? docs.filter((d) => asking.ids.includes(d.id)) : null} onCancel={() => setAsking(null)} onSave={(which) => { const how = asking?.what === 'breaks' ? asking.how : 'place'; setAsking(null); void saveAs(how, which, true) }} />
       <ProtectDialog doc={(asking?.what === 'protect' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} />
       <OcrComing />
       <ExtensionOffer ready={ready} />
@@ -1334,9 +1375,10 @@ export function App() {
         onCopy={(doc) => { setClashes((all) => all.slice(1)); void putInDrive([store.get().docs.find((d) => d.id === doc.id) ?? doc], { copy: true }) }}
       />
       {/* (corecat's popup for a file or a folder of My files, the same in every app) */}
-      {drive && <DriveHost files={driveFiles} lang={currentLang() === 'ko' ? 'ko' : 'en'} nameOf={nameOf} />}
+      {drive && <DriveHost files={driveFiles} lang={currentLang() === 'ko' ? 'ko' : 'en'} nameOf={nameOf} sealName={sealedAs} />}
       <ShelfDialog open={asking?.what === 'shelf'} onClose={() => setAsking(null)} onOpen={(ids) => void openFromShelf(ids)} onDelete={offShelf} />
       <Tooltips />
     </div>
+    </SaveRoom.Provider>
   )
 }

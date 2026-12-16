@@ -38,12 +38,20 @@ const abouts = new Map<string, About>()
  *  password asked again (69_shelf_feedback.md); nothing else keeps a key */
 export const docKeys = new Map<string, VaultKey>()
 let fetching: Promise<void> | null = null, stale = true
+/** Whether the bookshelf is what the server has (drive.ts knows): only then is what's said of its files asked for. With My files it's never
+ *  shown, and all their pictures would come at every opening */
+let used = false
+export function askAbouts(on: boolean) {
+  if (on === used) return
+  used = on
+  if (on) refresh(); else abouts.clear()
+}
 /** What's said of each file, fetched again (as the list changes: another browser may have renamed one) */
 async function fetchAbouts() {
   if (!accountDoc()) return
   try {
     const r = await hub.api('GET', '/api/pdfcat/files')
-    if (r.status >= 300) return
+    if (r.status >= 300 || !used) return
     abouts.clear()
     for (const f of (r.body as { files: { id: string; about: About | null }[] }).files) if (f.about) abouts.set(f.id, f.about)
     tell()
@@ -51,7 +59,7 @@ async function fetchAbouts() {
 }
 const refresh = () => { if (fetching) { stale = true; return } stale = false; fetching = fetchAbouts().finally(() => { fetching = null; if (stale) refresh() }) }
 let seen = ''
-onAccount(() => { const now = JSON.stringify(accountDoc()?.shelf ?? null); if (now !== seen) { seen = now; refresh() } tell() })
+onAccount(() => { const now = JSON.stringify(accountDoc()?.shelf ?? null); if (now !== seen) { seen = now; if (used) refresh() } tell() })
 
 /** Those on their way up for the first time: shown at once, see-through, with their progress, until the account's list has them */
 const coming = new Map<string, { name: string; thumb?: string; bytes: number; locked: boolean }>()

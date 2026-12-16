@@ -13,12 +13,14 @@ import { createSelection } from '@corecat/ui/lib/selection'
 import { fade, transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { Fading } from './Fading'
-import { BookOpenText, ChevronRight, Cloud, CloudOff, CloudUpload, Combine, Copy, HardDrive, LibraryBig, LockKeyhole, RefreshCw, CornerLeftUp, GitCompareArrows, FileText, FileX, Info, ListX, PencilLine, Plus, Printer, Save, Scissors, Share, ShieldCheck, X } from 'lucide-react'
+import { BookOpenText, ChevronRight, Cloud, CloudOff, CloudUpload, Combine, LibraryBig, LockKeyhole, RefreshCw, Copy, CornerLeftUp, GitCompareArrows, FileText, FileX, Info, ListX, PencilLine, Plus, Printer, Save, Scissors, Share, ShieldCheck, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode } from 'react'
 import { isDirty, treeRows, type Action, type OpenDocument, type State } from './documents'
 import { t } from './i18n'
 import { useAccount } from './account'
+import { DbcatLogo } from '@corecat/ui/drive'
+import { saveItems, type SaveHow } from './SaveButton'
 import { useDrive } from './drive'
 import { movingOf, useShelf } from './shelf'
 import { Progress } from './ShelfDialog'
@@ -41,14 +43,14 @@ const INDENT = 18, LEAST = 4 // (px a level is set in: less, the more there are)
 // themselves are carried, see-through
 const picking = createSelection('documents'), carrying = createDrag<{ ids: string[] }>()
 
-type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onCompare: (before: OpenDocument, after: OpenDocument) => void; onView: (doc: OpenDocument) => void; onExport: (docs: OpenDocument[]) => void; onProperties: (doc: OpenDocument) => void; onLock: (doc: OpenDocument) => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void; /** its references checked; itself to cite, as BibTeX */ onReferences: (doc: OpenDocument) => void; onBibtex: (doc: OpenDocument) => void; onBibcat: (doc: OpenDocument) => void; /** the bookshelf (on the user's server): opened; documents put on it (locked or not); taken off it */ onShelf: () => void; onPutOnShelf: (docs: OpenDocument[], locked: boolean) => void; onOffShelf: (ids: string[]) => void; /** (those in My files) a copy of each put elsewhere in it */ onCopy: (docs: OpenDocument[]) => void; /** all the room there is (in a drawer) */ full?: number }
+type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[], how: SaveHow) => void; /** dbcat's there to save to */ toDrive: boolean; onMerge: () => void; onCompare: (before: OpenDocument, after: OpenDocument) => void; onView: (doc: OpenDocument) => void; onExport: (docs: OpenDocument[]) => void; onProperties: (doc: OpenDocument) => void; onLock: (doc: OpenDocument) => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void; /** its references checked; itself to cite, as BibTeX */ onReferences: (doc: OpenDocument) => void; onBibtex: (doc: OpenDocument) => void; onBibcat: (doc: OpenDocument) => void; /** the bookshelf (on the user's server): opened; documents put on it (locked or not); taken off it */ onShelf: () => void; onPutOnShelf: (docs: OpenDocument[], locked: boolean) => void; onOffShelf: (ids: string[]) => void; /** (those in My files) a copy of each put elsewhere in it */ /** all the room there is (in a drawer) */ full?: number }
 
 /**
  * The open documents as a tree: those split or extracted from one are under it. Clicked to show one, with Shift or Ctrl
  * several; dragged into order among those under the same one, or out from under it (dropped anywhere else, it stands by itself).
  * (Pages dragged here from the workspace: see there.)
  */
-export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onCompare, onView, onExport, onProperties, onLock, onSplit, onPrint, onOpen, onReferences, onBibtex, onBibcat, onShelf, onPutOnShelf, onOffShelf, onCopy, full }: Props) {
+export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, toDrive, onMerge, onCompare, onView, onExport, onProperties, onLock, onSplit, onPrint, onOpen, onReferences, onBibtex, onBibcat, onShelf, onPutOnShelf, onOffShelf, full }: Props) {
   const account = useAccount()
   const drive = useDrive()
   useShelf() // (drawn again as a file's progress changes)
@@ -132,7 +134,10 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
     const n = String(which.length), several = which.length > 1
     return [
       [
-        { label: several ? t('saveMany', { n: String(there.length) }) : t('save'), icon: Save, ...(shown.has(doc.id) && { shortcut: 'Ctrl+S', key: { key: 's', ctrl: true } }), run: there.length ? () => onSave(there) : undefined },
+        { label: several ? t('saveMany', { n: String(there.length) }) : t('save'), icon: Save, ...(shown.has(doc.id) && { shortcut: 'Ctrl+S', key: { key: 's', ctrl: true } }), run: there.length ? () => onSave(there, 'place') : undefined },
+        // (with dbcat there: what the ▾ beside Save has; and copies of those in it, which are only made from here)
+        ...(toDrive && there.length ? saveItems(false, (how) => onSave(there, how)).slice(there.every((d) => d.shelf) ? 1 : 0) : []),
+        ...(toDrive && there.some((d) => d.shelf) ? [{ label: t('driveCopyTo'), icon: Copy, focuses: true, run: () => onSave(there, 'copy') }] : []),
         { label: t('print'), icon: Printer, shortcut: 'Ctrl+P', key: { key: 'p', ctrl: true }, run: there.length ? () => onPrint(there) : undefined },
         { label: t('exportAs'), icon: Share, shortcut: 'P', key: { key: 'p' }, run: there.length ? () => onExport(there) : undefined },
         ...(several ? [] : [{ label: t('toView'), icon: BookOpenText, run: doc.missing ? undefined : () => onView(doc) }]),
@@ -151,12 +156,10 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
         ...(there.length === 2 ? [{ label: t('compare'), icon: GitCompareArrows, shortcut: 'B', key: { key: 'b' }, run: () => onCompare(there[0]!, there[1]!) }] : []),
         ...(under.length ? [{ label: t('detach'), icon: CornerLeftUp, shortcut: 'U', key: { key: 'u' }, run: () => detach(under) }] : []),
       ],
-      // (connected: put in My files on the user's server (dbcat's), where and whether locked asked in its popup; one that's there, copied elsewhere. It's deleted, renamed
-      // or locked in dbcat. An older server: put on its bookshelf, or taken off it)
-      account ? [
-        ...(there.some((d) => !d.shelf) ? [{ label: t(drive === false ? 'shelfPutOn' : 'driveSave'), icon: CloudUpload, run: () => onPutOnShelf(there.filter((d) => !d.shelf), false) }, ...(drive === false ? [{ label: t('shelfPutOnLocked'), icon: LockKeyhole, run: () => onPutOnShelf(there.filter((d) => !d.shelf), true) }] : [])] : []),
-        ...(drive !== false && there.some((d) => d.shelf) ? [{ label: t('driveCopyTo'), icon: Copy, run: () => onCopy(there.filter((d) => d.shelf)) }] : []),
-        ...(drive === false && which.some((d) => d.shelf) ? [{ label: t('shelfDelete'), icon: CloudOff, destructive: true, run: () => onOffShelf(which.flatMap((d) => d.shelf ?? [])) }] : []),
+      // (an older server: put on its bookshelf, or taken off it. With dbcat, it's among the ways to save, above)
+      account && drive === false ? [
+        ...(there.some((d) => !d.shelf) ? [{ label: t('shelfPutOn'), icon: CloudUpload, run: () => onPutOnShelf(there.filter((d) => !d.shelf), false) }, { label: t('shelfPutOnLocked'), icon: LockKeyhole, run: () => onPutOnShelf(there.filter((d) => !d.shelf), true) }] : []),
+        ...(which.some((d) => d.shelf) ? [{ label: t('shelfDelete'), icon: CloudOff, destructive: true, run: () => onOffShelf(which.flatMap((d) => d.shelf ?? [])) }] : []),
       ] : [],
       [
         ...(others.length ? [{ label: t('closeOthers'), icon: ListX, shortcut: 'Shift+D', key: { key: 'd', shift: true }, run: () => onClose(others) }] : []),
@@ -195,17 +198,6 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
         indentNow.current = (depth) => Math.min(depth, most) * indent
         return (
         <ScrollArea ref={area} className="flex-1">
-          {account && (
-            // (as a document's row is: its frame, its icon's size and place, where its words are)
-            <div className="px-2 pt-1">
-              <button type="button" id="shelf-open" onClick={onShelf} className={cn('group/row ease-out-soft text-foreground/75 hover:bg-accent hover:text-foreground my-px flex min-h-9 w-full items-center rounded-md pr-1.5 text-left transition-[color,background-color,box-shadow] duration-300 outline-none hover:duration-100')}>
-                <span className={cn('shrink-0', tree ? 'w-5' : 'w-2')} />
-                <span className="ml-1 grid size-4 shrink-0 place-items-center">{drive === false ? <LibraryBig aria-hidden className="text-muted-foreground size-4" /> : <HardDrive aria-hidden className="text-muted-foreground size-4" />}</span>
-                <span className="min-w-0 flex-1 py-1 pl-2"><Fading>{t(drive === false ? 'shelf' : 'drive')}</Fading></span>
-                <span className="text-muted-foreground ml-1 grid size-6 shrink-0 place-items-center text-[11px] tabular-nums">{(drive === false && account.shelf.length) || ''}</span>
-              </button>
-            </div>
-          )}
           <ul {...moving.props} ref={(el) => { list.current = el; moving.props.ref(el) }} onKeyDown={keys} role="tree" aria-label={t('documents')} data-own-keys="arrows" className="relative flex flex-col px-2 pt-1 outline-none">
             <AnimatePresence initial={false} mode="popLayout">
               {rows.map(({ doc, guides, children }) => {
@@ -306,7 +298,18 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
             </AnimatePresence>
           </ul>
           <motion.div layout="position" transition={{ layout: transitions.move }} className="px-2 py-1">
-            <Button variant="ghost" size="sm" className="text-muted-foreground w-full justify-start gap-2 px-3!" onClick={onOpen}><Plus /> {t('open')}</Button>
+            {/* (one row: this computer's files, and, connected, its right end cut off inside by a line for dbcat's (an older server's: its bookshelf)) */}
+            <div className="relative flex items-stretch pointer-coarse:min-h-11">
+              <Button variant="ghost" size="sm" className={cn('text-muted-foreground h-auto min-h-8 min-w-0 flex-1 justify-start gap-2 px-3!', account && 'rounded-r-none')} title={`${t('open')} (Ctrl+O)`} onClick={onOpen}><Plus /> <span className="truncate">{t('open')}</span></Button>
+              {account && (
+                <Button id="shelf-open" variant="ghost" size="sm" aria-label={t(drive === false ? 'shelf' : 'driveOpenFrom')} title={`${t(drive === false ? 'shelf' : 'driveOpenFrom')} (Ctrl+Shift+O)`} onClick={onShelf}
+                  className="text-muted-foreground before:bg-border relative h-auto min-h-8 shrink-0 gap-1.5 rounded-l-none px-2.5! before:absolute before:inset-y-1.5 before:left-0 before:w-px">
+                  {drive === false ? <LibraryBig /> : <span className="grid" style={{ color: 'light-dark(#1d5fbf, #7aa9ee)' /* (dbcat's own blue) */ }}><DbcatLogo className="size-4" /></span>}
+                  {width >= 190 && t(drive === false ? 'shelf' : 'drive')}
+                  {drive === false && account.shelf.length > 0 && <span className="text-[11px] tabular-nums">{account.shelf.length}</span>}
+                </Button>
+              )}
+            </div>
           </motion.div>
         </ScrollArea>
         )

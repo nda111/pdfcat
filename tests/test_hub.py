@@ -71,6 +71,8 @@ try:
         page, ctx, picker, tabs, shot = ed.use('page ctx picker tabs shot')
         # (a server without the storage, to begin with: the bookshelf as 2.0 has it; with it, further down)
         NO_STORE = re.compile(r'/api/pdfcat/store'); ctx.route(NO_STORE, lambda r: r.fulfill(status=404, content_type='application/json', body='{"detail": "Not Found"}', headers={'access-control-allow-origin': HUB, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': '*'}))
+        # (what the old bookshelf's files are called, with all their pictures: asked for only where the bookshelf is what there is)
+        listed = []; ctx.on('request', lambda q: listed.append(q.url) if q.method == 'GET' and q.url.split('?')[0].endswith('/api/pdfcat/files') else None)
         def db(sql, *args):
             c = sqlite3.connect(next(pathlib.Path(data).glob('*.db')), timeout=20); c.execute(sql, args); c.commit(); c.close()
         # no hub here (localhost itself): web only, no Account button
@@ -185,7 +187,8 @@ try:
         assert boss.get(f'/api/pdfcat/store/{node}').json()['trashed'] is None  # (only off the bookshelf: the file itself is the person's, in My files)
 
         # ---- My files (dbcat's), a server with the storage: what pdfcat has in the bookshelf's place (the user's 85)
-        page.context.unroute(NO_STORE); page.reload(); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); page.wait_for_timeout(1000)
+        assert listed, 'the bookshelf never asked for its files'
+        page.context.unroute(NO_STORE); listed.clear(); page.reload(); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); page.wait_for_timeout(1000)
         home_id = next(x['root']['id'] for x in boss.get('/api/pdfcat/store/spaces').json()['spaces'] if x['space'] == 'files')
         def there(*folders):
             at = home_id
@@ -213,6 +216,12 @@ try:
         # saved back: a new version of the same file, locked as it was (block by block now, its name with it)
         turned(); until(lambda: content(node).startswith(b'CCBLK001'))
         n = boss.get(f'/api/pdfcat/store/{node}').json(); assert n['locked'] and n['name_locked'] and n['about'] == 'drive' and vers(node) >= 1, n
+        # (renamed in the window, its name locked still, with the key it's open with; saved, it keeps the new name, and the tab has it)
+        def rename(old, new):
+            page.keyboard.press('Control+Shift+o'); row = drive.locator('[data-list] [data-key]').filter(has_text=old); expect(row).to_be_visible(timeout=15_000); page.wait_for_timeout(500); row.click(); page.keyboard.press('F2'); page.wait_for_timeout(300); page.keyboard.press('Control+a'); page.keyboard.type(new); page.keyboard.press('Enter')
+            expect(drive.locator('[data-list] [data-key]').filter(has_text=new)).to_be_visible(timeout=15_000); page.wait_for_timeout(500); page.keyboard.press('Escape'); expect(drive).to_have_count(0); expect(ed.tab(new)).to_be_visible()
+        rename('references.pdf', '바꾼 이름.pdf'); n = boss.get(f'/api/pdfcat/store/{node}').json(); assert n['name_locked'] and '바꾼' not in n['name'], n
+        was = content(node); page.wait_for_timeout(500); turned(); until(lambda: content(node) != was); page.wait_for_timeout(800); rename('바꾼 이름.pdf', 'references.pdf')
         # (the page loaded again: it's the same file's still; its key isn't kept, so the vault's password is asked as it's saved)
         was = content(node); page.wait_for_timeout(800); page.reload(); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); page.wait_for_timeout(1200); turned()
         page.fill('#vault-password', 'v1'); page.click('#vault-go'); until(lambda: content(node) != was); assert content(node).startswith(b'CCBLK001')
@@ -348,6 +357,8 @@ try:
         for i in old: until(lambda: content(i) != old[i][0], 'changes lost by a switch in another tab')
         assert content(locked_id)[:8] in (b'CCVAULT1', b'CCBLK001') and boss.get(f'/api/pdfcat/store/{locked_id}').json()['name_locked']
         tab2.close(); app2.shutdown()
+        # (with My files, through all of that (reloads, signing out and in, accounts switched), the old bookshelf's list never asked for)
+        assert not listed, listed
         # (the hub's iframe and the server's pages ask for what a test hub and server haven't: their 404s, in the console, aren't pdfcat's)
         ed.problems[:] = [m for m in ed.problems if not m.startswith('Failed to load resource: the server responded with a status of 404')]
 finally:

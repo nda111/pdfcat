@@ -15,12 +15,13 @@ import { useWheelZoom } from '@corecat/ui/lib/wheel-zoom'
 import { easeOutSoft, fade, stillNow, transitions } from '@corecat/ui/motion'
 import { Copy, ExternalLink, Highlighter, Info, Link2, MoveHorizontal, MoveVertical, Scaling, Search, Strikethrough, Underline } from 'lucide-react'
 import { animate, AnimatePresence, motion, motionValue, type MotionValue } from 'motion/react'
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
 import { useOcrReview } from './OcrReview'
 import { allText, useAllText } from './all-text'
 import { COMMANDS, commandItems, type Actions, type CommandId } from './commands'
 import { controlsWidth, levelFor, type Level } from './Controls'
+import { SaveRoom } from './SaveButton'
 import { sizeOf } from './crop'
 import { useCropping } from './Cropping'
 import type { Crop, OpenDocument, Page } from './documents'
@@ -125,6 +126,7 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
     return () => clearTimeout(t)
   }, [wanted, compact])
   const shownLayout = compact && !wanted && staying ? lastLayout.current : layout
+  const saveRoom = useContext(SaveRoom)
   const [fitted, setFitted] = useState(100) // what the fit comes to, for the page in the middle
   const zoom = fitTo === 'free' ? free : fitted
   const setZoom = (to: number) => {
@@ -254,7 +256,7 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
         id="preview" side="right" title={t('preview')} heading={reading ? docs[0]?.name : heading} head={reading?.head ?? <ChangingText text={heading} />}
         width={{ initial: room / 2, min: 240, max: Math.max(240, room - 280) }} open={compact ? wanted || staying : wanted} full={shownLayout === 'view' ? room : undefined} raised instant={compact} className={cn('bg-muted', compact && 'absolute inset-y-0 right-0 z-10 transition-opacity duration-200 ease-out', compact && !fadedIn && 'pointer-events-none opacity-0')}
         // (the room what's at the end of it takes up: see below)
-        actions={(width) => <span aria-hidden className="shrink-0" style={{ width: pill + (layout === 'view' ? 8 + controlsWidth(levelFor(width, docs.length, 90, 0, 140), docs.length) : 0) }} />}
+        actions={(width) => <span aria-hidden className="shrink-0" style={{ width: pill + (layout === 'view' ? 8 + controlsWidth(levelFor(width, docs.length, 90, 0, 140, saveRoom), docs.length, saveRoom) : 0) }} />}
         // What's at the end of the heads is there once, over them: with another layout, each goes from where it was to where it's to be
         over={(width, glides) => (
           <div className="pointer-events-none absolute top-0 right-0 z-20 h-12">
@@ -262,7 +264,7 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
               initial={false} animate={{ x: -(layout === 'workspace' ? 12 : layout === 'both' ? width + 12 : pill + 14) }} transition={glides && !compact ? transitions.panel : { duration: 0 }}
               className="pointer-events-auto absolute top-0 right-0 flex h-full items-center"
             >
-              {controls(layout === 'view' ? levelFor(room, docs.length, 90, 0, 140) : level)}
+              {controls(layout === 'view' ? levelFor(room, docs.length, 90, 0, 140, saveRoom) : level)}
             </motion.div>
             <AnimatePresence initial={false}>
               {layout !== 'workspace' && !compact && (

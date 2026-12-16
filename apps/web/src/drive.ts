@@ -9,15 +9,32 @@
 // Locked files: locked in this browser, block by block, with the vault, the same in every app. One open here keeps its key till it's
 // closed (docKeys), to be saved locked again.
 import { useSyncExternalStore } from 'react'
-import { createFiles, DRIVE, FilesError, openBlocks, openName, type Node } from '@corecat/client/files'
+import { createFiles, DRIVE, FilesError, openBlocks, openName, sealName, type Node } from '@corecat/client/files'
+import { askVault } from '@corecat/ui/components/vault-dialog'
 import { isSealedFile, openFile, VaultError, type VaultKey } from '@corecat/client/vault'
 import { accountDoc, onAccount } from './account'
 import { accountKey } from './hub'
 import { keepBeside, readBeside } from './session'
-import { docKeys, done, progress } from './shelf'
+import { askAbouts, docKeys, done, progress } from './shelf'
 
 export type { Node }
-export const files = createFiles('pdfcat')
+const its = createFiles('pdfcat'), renamed = new Set<(id: string, name: string) => void>()
+/** One open here was given another name, in corecat's window */
+export const onRenamed = (fn: (id: string, name: string) => void) => { renamed.add(fn); return () => { renamed.delete(fn) } }
+export const files: typeof its = { ...its, byHand: { ...its.byHand, rename: async (id, name, sealed) => {
+  const n = await its.byHand.rename(id, name, sealed), was = known.get(id), called = n.name_locked ? names.get(n.name) : n.name
+  folders.clear() // (a folder's, maybe)
+  if (was) { remember({ ...was, name: n.name, name_locked: n.name_locked }); if (called) renamed.forEach((fn) => fn(id, called)) }
+  return n
+} } }
+/** A locked one's new name, locked with the vault (its key here already, as it's open, or the vault opened for it) */
+export async function sealedAs(n: Node, name: string) {
+  const key = docKeys.get(n.id) ?? (await askVault())
+  if (!key) throw new VaultError('no key')
+  const sealed = await sealName(key, name)
+  names.set(sealed, name)
+  return sealed
+}
 
 // ---- whether the server has it (null: not known yet)
 let there: boolean | null = null, asking: Promise<boolean | null> | null = null, whose: string | null = null, last: string | null = null
@@ -31,13 +48,13 @@ export function hasDrive(): Promise<boolean | null> {
   if (there !== null) return Promise.resolve(there)
   if (!accountDoc()) return Promise.resolve(null)
   return (asking ??= files.spaces().then((all) => all.some((s) => s.space === 'files'), (e) => (e instanceof FilesError && e.status >= 400 && e.status < 500 ? false : null))
-    .then((now) => { asking = null; there = now; tell(); return now }))
+    .then((now) => { asking = null; there = now; askAbouts(now === false); tell(); return now }))
 }
 onAccount(() => {
   const now = accountDoc() ? accountKey() : null
   if (now === whose) return
-  whose = now; there = null; asking = null
-  if (now && now !== last) { last = now; known.clear(); names.clear() } // (another account's: nothing of the one before)
+  whose = now; there = null; asking = null; askAbouts(false)
+  if (now && now !== last) { last = now; known.clear(); names.clear(); folders.clear() } // (another account's: nothing of the one before)
   tell()
   if (now) { void hasDrive(); void remembered() }
 })
@@ -63,6 +80,14 @@ const plainName = async (n: Node, key?: VaultKey) => {
   if (!n.name_locked) return n.name
   if (!names.has(n.name) && key) names.set(n.name, await openName(key, n.name, n.about))
   return names.get(n.name) ?? 'document.pdf'
+}
+
+/** What the folder it's in is called, for the Save button to say (null: My files' top, or not to be had) */
+const folders = new Map<string, Promise<string | null>>()
+export function folderOf(n: Node | undefined): Promise<string | null> {
+  if (!n?.parent) return Promise.resolve(null)
+  if (!folders.has(n.parent)) folders.set(n.parent, files.get(n.parent).then((f) => (f.parent ? f.name_locked ? nameOf(f) ?? null : f.name : null), () => null))
+  return folders.get(n.parent)!
 }
 
 /** One picked, to be opened: pdfcat may read it and save to it from now on. Its name (a locked one's, opened with the key) */
@@ -120,11 +145,14 @@ export async function saveNode(id: string, blob: Blob, over = false) {
   if (!n) throw new Error('not a file of the drive open here')
   if (n.locked && !key) throw new VaultError('no key: open it again')
   try {
+    // (a locked one's name is locked again with it, as it is now: renamed meanwhile, here or in dbcat, it isn't called as before again)
+    const name = n.locked ? await plainName(await files.get(id).catch(() => n), key) : undefined
     const now = await files.upload(blob, {
       replace: id, base: over ? undefined : n.object, type: 'application/pdf', onProgress: (stage, d, all) => { if (stage === 'send') progress(id, 'up')(d, all) },
       // (its name is the file's own, as it is there; locked again with its content)
-      ...(n.locked ? { lock: { key: key! }, name: await plainName(n, key) } : {}),
+      ...(n.locked ? { lock: { key: key! }, name } : {}),
     })
+    if (name && now.name_locked) names.set(now.name, name)
     remember(now)
   } catch (e) {
     if (e instanceof FilesError && e.status === 409) throw new NotInPlace('changed')

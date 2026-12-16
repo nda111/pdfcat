@@ -9,7 +9,7 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
 
 - **Your files in dbcat, in place of the bookshelf.** Connected to a server with storage (corecat 1.6), pdfcat opens and saves PDFs among
   your files there, the same files dbcat and every other app have: folders, search, what you used lately. Saved, a document is a new
-  version of the same file, so a paper of bibcat's has your changes too. Renaming, deleting and locking what's there is done in dbcat.
+  version of the same file, so a paper of bibcat's has your changes too. Files there can be renamed and put in the trash from pdfcat's window too; locking and sharing are done in dbcat.
 - What was on your bookshelf is among your files, in AppData/pdfcat (or the same file, if you had it there already). The server keeps
   the 2.0 copies too, so going back to 2.0 loses nothing.
 - A file locked with your vault password is locked the same way in every app, its name too. Those locked by 2.0 open as before.
@@ -18,7 +18,10 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
 
 **New**
 
-- **Save to dbcat** in a document's menu: the folder, the name, and whether to lock it. **Save a copy to dbcat** for one that's there.
+- **Save to dbcat from the Save button**: the arrow at its end (on a touch screen, the button held) has Save to dbcat and Download. In the
+  popup: the folder (the one saved to last, to begin with), the name, and whether to lock it. From then on Save puts the document back in
+  that same file, and says so. One that isn't in dbcat is downloaded by Save, as before. **Save a copy to dbcat** is in the document's menu.
+- **Open from dbcat** at the end of the row that opens files, by the documents, or Ctrl+Shift+O.
 - A reference's PDF opened from bibcat (2.1) is saved back to that reference: a new version of the same file.
 - Saving a file that was changed elsewhere meanwhile asks: over it (that version stays in dbcat), or as a copy.
 - ←/→ in the page view go a page at a time, in the editor and the viewer; zoomed wider than the view, they move it
@@ -34,6 +37,7 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
 - On Android, Back swiped in from the screen's left edge no longer pulls the drawer out instead.
 - Drawing a box over pages or documents no longer flickers: until it's let go of, only the box and what it covers change; the page view, the
   documents shown and the buttons follow once, then. Escape puts back what was picked before.
+- With your files in dbcat, opening pdfcat no longer fetches the old bookshelf's list with a picture of every file in it, which isn't shown.
 - On a phone: the page view and the page grid fade into each other, all the pages glide as the number in a row changes, and the keyboard
   doesn't open by itself with a dialog.
 
