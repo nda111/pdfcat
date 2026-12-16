@@ -25,14 +25,16 @@ export const FRAMED = window.top !== window
 export const EXPECTING = VIEWING && (FRAMED || !(empty || (history.state as { empty?: boolean } | null)?.empty))
 
 // ---- a file handed to another window: that asks for it once it's there
-export type Handed = { blob: Blob; name: string; handle?: FileHandle; /** it's as it is on disk */ saved: boolean; lock?: LockInfo; signatures?: Signature[] }
+export type Handed = { blob: Blob; name: string; handle?: FileHandle; /** it's as it is on disk */ saved: boolean; lock?: LockInfo; signatures?: Signature[]
+  /** which of the person's files on their server it is, as another app says (bibcat, a reference's PDF): drive.ts's `linked` */ node?: string
+  /** the same, from a window of pdfcat's own: the file as it was when opened or last saved there */ of?: import('./drive').Node }
 type Message = { type: 'want'; id: string } | { type: 'coming'; id: string } | { type: 'given'; id: string; file: Handed } | { type: 'failed'; id: string }
 const hands = new BroadcastChannel('pdfcat-hands'), held = new Map<string, Promise<Handed>>()
 // (one within another site's page is apart from the others, and only the window it opened can reach it: that asks it directly, too)
 const listenFor = (listen: (data: Message, say: (m: Message) => void) => void) => {
   const channel = (e: MessageEvent<Message>) => listen(e.data, (m) => hands.postMessage(m)), direct = (e: MessageEvent<Message>) => { if (e.origin === location.origin && e.source && ['want', 'coming', 'given', 'failed'].includes(e.data?.type)) listen(e.data, (m) => (e.source as Window).postMessage(m, location.origin)) }
   // (another site's page that opened this one (bibcat, with a reference's PDF): only its answers, to what this one asked it, about its file)
-  const opener = (e: MessageEvent<Message>) => { if (e.origin !== location.origin && e.source && e.source === window.opener && ['coming', 'given', 'failed'].includes(e.data?.type)) listen(e.data, () => {}) }
+  const opener = (e: MessageEvent<Message>) => { if (e.origin !== location.origin && e.source && e.source === window.opener && ['coming', 'given', 'failed'].includes(e.data?.type)) listen(e.data.type === 'given' ? { ...e.data, file: { ...e.data.file, of: undefined } } : e.data, () => {}) } // (`of` is only pdfcat's own to say)
   hands.addEventListener('message', channel)
   window.addEventListener('message', direct)
   window.addEventListener('message', opener)

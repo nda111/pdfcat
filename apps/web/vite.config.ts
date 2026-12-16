@@ -6,7 +6,7 @@ import { gzipSync } from 'node:zlib'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import corecatUi from '@corecat/ui/vite'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, type Plugin, type PluginOption } from 'vite'
 
 // The published page may connect nowhere but its own site, and to where references are looked up (see src/references/lookup.ts; only
 // when that's asked for): the files opened in it can't leave the browser. The one frame of another site it puts in is the hub (src/hub.ts:
@@ -113,7 +113,11 @@ export default defineConfig({
   build: { rollupOptions: { input: [here('index.html'), here('privacy.html')] } },
   base: './', // works at a domain's root and under /pdfcat/ alike
   // (corecatUi first: React loaded once, the app's; and corecat's loading between pages in each)
-  plugins: [corecatUi(), react(), tailwindcss(), csp, offline],
+  // (corecat's plugin typed against its own copy of vite while it's from its folder (v2.1-dev): taken as pdfcat's)
+  plugins: [corecatUi() as unknown as PluginOption, react(), tailwindcss(), csp, offline],
+  // (corecat from its folder next to this one while it's being made (v2.1-dev): its own copies of what it shares with pdfcat aren't
+  // used, pdfcat's are, so there's one React, one motion)
+  resolve: { dedupe: ['react', 'react-dom', 'radix-ui', 'motion', 'motion-dom', 'sonner', 'lucide-react', '@corecat/client'] },
   // (found only once a file is saved, it would be prepared then, and the page loaded again: the changes lost)
   optimizeDeps: { exclude: ['@okathira/ghostpdl-wasm', 'zxing-wasm', 'onnxruntime-web'], include: ['@cantoo/pdf-lib', 'fflate', '@embedpdf/pdfium', 'pptxgenjs', 'marked', 'docx-preview', '@aiden0z/pptx-renderer', 'echarts/core', 'echarts/renderers', 'jszip', 'numfmt', 'path-bool', 'node-forge', '@noble/post-quantum/ml-kem.js', '@noble/hashes/scrypt.js', '@noble/hashes/hkdf.js', '@noble/hashes/sha2.js'] },
   server: { port: 5173, strictPort: true }, // (the extension's development build opens this address)

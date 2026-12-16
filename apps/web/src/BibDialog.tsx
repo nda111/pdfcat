@@ -2,6 +2,8 @@ import { Button } from '@corecat/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
 import { ScrollArea } from '@corecat/ui/components/scroll-area'
 import { Spinner } from '@corecat/ui/components/spinner'
+import { stillNow, transitions } from '@corecat/ui/motion'
+import { cn } from 'cn'
 import { Copy, Download, Search } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -23,7 +25,7 @@ const NAMES = Object.values(SOURCES).map((s) => s.name).join(', ')
 export function BibDialog({ doc, onClose }: { doc: OpenDocument | null; onClose: () => void }) {
   return (
     <Dialog open={!!doc} onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent showCloseButton={false} className="sm:max-w-xl">
+      <DialogContent showCloseButton={false} className="sm:max-w-[44rem]">
         {doc && <Bib key={doc.id} doc={doc} onClose={onClose} />}
       </DialogContent>
     </Dialog>
@@ -78,18 +80,55 @@ function Bib({ doc, onClose }: { doc: OpenDocument; onClose: () => void }) {
         </ScrollArea>
       ) : <div className="grid h-24 place-items-center"><Spinner className="size-6" /></div>}
       {state !== 'found' && seen && !nothing && <p className="text-muted-foreground text-xs leading-relaxed break-keep">{t('bibSends', { what: sent, names: NAMES })}</p>}
-      <DialogFooter className="gap-2 sm:justify-between">
-        <Button variant="outline" disabled={!seen || !!nothing || state === 'finding' || state === 'found'} onClick={() => void find()}>
-          {state === 'finding' ? <Spinner className="size-4" /> : <Search />} {t('bibFind')}
-        </Button>
-        <div className="flex flex-wrap gap-2">
+      {/* (in one line where there's room for it with the first button at its widest: those after it slide along as it grows, none put on
+          another line halfway; else one over the other) */}
+      <DialogFooter className="gap-2 sm:flex-col-reverse md:flex-row md:justify-start">
+        <FindButton finding={state === 'finding'} disabled={!seen || !!nothing || state === 'found'} onFind={() => void find()} />
+        <div className="flex flex-1 flex-wrap gap-2">
           <BibcatButton works={() => (work ? [work] : [])} />
           <Button variant="outline" disabled={!text.trim()} onClick={copy}><Copy /> {t('bibCopy')}</Button>
           <Button variant="outline" disabled={!text.trim()} onClick={save}><Download /> {t('bibSave')}</Button>
-          <Button onClick={onClose}>{t('refClose')}</Button>
+          <Button className="md:ml-auto" onClick={onClose}>{t('refClose')}</Button>
         </div>
       </DialogFooter>
     </>
+  )
+}
+
+// (a look-up that's over within a moment never says it's slow; one that has said so says it long enough to be read)
+const SLOW = 900, SAID = 900
+
+/** Looks it up. Taking longer than a moment, it says that it's still at it, and to wait: the words cross-fade as the button grows to
+ *  them, what's beside it sliding along; over, it goes back to what it was the same way (the user's 84, 11) */
+function FindButton({ finding, disabled, onFind }: { finding: boolean; disabled: boolean; onFind: () => void }) {
+  const [slow, setSlow] = useState(false), since = useRef(0)
+  useEffect(() => {
+    if (finding === slow) return
+    const t = setTimeout(() => { since.current = performance.now(); setSlow(finding) }, finding ? SLOW : Math.max(0, SAID - (performance.now() - since.current)))
+    return () => clearTimeout(t)
+  }, [finding, slow])
+  const busy = finding || slow, words = t(slow ? 'bibWait' : 'bibFind')
+  // (as wide as its words: measured, as the words themselves are laid over each other while they change)
+  const box = useRef<HTMLSpanElement>(null), [width, setWidth] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const now = box.current?.querySelector<HTMLElement>('[data-words]:last-child')
+    if (now) setWidth(now.offsetWidth + 1)
+  }, [words])
+  return (
+    <Button
+      variant="outline" data-bib-find={slow ? 'slow' : busy ? 'finding' : 'idle'} aria-busy={busy} aria-disabled={busy || undefined} disabled={disabled && !busy}
+      className={cn(busy && 'cursor-default')} onClick={() => { if (!busy) onFind() }}
+    >
+      {busy ? <Spinner className="size-4" /> : <Search />}
+      <motion.span ref={box} aria-live="polite" initial={false} animate={width === null ? {} : { width }} transition={stillNow() ? { duration: 0 } : transitions.base} className="relative block h-5 overflow-hidden text-left leading-5">
+        <AnimatePresence initial={false}>
+          <motion.span
+            key={words} data-words initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={stillNow() ? { duration: 0 } : transitions.base}
+            className={cn('left-0 top-0 whitespace-nowrap', width === null ? 'inline-block' : 'absolute')}
+          >{words}</motion.span>
+        </AnimatePresence>
+      </motion.span>
+    </Button>
   )
 }
 

@@ -8,6 +8,7 @@ import { Slider } from '@corecat/ui/components/slider'
 import { tryColor } from '@corecat/ui/lib/color'
 import { press } from '@corecat/ui/lib/press'
 import { fade } from '@corecat/ui/motion'
+import { boxing } from '@corecat/ui/lib/marquee'
 import { cn } from 'cn'
 import { ChevronDown, Grid3x3, ImageUp, Image as ImageIcon, Layers2, ListRestart, Trash2, Type } from 'lucide-react'
 import { motion } from 'motion/react'
@@ -22,6 +23,7 @@ import { tryTint } from './MarksLayer'
 import { getSource } from './pdf/source'
 
 import { changedIn, useToolSteps, useUndoKeys } from './tool-steps'
+import { FOCUS_FIELDS } from './compact'
 
 export type MarkKind = 'watermark' | 'numbering'
 type Props = { /** what's being put on pages, if anything */ kind: MarkKind | null; /** those in the page view */ pages: Page[]; onApply: (ids: ReadonlySet<string>, marks: Marks) => void; onEnd: () => void }
@@ -58,7 +60,8 @@ export function useMarking({ kind, pages, onApply, onEnd }: Props) {
   useEffect(() => {
     if (!kind) return
     const listen = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || (e.target as Element).closest('[role=dialog], [role=menu]')) return
+      // (while a box is drawn, Escape is the box's)
+      if (e.key !== 'Escape' || e.defaultPrevented || boxing.get() || (e.target as Element).closest('[role=dialog], [role=menu]')) return
       e.preventDefault()
       e.stopPropagation()
       onEnd()
@@ -220,7 +223,7 @@ export function WatermarkFields({ value, plain, onChange }: { plain?: boolean; v
           {value.picture ? <img src={urlOf(value.picture)} alt="" className="size-5 object-contain" /> : <ImageUp />} <span className="truncate">{value.picture?.name ?? t('watermarkChoose')}</span>
         </Button>
       ) : (
-      <Input autoFocus aria-label={t('watermark')} value={value.text} maxLength={120} onFocus={(e) => e.target.select()} onChange={(e) => onChange({ ...value, text: e.target.value })} className="h-8 min-w-40 flex-1" />
+      <Input autoFocus={FOCUS_FIELDS} aria-label={t('watermark')} value={value.text} maxLength={120} onFocus={(e) => e.target.select()} onChange={(e) => onChange({ ...value, text: e.target.value })} className="h-8 min-w-40 flex-1" />
       )}
       {image
         ? <Colors key="tint" value={value.tint ?? null} preset={{ color: null, label: t('colorOriginal') }} onChange={(tint) => onChange({ ...value, tint: tint ?? undefined })} onLive={(color) => tryTint(MARK, color)} />

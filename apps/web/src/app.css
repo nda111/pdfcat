@@ -73,3 +73,8 @@ html, body { overscroll-behavior: none; }
 :root[data-dragging] [data-list="documents"] > [data-tab] { pointer-events: none; }
 /* (pages passing under what's carried don't light up as the pointer's over them) */
 :root[data-dragging] [data-zooms] > [data-page] { pointer-events: none; }
+
+/* (the tools' panel folding (its own fold, not corecat's Rail): the sidebar's words (data-rail-label: corecat's SideHead, SideRow,
+   AccountButton) fade as it goes, as its group titles do) */
+aside [data-rail-label] { white-space: nowrap; transition: opacity 200ms ease-out; }
+aside[data-folded] [data-rail-label] { opacity: 0; }

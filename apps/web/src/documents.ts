@@ -53,7 +53,8 @@ export type OpenDocument = Content & {
   past: Past[]
   future: Past[]
   selected: ReadonlySet<string>
-  /** the bookshelf's file it is (shelf.ts: on the user's server), saved back there */
+  /** the file it is on the user's server, saved back there: its node in My files (drive.ts), or its id on an older server's bookshelf
+   *  (shelf.ts) */
   shelf?: string
 }
 

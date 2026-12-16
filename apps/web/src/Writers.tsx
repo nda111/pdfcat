@@ -2,6 +2,7 @@ import { Button } from '@corecat/ui/components/button'
 import { easeOutSoft, fade, pop } from '@corecat/ui/motion'
 import { motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useHeld } from './compact'
 import { t } from './i18n'
 import { cssFamily, textWidth } from './marks'
 import { layoutOf, LEADING, middleOf, PAD, type Size, type TextBox } from './markup'
@@ -72,6 +73,7 @@ export function TextWriter({ markup: m, page, onChange, onDone }: { markup: Text
 export function NoteWriter({ text: first, color, isNew, place, onDone }: { text: string; color: string; isNew: boolean; place: { x: number; y: number }; onDone: (text: string) => void }) {
   const [text, setText] = useState(first), box = useRef<HTMLDivElement>(null), width = 260
   useLeft(box, () => onDone(text))
+  useHeld(true, () => onDone(text))
   // (it stays where it is on the screen: scrolled away from, it's done)
   const latest = useRef(() => {})
   useEffect(() => { latest.current = () => onDone(text) })

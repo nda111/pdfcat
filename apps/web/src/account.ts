@@ -11,6 +11,7 @@ import { hub } from '@corecat/client'
 import { createSync, LATER, type Kept, type SyncStatus } from '@corecat/client/sync'
 import { askFirst, type FirstChoice } from '@corecat/ui/first-connect'
 import { toast } from 'sonner'
+import { accountKey } from './hub'
 import { t } from './i18n'
 import type { Pipeline } from './pipeline'
 import type { Sealed } from '@corecat/client/vault'
@@ -41,6 +42,7 @@ export const onSigningOut = (fn: () => unknown) => { beforeSignedOut.add(fn); re
 export const onSignedOut = (fn: () => void) => { signedOut.add(fn); return () => { signedOut.delete(fn) } }
 const EMPTY: AccountDoc = { v: 1, pipelines: [], signatures: [], shelf: [] }
 const read = <T>(key: string): T | undefined => { try { const s = localStorage.getItem(key); return s ? JSON.parse(s) as T : undefined } catch { return undefined } }
+const write0 = (key: string, value: string) => { try { if (localStorage.getItem(key) !== value) localStorage.setItem(key, value) } catch { /* not allowed */ } }
 const write = (key: string, value: unknown) => { try { if (value === undefined) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)) } catch { /* full, or not allowed */ } }
 
 /** The pipelines this browser keeps of its own (not connected; and what the account starts with) */
@@ -115,7 +117,11 @@ const engine = createSync<AccountDoc, Change>({
     return firstChanges(how, mine, theirs)
   },
 })
-engine.on((s) => { status = s; if (s === 'off' && doc) { /* (still the account's until the hub says signed out: corecat clears it then) */ } tell() })
+// Whose the account's data here is: noted as it's in step with that account. (accountKey() is whoever's signed in now: switched, the page is
+// loaded again as the next account before the one before's data is cleared: what's put aside for it then must go by this.)
+const WHOSE = 'pdfcat:whose'
+export const dataKey = () => { try { return localStorage.getItem(WHOSE) || accountKey() } catch { return accountKey() } }
+engine.on((s) => { if (s === 'synced' && accountKey()) write0(WHOSE, accountKey()); status = s; if (s === 'off' && doc) { /* (still the account's until the hub says signed out: corecat clears it then) */ } tell() })
 
 let started = false
 /** Once the hub's there (hub.ts startHub): the engine follows the connection from then on */

@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
+import { useHeld } from './compact'
 import type { Page } from './documents'
 import { t } from './i18n'
 import type { ReadWord } from './pdf/ocr-words'
@@ -92,6 +93,7 @@ export function useOcrReview({ on, pages, onFix, onReveal, onEnd }: Props) {
   }, [on])
   const hover = (to: { pageId: string; k: number } | null) => { clearTimeout(leaving.current); if (to) setOver(to); else leaving.current = window.setTimeout(() => setOver(null), 160) }
   const target = editing ?? over, aimed = target && words.get(target.pageId)?.[target.k], menuOpen = !!aimed?.doubt
+  useHeld(!!over && menuOpen && !editing, () => setOver(null))
   const maybe = menuOpen && stats ? suggestions(stats, aimed) : []
   const layer = (page: Page): ReactNode => {
     const list = on && page.over ? words.get(page.id) : undefined
@@ -137,6 +139,7 @@ function WordInput({ text, style, onDone, onCancel, onNext }: { text: string; st
   const [now, setNow] = useState(text), box = useRef<HTMLInputElement>(null), done = useRef(false)
   useEffect(() => { box.current?.focus(); box.current?.select() }, [])
   const end = (then: () => void) => { if (done.current) return; done.current = true; then() }
+  useHeld(true, () => end(() => onDone(now)))
   return (
     <motion.div initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96, transition: transitions.fast }} transition={transitions.base} className="absolute z-10 -translate-y-1/2" style={{ left: style.left, top: style.top, transformOrigin: 'left center' }}>
       <input

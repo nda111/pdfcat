@@ -65,6 +65,9 @@ export const keepState = (state: State, clock: number) => write('session', (s) =
   s.put(state, 'state')
   s.put(clock, 'clock')
 })
+/** The files of the user's server among what's open (drive.ts), kept with it: one is saved back there after a reload, or from another tab */
+export const keepBeside = (key: 'drive', value: unknown) => write('session', (s) => s.put(value, key))
+export const readBeside = <T>(key: 'drive') => (db ? read<T>('session', key) : Promise.resolve(undefined))
 export const dropSource = (id: string) => write('sources', (s) => s.delete(id))
 export async function keepSource(source: Source) {
   void navigator.storage?.persist?.() // (asks that it isn't cleared when the disk runs low)

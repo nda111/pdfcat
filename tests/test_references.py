@@ -97,10 +97,15 @@ with sync_playwright() as p:
         pg[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject('/F1'): DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject('/Helvetica')})})}); pg[NameObject('/Contents')] = w._add_object(c)
         out = pathlib.Path(FILES.parent / 'tmp-paper.pdf'); w.write(out); return out
     made = with_doi(); asked.clear(); page = start(made); made.unlink()
+    held = []  # (answered when the test says so: a slow look-up)
     work = {'DOI': '10.1234/learning.2024.07', 'title': ['Learning Things Well'], 'author': [{'given': 'Ada', 'family': 'Author'}, {'given': 'Bo', 'family': 'Second'}], 'issued': {'date-parts': [[2024]]}, 'container-title': ['Journal of Things'], 'type': 'journal-article'}
-    page.route('https://api.crossref.org/works/10.1234%2Flearning.2024.07', lambda r: (asked.append(r.request.url), r.fulfill(status=200, headers={'access-control-allow-origin': '*', 'content-type': 'application/json'}, body=json.dumps({'message': work}))))
+    page.route('https://api.crossref.org/works/10.1234%2Flearning.2024.07', lambda r: (asked.append(r.request.url), held.append(lambda: r.fulfill(status=200, headers={'access-control-allow-origin': '*', 'content-type': 'application/json'}, body=json.dumps({'message': work})))))
     page.keyboard.press('Shift+R'); bib = page.get_by_role('dialog').locator('[data-bib]'); expect(bib).to_have_value(re.compile(r'@misc\{.*title = \{Learning Things Well\}.*doi = \{10\.1234/learning\.2024\.07\}', re.S)); assert not asked, asked
     page.get_by_role('dialog').get_by_role('button', name='온라인에서 찾기').click()
+    # (taking longer than a moment, the button says so, growing to its words, what's beside it sliding along on the same line; back after)
+    find = page.locator('[data-bib-find]'); beside = page.get_by_role('dialog').get_by_role('button', name='복사', exact=True); page.wait_for_timeout(400); expect(find).to_have_text('온라인에서 찾기'); f0, b0 = find.bounding_box(), beside.bounding_box()
+    expect(find).to_have_text('찾는 중입니다. 기다려 주세요…'); page.wait_for_timeout(600); f1, b1 = find.bounding_box(), beside.bounding_box(); assert f1['width'] > f0['width'] + 30 and abs((b1['x'] - b0['x']) - (f1['width'] - f0['width'])) < 2 and b1['y'] == b0['y'], (f0, f1, b0, b1)
+    held.pop()(); expect(find).to_have_text('온라인에서 찾기'); page.wait_for_timeout(600); f2 = find.bounding_box(); assert abs(f2['width'] - f0['width']) < 2, (f0, f2)
     expect(bib).to_have_value(re.compile(r'@article\{author2024learning,.*author = \{Author, Ada and Second, Bo\}.*year = \{2024\}.*journal = \{Journal of Things\}', re.S)); assert len(asked) == 1, asked
     with page.expect_download() as d: page.get_by_role('dialog').get_by_role('button', name='.bib로 저장').click()
     assert d.value.suggested_filename.endswith('.bib') and '@article{author2024learning' in pathlib.Path(d.value.path()).read_text()

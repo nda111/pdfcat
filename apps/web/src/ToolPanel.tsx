@@ -1,16 +1,17 @@
 import { Button } from '@corecat/ui/components/button'
+import { SIDE_ROW, SideFoot, SideHead, SideRow } from '@corecat/ui/components/app-sidebar'
 import { ChoiceMenu } from '@corecat/ui/components/choice-menu'
 import { ScrollArea } from '@corecat/ui/components/scroll-area'
 import { useFold, useFolding } from '@corecat/ui/lib/folding'
 import { transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
-import { Info, MonitorDown, PanelLeft } from 'lucide-react'
+import { PanelLeft } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useRef, useState, type PointerEvent } from 'react'
 import { AboutDialog } from './About'
 import { AccountButton, AccountDialog } from './Account'
 import { COMMANDS, type Actions, type CommandId } from './commands'
-import { LANGS, setLang, t, useLang, type TextKey } from './i18n'
+import { currentLang, LANGS, setLang, t, useLang, type TextKey } from './i18n'
 import { LanguageIcon, Logo } from './icons'
 import { install, useInstallable } from './install'
 import { useKept } from './kept'
@@ -69,23 +70,24 @@ export function ToolPanel({ actions, on, drawer }: {
   const fades = cn('ease-out-soft whitespace-nowrap transition-opacity duration-200', !(next ?? open) && 'opacity-0') // (at once: the panel itself follows)
   return (
     <motion.aside
-      ref={panel} aria-label={t('tools')} onAnimationComplete={() => setFolding(false)} initial={drawer ? false : { width: open ? OPEN : FOLDED, opacity: 0, x: -28 }} animate={{ width: drawer ? '100%' : open ? OPEN : FOLDED, opacity: 1, x: 0 }} transition={transitions.panel}
+      ref={panel} aria-label={t('tools')} data-folded={!drawer && !(next ?? open) ? '' : undefined} onAnimationComplete={() => setFolding(false)} initial={drawer ? false : { width: open ? OPEN : FOLDED, opacity: 0, x: -28 }} animate={{ width: drawer ? '100%' : open ? OPEN : FOLDED, opacity: 1, x: 0 }} transition={transitions.panel}
       onScrollCapture={(e) => setScrolled((e.target as HTMLElement).scrollTop > 0)} className={cn('bg-muted flex shrink-0 flex-col overflow-hidden', drawer ? 'min-h-0 flex-1' : 'border-r')}
     >
-      {/* the logo folds and unfolds it too; folded, it's all there is (with a shadow once tools are scrolled under it) */}
-      {!drawer && <div data-scrolled={scrolled} className="relative z-10 flex h-12 shrink-0 items-center bg-inherit px-2 transition-shadow duration-200 data-[scrolled=true]:shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]">
-        <button
-          type="button" aria-label={t(open ? 'collapseTools' : 'expandTools')} title={open ? undefined : t('expandTools')} aria-hidden={open} tabIndex={open ? -1 : 0} {...folds}
-          className="text-primary group/logo flex h-10 min-w-0 flex-1 items-center gap-2 overflow-hidden rounded-md px-1 text-lg font-bold outline-none"
+      {/* the head, as every CSW Studio app's (corecat's SideHead): the logo and the name fold and unfold it too; folded, the logo is all
+          there is (with a shadow once tools are scrolled under it) */}
+      {!drawer && <div data-scrolled={scrolled} {...folds} className="group/logo relative z-10 shrink-0 cursor-pointer bg-inherit px-2 transition-shadow duration-200 data-[scrolled=true]:shadow-[0_5px_10px_-5px_rgb(0_0_0/.22)]">
+        <SideHead
+          className="px-1"
+          logo={<button type="button" aria-label={t(open ? 'collapseTools' : 'expandTools')} title={open ? undefined : t('expandTools')} aria-hidden={open} tabIndex={open ? -1 : 0} className="grid shrink-0 place-items-center rounded-md outline-none"><Logo className="ease-out-soft size-7 transition-transform duration-200 group-hover/logo:scale-110" /></button>}
+          name="pdfcat"
         >
-          <Logo className="ease-out-soft size-8 shrink-0 transition-transform duration-200 group-hover/logo:scale-110" /> <span className={fades}>pdfcat</span>
-        </button>
-        <Button
-          variant="ghost" size="icon-sm" className={cn('text-muted-foreground shrink-0 transition-[opacity,background-color]', !open && 'pointer-events-none w-0 opacity-0')} inert={!open}
-          aria-expanded={open} aria-label={t('collapseTools')} title={t('collapseTools')} {...folds}
-        >
-          <PanelLeft />
-        </Button>
+          <Button
+            variant="ghost" size="icon-sm" className={cn('text-muted-foreground ml-auto shrink-0 transition-[opacity,background-color]', !open && 'pointer-events-none w-0 opacity-0')} inert={!open}
+            aria-expanded={open} aria-label={t('collapseTools')} title={t('collapseTools')}
+          >
+            <PanelLeft />
+          </Button>
+        </SideHead>
       </div>}
       {/* (more than there's room for, they're scrolled) */}
       <ScrollArea slim className="flex-1">
@@ -100,37 +102,31 @@ export function ToolPanel({ actions, on, drawer }: {
               {tools.map((id) => {
                 const { label, icon: Icon, shortcut } = COMMANDS[id]
                 return (
-                  <Button
-                    key={id} variant="ghost" aria-pressed={on === id || undefined} className={cn('w-full justify-start gap-2.5 overflow-hidden px-3!', on === id && 'bg-selected text-primary hover:bg-selected hover:text-primary')} aria-label={t(label)} title={`${t(label)} (${shortcut})`} disabled={!actions[id]} onClick={() => { actions[id]?.(); drawer?.() }}
-                  >
-                    <Icon /> <span className={fades}>{t(label)}</span>
-                  </Button>
+                  <SideRow
+                    key={id} icon={<Icon />} label={t(label)} active={on === id} aria-pressed={on === id || undefined}
+                    aria-label={t(label)} title={`${t(label)} (${shortcut})`} disabled={!actions[id]} onClick={() => { actions[id]?.(); drawer?.() }}
+                  />
                 )
               })}
             </section>
           ))}
         </div>
       </ScrollArea>
-      <div className="flex shrink-0 flex-col gap-0.5 border-t px-2 py-2">
-        {/* (only while it can be: not once it's installed, nor in the app itself) */}
-        {installable && (
-          <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 overflow-hidden px-3!" aria-label={t('installAppShort')} title={t('installText')} onClick={() => void install().then((done) => { if (done) toast.success(t('installed'), { duration: 15_000 }) }).catch(console.error)}>
-            <MonitorDown /> <span className={fades}>{t('installAppShort')}</span>
-          </Button>
-        )}
-        <AccountButton className="text-muted-foreground w-full justify-start gap-2.5 overflow-hidden px-3!" fades={fades} onOpen={() => setAccount(true)} />
-        <AccountDialog open={account} onClose={() => setAccount(false)} />
-        <ChoiceMenu label={t('language')} value={lang} options={[{ value: 'auto', label: t('languageAuto') }, ...LANGS]} onChange={setLang}>
-          <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 overflow-hidden px-3!" aria-label={t('language')} title={t('language')}>
-            <LanguageIcon /> <span className={fades}>{LANGS.find((l) => l.value === lang)?.label ?? t('language')}</span>
-          </Button>
-        </ChoiceMenu>
-        <Button variant="ghost" className="text-muted-foreground w-full justify-start gap-2.5 overflow-hidden px-3!" aria-label={t('about')} title={t('about')} onClick={() => setAbout(true)}>
-          <Info /> <span className={fades}>{t('about')}</span>
-          <span className={cn('text-muted-foreground/70 ml-auto text-[11px] font-normal', fades)}>v{__VERSION__}</span>
-        </Button>
-        <AboutDialog open={about} onClose={() => setAbout(false)} />
-      </div>
+      {/* the foot, as every CSW Studio app's, in the one order (corecat's SideFoot): Install the app, Account, Language, About (pdfcat has no
+          mailbox nor settings) */}
+      <SideFoot
+        className="border-t px-2 py-2" lang={currentLang() === 'ko' ? 'ko' : 'en'}
+        // (only while it can be: not once it's installed, nor in the app itself)
+        install={installable ? () => void install().then((done) => { if (done) toast.success(t('installed'), { duration: 15_000 }) }).catch(console.error) : null}
+        account={<><AccountButton className={SIDE_ROW} onOpen={() => setAccount(true)} /><AccountDialog open={account} onClose={() => setAccount(false)} /></>}
+        language={
+          <ChoiceMenu label={t('language')} value={lang} options={[{ value: 'auto', label: t('languageAuto') }, ...LANGS]} onChange={setLang}>
+            <SideRow icon={<LanguageIcon />} label={LANGS.find((l) => l.value === currentLang())?.label ?? t('language')} aria-label={t('language')} title={t('language')} />
+          </ChoiceMenu>
+        }
+        about={() => setAbout(true)}
+      />
+      <AboutDialog open={about} onClose={() => setAbout(false)} />
     </motion.aside>
   )
 }

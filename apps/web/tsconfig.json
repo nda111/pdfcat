@@ -1,5 +1,19 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "types": ["vite/client", "node"] },
+  "compilerOptions": {
+    "types": ["vite/client", "node"],
+    // (corecat from its folder next to this one (v2.1-dev): its types of what it shares with pdfcat are pdfcat's)
+    "paths": {
+      "react": ["./node_modules/@types/react", "../../node_modules/@types/react"],
+      "react/*": ["../../node_modules/@types/react/*"],
+      "motion": ["../../node_modules/motion"],
+      "motion/*": ["../../node_modules/motion/*"],
+      "motion-dom": ["../../node_modules/motion-dom"],
+      "radix-ui": ["../../node_modules/radix-ui"],
+      "lucide-react": ["../../node_modules/lucide-react"],
+      "sonner": ["../../node_modules/sonner"],
+      "vite": ["../../node_modules/vite"]
+    }
+  },
   "include": ["src", "vite.config.ts"]
 }

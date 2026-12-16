@@ -1,3 +1,4 @@
+// (Only with a server from before 2.1, or without the storage: with it, the files are My files', and drive.ts's.)
 // The bookshelf: PDFs the user chose to keep on their CSW Studio server, to open in any of their browsers. The list is the account's
 // (account.ts: each file's id, size, pages, whether it's locked, when it changed); the files themselves are the plugin's
 // (/api/pdfcat/files/<id>), sent and fetched through the hub with their progress, and what's said of each (its name and a small picture
@@ -22,8 +23,8 @@ const moving = new Map<string, Moving>()
 let version = 0
 const listeners = new Set<() => void>()
 const tell = () => { version++; listeners.forEach((l) => l()) }
-const progress = (id: string, way: Moving['way']) => (loaded: number, total: number) => { moving.set(id, { way, loaded, total }); tell() }
-const done = (id: string) => { moving.delete(id); tell() }
+export const progress = (id: string, way: Moving['way']) => (loaded: number, total: number) => { moving.set(id, { way, loaded, total }); tell() }
+export const done = (id: string) => { moving.delete(id); tell() }
 /** How far one is (none: not moving now) */
 export const movingOf = (id: string) => moving.get(id)
 

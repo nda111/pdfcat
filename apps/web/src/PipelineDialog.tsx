@@ -11,6 +11,7 @@ import { Copy, Download, FilePlus2, PencilLine, Play, Plus, Redo2, SquareFunctio
 import { AnimatePresence, motion } from 'motion/react'
 import { createDrag } from '@corecat/ui/lib/drag'
 import { useList } from '@corecat/ui/lib/list'
+import { useSettled } from '@corecat/ui/lib/marquee'
 import { createSelection, keysOf } from '@corecat/ui/lib/selection'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { toast } from 'sonner'
@@ -54,7 +55,8 @@ function Form({ docs, shown, onClose, onRun }: Props & { docs: OpenDocument[] })
   // (each change is a step; a word typed, or a slider dragged, is one)
   const keeps = (next: Pipeline[]) => { setAll(next); keepPipelines(next) }, steps = useToolSteps(true, { all, id }, (to) => { keeps(to.all); setId(to.all.some((p) => p.id === to.id) ? to.id : to.all[0]!.id); setPicked([]) })
   const put = (next: Pipeline[], what = '') => { steps.note(what); keeps(next) }, change = (to: Partial<Pipeline>, what = '') => put(all.map((p) => (p.id === now.id ? { ...p, ...to } : p)), what && `${now.id} ${what}`)
-  const picked = lined.use(), those = all.filter((p) => picked.has(p.id)), setPicked = (ids: Iterable<string>) => lined.set(ids)
+  // (what hangs on how many are picked stays as it was while a box is drawn)
+  const picked = lined.use(), settled = useSettled(picked), those = all.filter((p) => settled.has(p.id)), setPicked = (ids: Iterable<string>) => lined.set(ids)
   useEffect(() => () => lined.clear(), [])
   const order = all.map((p) => p.id)
   // (opened: where a Shift-click's range is from, as in a list of files)
@@ -142,8 +144,8 @@ function Form({ docs, shown, onClose, onRun }: Props & { docs: OpenDocument[] })
                   >
                     {/* (its sign, or a box to pick several by, once the pointer's there or one is) */}
                     <span className="relative ml-2.5 grid size-4 shrink-0 place-items-center">
-                      <SquareFunction aria-hidden className={cn('size-4 transition-opacity duration-150 group-hover/row:opacity-0', picked.size > 0 && 'opacity-0')} />
-                      <Checkbox aria-label={t('pipePick', { name: p.name })} checked={picked.has(p.id)} onClick={(e) => { e.preventDefault(); if (e.shiftKey) lined.click(p.id, { ...keysOf(e), ctrl: true }, order); else lined.toggle(p.id) }} className={cn('bg-card absolute inset-0 transition-opacity duration-150 group-hover/row:opacity-100 focus-visible:opacity-100', !picked.size && 'opacity-0')} />
+                      <SquareFunction aria-hidden className={cn('size-4 transition-opacity duration-150 group-hover/row:opacity-0', settled.size > 0 && 'opacity-0')} />
+                      <Checkbox aria-label={t('pipePick', { name: p.name })} checked={picked.has(p.id)} onClick={(e) => { e.preventDefault(); if (e.shiftKey) lined.click(p.id, { ...keysOf(e), ctrl: true }, order); else lined.toggle(p.id) }} className={cn('bg-card absolute inset-0 transition-opacity duration-150 group-hover/row:opacity-100 focus-visible:opacity-100', !settled.size && 'opacity-0')} />
                     </span>
                     <span className="min-w-0 flex-1 truncate px-2 py-2 text-left text-sm">{p.name || '–'}</span>
                   </motion.div>

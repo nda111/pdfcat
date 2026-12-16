@@ -9,7 +9,16 @@
   A file locked in the browser comes locked (pdfcat's vault.ts): the server keeps bytes it can't open. Deleting needs no key.
 - `open` on the bus ({url, mode}: a PDF at an address opened in pdfcat), answered by a pdfcat page of the account's (through the hub)
   or its extension; the server only passes it on.
-It carries pdfcat's pages too (web/, put in the wheel by hatch_build.py), for a server's own site (corecat's site.py)."""
+It carries pdfcat's pages too (web/, put in the wheel by hatch_build.py), for a server's own site (corecat's site.py).
+
+2.1 (pdfcat's 80, 85): the files are the person's own, in My files (corecat's storage; dbcat shows them), and pdfcat only points at them:
+- As the server starts (`store_ready`), the files kept here the 2.0 way are put in, each once (`pdfcat_moved`: which file is which node):
+  one that's in My files already is that one, else it's made in AppData/pdfcat (corecat's `ingest`, App(picks=True)). Copied, not
+  moved: the files here and their `about` stay, so going back to 2.0.x loses nothing (they're cleaned up later). A file locked by
+  pdfcat 2.0 (`CCVAULT1`, sealed whole) goes in as it is, and what it was locked as (`file <id>`) is told, so every app opens it.
+- **A node may be another app's too** (a paper of bibcat's), so nothing here ever puts one in the trash: the 2.0 routes, kept for older
+  pages and the extension, drop only pdfcat's own record of it as they delete, and save a new version of the same file.
+- pdfcat 2.1's page works with the storage itself (`@corecat/client/files`)."""
 import json
 import re
 import secrets
@@ -19,9 +28,10 @@ from importlib.metadata import PackageNotFoundError, version as _dist_version
 from pathlib import Path
 
 from fastapi import HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from corecat import App
+from corecat.storage.store import StoreError, Who
 
 
 def _version():
@@ -46,7 +56,104 @@ MAX_FILE = 300 * 1024 * 1024        # (a PDF, as big as one may well be)
 
 # (framed: its pages at a server's own site may be shown in a frame anywhere, as at pdfcat.ghyeok.com: the extension puts its viewer
 # over a PDF's own tab, file:// ones too (corecat 1.2.2, 76). The viewer reads a PDF only from its extension, by the frame's name)
-app = App(name='pdfcat', version=_version(), caps=['open'], sync=True, corecat='>=1.5.1,<2', web=_web(), framed=True, repo='nda111/pdfcat')
+app = App(name='pdfcat', version=_version(), caps=['open'], sync=True, corecat='>=1.6.0.dev0,<2', web=_web(), framed=True, repo='nda111/pdfcat', picks=True)
+
+
+app.schema('create table if not exists pdfcat_moved (account integer not null, file_id text not null, node text not null, '
+           'at real not null, primary key (account, file_id))')
+
+_store = None  # (the storage, once the server has started it: store_ready)
+
+
+def _who(user) -> Who:
+    return Who(user, 'pdfcat', picks=True)
+
+
+def _tag(id: str) -> str:
+    """What pdfcat's bookshelf locked a file as, until files were locked the same in every app (shelf.ts)"""
+    return f'file {id}'
+
+
+def node_of(db, uid, id: str):
+    r = db.one('select node from pdfcat_moved where account = ? and file_id = ?', int(uid), id)
+    return r['node'] if r else None
+
+
+def _live(store, nid):
+    """The node, if it's there and not in the trash"""
+    try:
+        n = store.node(nid)
+    except StoreError:
+        return None
+    return None if (not n or store.in_trash(n)) else n
+
+
+def _name_of(f: Path) -> str:
+    a = _about(f) or {}
+    name = a.get('name') if isinstance(a.get('name'), str) else ''
+    name = name.strip().replace('/', '_').replace('\\', '_')[:250]
+    return name or f'{f.name}.pdf'
+
+
+def _locked(f: Path) -> bool:
+    with open(f, 'rb') as h:
+        return h.read(8) in (b'CCVAULT1', b'PDFCATV1')
+
+
+def copy_in(store, db, uid: int, f: Path):
+    """One file kept here, put in the account's files (or found there already: the same content); its node (now, or before)"""
+    there = node_of(db, uid, f.name)
+    if there and _live(store, there):
+        return there
+    locked = _locked(f)
+    n = store.ingest(int(uid), 'pdfcat', f, _name_of(f), type='application/pdf', locked=locked, about=_tag(f.name) if locked else None)
+    db.run('insert or replace into pdfcat_moved (account, file_id, node, at) values (?, ?, ?, ?)', int(uid), f.name, n['id'], time.time())
+    return n['id']
+
+
+def follow(store, db):
+    """The nodes known here, as they are now: one merged into another (the same content: one file) is that one's; and what pdfcat's
+    locked ones were locked as, told (files from before that was kept with them)"""
+    for r in db.q('select account, file_id, node from pdfcat_moved'):
+        try:
+            n = store.node(r['node'])
+        except StoreError:
+            continue  # (deleted for good)
+        if n['id'] != r['node']:
+            db.run('update pdfcat_moved set node = ? where account = ? and file_id = ?', n['id'], r['account'], r['file_id'])
+        o = db.one('select locked from store_objects where id = ?', n['object']) if n['object'] else None
+        if o and o['locked']:
+            store.tag(n['id'], _tag(r['file_id']))
+
+
+@app.on('store_ready')
+def move_in(store):
+    """As the server starts: every bookshelf file kept here the 2.0 way and not copied yet, put in the storage (each in turn; one
+    failing is tried again at the next start; stopped halfway, it goes on from there)"""
+    global _store
+    db = app.core.db
+    follow(store, db)
+    _store = store
+    root = Path(db.path).parent / 'pdfcat'
+    if not root.is_dir():
+        return
+    accounts = {r['id'] for r in db.q('select id from users')}
+    moved = failed = 0
+    for folder in sorted(root.iterdir()):
+        if not folder.is_dir() or not folder.name.isdigit() or int(folder.name) not in accounts:
+            continue
+        for f in sorted(folder.iterdir()):
+            if not ID.match(f.name) or not f.is_file():
+                continue
+            try:
+                if not node_of(db, int(folder.name), f.name):
+                    copy_in(store, db, int(folder.name), f)
+                    moved += 1
+            except Exception as e:  # noqa: BLE001 (one file's trouble isn't the others')
+                failed += 1
+                print(f'pdfcat: a bookshelf file not put in the storage ({folder.name}/{f.name}): {e}')
+    if moved or failed:
+        print(f'pdfcat: {moved} bookshelf files put in the storage' + (f', {failed} not (tried again at the next start)' if failed else ''))
 
 
 def files_of(db, uid) -> Path:
@@ -68,18 +175,55 @@ def _about(f: Path):
 def list_files(user, db):
     """What's kept for the account: each file's id and size, and what's said of it (its name and picture, as sent: maybe locked)"""
     folder = files_of(db, user['id'])
-    return {'files': [{'id': f.name, 'bytes': f.stat().st_size, 'about': _about(f)} for f in sorted(folder.iterdir()) if ID.match(f.name)] if folder.is_dir() else []}
+    out, seen = [], set()
+    if folder.is_dir():
+        for f in sorted(folder.iterdir()):
+            if ID.match(f.name) and f.is_file():
+                seen.add(f.name)
+                out.append({'id': f.name, 'bytes': f.stat().st_size, 'about': _about(f), 'node': node_of(db, user['id'], f.name)})
+    # (those 2.1 put in the storage only: their about here, their bytes there)
+    for r in db.q('select file_id, node from pdfcat_moved where account = ?', int(user['id'])):
+        if r['file_id'] not in seen and (_store is None or _live(_store, r['node'])):
+            out.append({'id': r['file_id'], 'bytes': None, 'about': _about(folder / r['file_id']), 'node': r['node']})
+    return {'files': out}
 
 
 @app.route.put('/files/{id}/about', max_body=MAX_ABOUT)
 def put_about(id: str, user, body, db):
     """What's said of a file, in place of what was (a JSON object, kept as it is: the browser locks what's to be locked)"""
     f = files_of(db, user['id']) / id
-    if not ID.match(id) or not f.is_file():
+    if not ID.match(id) or not (f.is_file() or node_of(db, user['id'], id)):
         raise HTTPException(404, 'no such file')
+    f.parent.mkdir(parents=True, exist_ok=True)
     part = f.with_name(f'{id}.about.{secrets.token_hex(4)}.part')
     part.write_text(json.dumps(body))
     part.replace(f.with_name(f'{id}.about'))
+    # (a 2.0 page sends the file first, then its name: put in My files meanwhile, it's called by its number there. Called by its name now;
+    # only that one, and only while it's pdfcat's alone (the store sees to that): one the person named stays as it is)
+    nid = node_of(db, user['id'], id)
+    n = _live(_store, nid) if (nid and _store is not None) else None
+    if n and n['name'] == f'{id}.pdf' and _name_of(f) != n['name']:
+        try:
+            _store.rename(_who(user), nid, _name_of(f))
+        except StoreError:
+            pass
+    return {'ok': True}
+
+
+@app.route.put('/files/{id}/node')
+def put_node(id: str, user, body, db):
+    """Which node in the storage a bookshelf file is (pdfcat 2.1's page, having uploaded it there itself): pdfcat's own, in the
+    account's reach"""
+    nid = (body or {}).get('node')
+    if not ID.match(id) or not isinstance(nid, str):
+        raise HTTPException(400, 'a file id and a node')
+    if _store is None:
+        raise HTTPException(503, 'the storage isn\'t ready')
+    try:
+        _store.need(_who(user), nid, 'write')
+    except StoreError as e:
+        raise HTTPException(e.status, e.detail)
+    db.run('insert or replace into pdfcat_moved (account, file_id, node, at) values (?, ?, ?, ?)', int(user['id']), id, nid, time.time())
     return {'ok': True}
 
 
@@ -103,13 +247,39 @@ async def put_file(id: str, user, request, db):
         part.replace(folder / id)
     finally:
         part.unlink(missing_ok=True)
+    # (sent the 2.0 way (an older page, the extension): a new version of the file it is in the storage, whoever else has it too; or, not
+    # there yet (or in the trash, or deleted), put in)
+    if _store is not None:
+        uid, f = int(user['id']), folder / id
+        before = node_of(db, uid, id)
+        try:
+            if before and _live(_store, before):
+                locked = _locked(f)
+                _store.ingest(uid, 'pdfcat', f, _name_of(f), type='application/pdf', locked=locked, about=_tag(id) if locked else None, replace=before)
+                # (locked now: its earlier versions in the clear go (ingest sees to it); its name stays as 2.0 has it, readable: that's what 2.0
+                # keeps beside it anyway. Saved from 2.1, it's locked with the content)
+            else:
+                copy_in(_store, db, uid, f)
+        except Exception as e:  # noqa: BLE001 (kept here all the same)
+            print(f'pdfcat: a bookshelf file not put in the storage ({id}): {e}')
     return {'id': id, 'bytes': size}
 
 
 @app.route.get('/files/{id}')
 def get_file(id: str, user, db):
     f = files_of(db, user['id']) / id
-    if not ID.match(id) or not f.is_file():
+    if not ID.match(id):
+        raise HTTPException(404, 'no such file')
+    # (as it is in the storage: saved again by 2.1, or from another app, the copy kept here is of before; that one only if it isn't there
+    # (in the trash, deleted, or the storage not started))
+    nid = node_of(db, user['id'], id)
+    if nid and _store is not None and _live(_store, nid):
+        try:
+            o = _store.object_of(_who(user), nid)
+            return StreamingResponse(_store.read(o), media_type='application/octet-stream', headers={'Cache-Control': 'private, no-cache', 'Content-Length': str(o['size'])})
+        except StoreError:
+            pass
+    if not f.is_file():
         raise HTTPException(404, 'no such file')
     return FileResponse(f, media_type='application/octet-stream', headers={'Cache-Control': 'private, no-cache'})
 
@@ -121,6 +291,8 @@ def delete_file(id: str, user, db):
     f = files_of(db, user['id']) / id
     f.unlink(missing_ok=True)
     f.with_name(f'{id}.about').unlink(missing_ok=True)
+    # (the file itself stays in the storage: the person's, maybe another app's too. It's deleted in dbcat)
+    db.run('delete from pdfcat_moved where account = ? and file_id = ?', int(user['id']), id)
     return {'ok': True}
 
 

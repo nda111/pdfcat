@@ -26,7 +26,7 @@ f1, locked = 'a' * 32, b'CCVAULT1' + os.urandom(64)
 assert c.put(f'/api/pdfcat/files/{f1}', content=b'%PDF-1.7 one').json() == {'id': f1, 'bytes': 12}
 assert c.get(f'/api/pdfcat/files/{f1}').content == b'%PDF-1.7 one'
 assert c.put(f'/api/pdfcat/files/{f1}', content=locked).status_code == 200 and c.get(f'/api/pdfcat/files/{f1}').content == locked
-assert c.get('/api/pdfcat/files').json() == {'files': [{'id': f1, 'bytes': len(locked), 'about': None}]}
+assert [{k: f[k] for k in ('id', 'bytes', 'about')} for f in c.get('/api/pdfcat/files').json()['files']] == [{'id': f1, 'bytes': len(locked), 'about': None}]
 # what's said of it: beside it, written over (no history of it kept); no file, no saying
 assert c.put(f'/api/pdfcat/files/{f1}/about', json={'name': '계약서.pdf'}).json() == {'ok': True}
 assert c.put(f'/api/pdfcat/files/{f1}/about', json={'sealedName': {'iv': 'x', 'data': 'y'}}).json() == {'ok': True}

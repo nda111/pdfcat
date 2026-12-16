@@ -13,6 +13,7 @@ import { KeyRound } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { tIn, t, type Lang } from './i18n'
+import { driveNow } from './drive'
 import { shelf } from './shelf'
 import { remove as removeSignature, useSignatures } from './signatures'
 
@@ -43,7 +44,8 @@ export function VaultForgotDialog({ onDeleteShelf }: { onDeleteShelf: (ids: stri
     if (!password) return setWrong(t('vaultForgotEmpty'))
     setBusy(true)
     // (what's locked, as it was before: after, none of it can be opened)
-    const files = shelf().filter((i) => i.locked && !i.coming).map((i) => i.id), signs = signatures.filter((s) => s.locked).map((s) => s.id)
+    // (those in My files are the person's, maybe another app's too: deleted in dbcat, not from here)
+    const files = driveNow() ? [] : shelf().filter((i) => i.locked && !i.coming).map((i) => i.id), signs = signatures.filter((s) => s.locked).map((s) => s.id)
     try { await resetVault(password) } catch (e) { setBusy(false); return setWrong(e instanceof VaultError ? t('vaultForgotWrong') : t('vaultFailed')) }
     if (deletes) {
       signs.forEach(removeSignature)
@@ -60,7 +62,7 @@ export function VaultForgotDialog({ onDeleteShelf }: { onDeleteShelf: (ids: stri
         </DialogHeader>
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (!busy) void go() }}>
           <PasswordInput text={{ show: t('passwordShow'), hide: t('passwordHide') }} id="vault-forgot-password" autoFocus autoComplete="current-password" aria-label={t('vaultForgotPassword')} placeholder={t('vaultForgotPassword')} value={password} onChange={(e) => { setPassword(e.target.value); setWrong('') }} />
-          <label className="flex cursor-pointer items-center gap-2 text-sm"><Checkbox id="vault-forgot-delete" checked={deletes} onCheckedChange={(v) => setDeletes(v === true)} /> {t('vaultForgotDelete')}</label>
+          <label className="flex cursor-pointer items-center gap-2 text-sm"><Checkbox id="vault-forgot-delete" checked={deletes} onCheckedChange={(v) => setDeletes(v === true)} /> {t(driveNow() ? 'vaultForgotDeleteSigns' : 'vaultForgotDelete')}</label>
           {wrong && <p id="vault-forgot-wrong" role="alert" className="text-destructive text-sm">{wrong}</p>}
           <DialogFooter className="mt-1">
             <Button type="button" variant="outline" onClick={close}>{t('cancel')}</Button>

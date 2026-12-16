@@ -1,6 +1,6 @@
 {
   "name": "@pdfcat/extension",
-  "version": "2.0.6",
+  "version": "2.1.0-dev.9",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -17,6 +17,6 @@
     "wxt": "^0.21.5"
   },
   "dependencies": {
-    "@corecat/extension": "https://github.com/nda111/corecat/releases/download/v1.5.1/corecat-extension-1.5.1.tgz"
+    "@corecat/extension": "file:../../../corecat/extension"
   }
 }

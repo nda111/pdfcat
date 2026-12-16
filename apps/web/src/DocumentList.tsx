@@ -8,16 +8,18 @@ import { COMMANDS } from './commands'
 import { isKey, isTyping } from '@corecat/ui/lib/keys'
 import { createDrag } from '@corecat/ui/lib/drag'
 import { useList, type ListTo } from '@corecat/ui/lib/list'
+import { boxing, useBoxing } from '@corecat/ui/lib/marquee'
 import { createSelection } from '@corecat/ui/lib/selection'
 import { fade, transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { Fading } from './Fading'
-import { BookOpenText, ChevronRight, Cloud, CloudOff, CloudUpload, Combine, LibraryBig, LockKeyhole, RefreshCw, CornerLeftUp, GitCompareArrows, FileText, FileX, Info, ListX, PencilLine, Plus, Printer, Save, Scissors, Share, ShieldCheck, X } from 'lucide-react'
+import { BookOpenText, ChevronRight, Cloud, CloudOff, CloudUpload, Combine, Copy, HardDrive, LibraryBig, LockKeyhole, RefreshCw, CornerLeftUp, GitCompareArrows, FileText, FileX, Info, ListX, PencilLine, Plus, Printer, Save, Scissors, Share, ShieldCheck, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode } from 'react'
 import { isDirty, treeRows, type Action, type OpenDocument, type State } from './documents'
 import { t } from './i18n'
 import { useAccount } from './account'
+import { useDrive } from './drive'
 import { movingOf, useShelf } from './shelf'
 import { Progress } from './ShelfDialog'
 
@@ -39,15 +41,16 @@ const INDENT = 18, LEAST = 4 // (px a level is set in: less, the more there are)
 // themselves are carried, see-through
 const picking = createSelection('documents'), carrying = createDrag<{ ids: string[] }>()
 
-type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onCompare: (before: OpenDocument, after: OpenDocument) => void; onView: (doc: OpenDocument) => void; onExport: (docs: OpenDocument[]) => void; onProperties: (doc: OpenDocument) => void; onLock: (doc: OpenDocument) => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void; /** its references checked; itself to cite, as BibTeX */ onReferences: (doc: OpenDocument) => void; onBibtex: (doc: OpenDocument) => void; onBibcat: (doc: OpenDocument) => void; /** the bookshelf (on the user's server): opened; documents put on it (locked or not); taken off it */ onShelf: () => void; onPutOnShelf: (docs: OpenDocument[], locked: boolean) => void; onOffShelf: (ids: string[]) => void; /** all the room there is (in a drawer) */ full?: number }
+type Props = { state: State; /** at the end of its head */ head: ReactNode; dispatch: Dispatch<Action>; onClose: (docs: OpenDocument[]) => void; onSave: (docs: OpenDocument[]) => void; onMerge: () => void; onCompare: (before: OpenDocument, after: OpenDocument) => void; onView: (doc: OpenDocument) => void; onExport: (docs: OpenDocument[]) => void; onProperties: (doc: OpenDocument) => void; onLock: (doc: OpenDocument) => void; onSplit: (doc: OpenDocument) => void; onPrint: (docs: OpenDocument[]) => void; onOpen: () => void; /** its references checked; itself to cite, as BibTeX */ onReferences: (doc: OpenDocument) => void; onBibtex: (doc: OpenDocument) => void; onBibcat: (doc: OpenDocument) => void; /** the bookshelf (on the user's server): opened; documents put on it (locked or not); taken off it */ onShelf: () => void; onPutOnShelf: (docs: OpenDocument[], locked: boolean) => void; onOffShelf: (ids: string[]) => void; /** (those in My files) a copy of each put elsewhere in it */ onCopy: (docs: OpenDocument[]) => void; /** all the room there is (in a drawer) */ full?: number }
 
 /**
  * The open documents as a tree: those split or extracted from one are under it. Clicked to show one, with Shift or Ctrl
  * several; dragged into order among those under the same one, or out from under it (dropped anywhere else, it stands by itself).
  * (Pages dragged here from the workspace: see there.)
  */
-export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onCompare, onView, onExport, onProperties, onLock, onSplit, onPrint, onOpen, onReferences, onBibtex, onBibcat, onShelf, onPutOnShelf, onOffShelf, full }: Props) {
+export function DocumentList({ state: { docs, shown, activeId }, head, dispatch, onClose, onSave, onMerge, onCompare, onView, onExport, onProperties, onLock, onSplit, onPrint, onOpen, onReferences, onBibtex, onBibcat, onShelf, onPutOnShelf, onOffShelf, onCopy, full }: Props) {
   const account = useAccount()
+  const drive = useDrive()
   useShelf() // (drawn again as a file's progress changes)
   const [renaming, setRenaming] = useState<string | null>(null)
   const area = useRef<ScrollAreaHandle>(null)
@@ -59,11 +62,25 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
     const now = picking.get()
     if (now.size !== shown.size || [...shown].some((id) => !now.has(id))) picking.set(shown, activeId)
   }, [shown, activeId])
-  useEffect(() => picking.subscribe(() => {
-    const now = picking.get()
-    if (now.size) dispatch({ type: 'showSet', ids: [...now], active: picking.cursor() })
-  }), [dispatch])
+  // (not while a box is drawn: the rows alone show what it covers, and the workspace goes there once, as it's let go of)
+  const before = useRef({ shown, activeId })
+  useEffect(() => { before.current = { shown, activeId } })
+  useEffect(() => {
+    const show = () => {
+      const now = picking.get()
+      if (now.size && !boxing.get()) dispatch({ type: 'showSet', ids: [...now], active: picking.cursor() })
+    }
+    const stops = [picking.subscribe(show), boxing.subscribe((how) => {
+      const now = picking.get(), was = before.current
+      if (how === 'drawing' || (now.size === was.shown.size && [...was.shown].every((id) => now.has(id)))) return
+      if (now.size) show()
+      else picking.set(was.shown, was.activeId) // (it covered none: those shown stay)
+    })]
+    return () => stops.forEach((stop) => stop())
+  }, [dispatch])
+  const drawing = useBoxing(), over = picking.use(), lit = drawing && over.size ? over : shown
   const moving = useList({
+    back: false, // (what's picked is what's shown, and there's always one: nothing for Back to let go of)
     drag: carrying, pick: picking, id: 'documents', keys: order, scroller: () => area.current?.element ?? null,
     // (those beside each other only: under one, or standing by themselves)
     payload: (ids) => { const under = new Set(ids.map((id) => docs.find((d) => d.id === id)?.parentId ?? null)); return under.size === 1 ? { ids } : null },
@@ -134,10 +151,12 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
         ...(there.length === 2 ? [{ label: t('compare'), icon: GitCompareArrows, shortcut: 'B', key: { key: 'b' }, run: () => onCompare(there[0]!, there[1]!) }] : []),
         ...(under.length ? [{ label: t('detach'), icon: CornerLeftUp, shortcut: 'U', key: { key: 'u' }, run: () => detach(under) }] : []),
       ],
-      // (the bookshelf, connected: put on it, or (those on it) taken off the server)
+      // (connected: put in My files on the user's server (dbcat's), where and whether locked asked in its popup; one that's there, copied elsewhere. It's deleted, renamed
+      // or locked in dbcat. An older server: put on its bookshelf, or taken off it)
       account ? [
-        ...(there.some((d) => !d.shelf) ? [{ label: t('shelfPutOn'), icon: CloudUpload, run: () => onPutOnShelf(there.filter((d) => !d.shelf), false) }, { label: t('shelfPutOnLocked'), icon: LockKeyhole, run: () => onPutOnShelf(there.filter((d) => !d.shelf), true) }] : []),
-        ...(which.some((d) => d.shelf) ? [{ label: t('shelfDelete'), icon: CloudOff, destructive: true, run: () => onOffShelf(which.flatMap((d) => d.shelf ?? [])) }] : []),
+        ...(there.some((d) => !d.shelf) ? [{ label: t(drive === false ? 'shelfPutOn' : 'driveSave'), icon: CloudUpload, run: () => onPutOnShelf(there.filter((d) => !d.shelf), false) }, ...(drive === false ? [{ label: t('shelfPutOnLocked'), icon: LockKeyhole, run: () => onPutOnShelf(there.filter((d) => !d.shelf), true) }] : [])] : []),
+        ...(drive !== false && there.some((d) => d.shelf) ? [{ label: t('driveCopyTo'), icon: Copy, run: () => onCopy(there.filter((d) => d.shelf)) }] : []),
+        ...(drive === false && which.some((d) => d.shelf) ? [{ label: t('shelfDelete'), icon: CloudOff, destructive: true, run: () => onOffShelf(which.flatMap((d) => d.shelf ?? [])) }] : []),
       ] : [],
       [
         ...(others.length ? [{ label: t('closeOthers'), icon: ListX, shortcut: 'Shift+D', key: { key: 'd', shift: true }, run: () => onClose(others) }] : []),
@@ -181,16 +200,16 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
             <div className="px-2 pt-1">
               <button type="button" id="shelf-open" onClick={onShelf} className={cn('group/row ease-out-soft text-foreground/75 hover:bg-accent hover:text-foreground my-px flex min-h-9 w-full items-center rounded-md pr-1.5 text-left transition-[color,background-color,box-shadow] duration-300 outline-none hover:duration-100')}>
                 <span className={cn('shrink-0', tree ? 'w-5' : 'w-2')} />
-                <span className="ml-1 grid size-4 shrink-0 place-items-center"><LibraryBig aria-hidden className="text-muted-foreground size-4" /></span>
-                <span className="min-w-0 flex-1 py-1 pl-2"><Fading>{t('shelf')}</Fading></span>
-                <span className="text-muted-foreground ml-1 grid size-6 shrink-0 place-items-center text-[11px] tabular-nums">{account.shelf.length || ''}</span>
+                <span className="ml-1 grid size-4 shrink-0 place-items-center">{drive === false ? <LibraryBig aria-hidden className="text-muted-foreground size-4" /> : <HardDrive aria-hidden className="text-muted-foreground size-4" />}</span>
+                <span className="min-w-0 flex-1 py-1 pl-2"><Fading>{t(drive === false ? 'shelf' : 'drive')}</Fading></span>
+                <span className="text-muted-foreground ml-1 grid size-6 shrink-0 place-items-center text-[11px] tabular-nums">{(drive === false && account.shelf.length) || ''}</span>
               </button>
             </div>
           )}
           <ul {...moving.props} ref={(el) => { list.current = el; moving.props.ref(el) }} onKeyDown={keys} role="tree" aria-label={t('documents')} data-own-keys="arrows" className="relative flex flex-col px-2 pt-1 outline-none">
             <AnimatePresence initial={false} mode="popLayout">
               {rows.map(({ doc, guides, children }) => {
-                const on = shown.has(doc.id)
+                const on = lit.has(doc.id)
                 const Icon = doc.missing ? FileX : doc.mergedFrom ? Combine : FileText
                 const about = doc.missing ? t('missing') : doc.mergedFrom && t('mergedFrom', { names: doc.mergedFrom.join(', ') })
                 return (
@@ -229,9 +248,9 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
                         <span className="ml-1 grid size-4 shrink-0 place-items-center *:[grid-area:1/1]">
                           {/* (on the bookshelf: a cloud on the icon, or while it's on its way, syncing; each easing in and out, as it's put on or taken off) */}
                           <AnimatePresence initial={false}>
-                            {doc.shelf && (movingOf(doc.shelf)
-                              ? <motion.span key="sync" data-syncing initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.base} className="relative z-1 size-[11px] translate-x-px translate-y-[3px] self-end justify-self-end"><Haloed icon={RefreshCw} label={t('shelfSyncing')} spin on={on && !doc.missing} /></motion.span>
-                              : <motion.span key="cloud" data-on-shelf initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.base} className="relative z-1 size-[11px] translate-x-px translate-y-[3px] self-end justify-self-end"><Haloed icon={Cloud} label={t('shelfOnServer')} on={on && !doc.missing} /></motion.span>)}
+                            {(doc.shelf || movingOf(doc.id)) && (movingOf(doc.shelf ?? doc.id)
+                              ? <motion.span key="sync" data-syncing initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.base} className="relative z-1 size-[11px] translate-x-px translate-y-[3px] self-end justify-self-end"><Haloed icon={RefreshCw} label={t(drive === false ? 'shelfSyncing' : 'driveSyncing')} spin on={on && !doc.missing} /></motion.span>
+                              : <motion.span key="cloud" data-on-shelf initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={transitions.base} className="relative z-1 size-[11px] translate-x-px translate-y-[3px] self-end justify-self-end"><Haloed icon={Cloud} label={t(drive === false ? 'shelfOnServer' : 'driveHere')} on={on && !doc.missing} /></motion.span>)}
                           </AnimatePresence>
                           <Icon
                             aria-hidden
@@ -280,7 +299,7 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
                         </span>
                       </div>
                     </ActionMenu>
-                    {doc.shelf && <Progress id={doc.shelf} />}
+                    {(doc.shelf || movingOf(doc.id)) && <Progress id={doc.shelf ?? doc.id} />}
                   </motion.li>
                 )
               })}

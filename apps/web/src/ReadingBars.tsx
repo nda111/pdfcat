@@ -1,8 +1,9 @@
+import { useDrive } from './drive'
 import { NO_EXTENSIONS } from './compact'
 import { ButtonMenu } from '@corecat/ui/components/button-menu'
 import { Button } from '@corecat/ui/components/button'
 import { Segmented } from '@corecat/ui/components/segmented'
-import { BookOpen, ChevronLeft, ChevronRight, File as OnePage, FileUp, LibraryBig, Link2, Moon, NotebookText, Plus, RotateCcw, RotateCw, Sun, SunDim } from 'lucide-react'
+import { BookOpen, ChevronLeft, ChevronRight, File as OnePage, FileUp, HardDrive, LibraryBig, Link2, Moon, NotebookText, Plus, RotateCcw, RotateCw, Sun, SunDim } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Fading } from './Fading'
 import type { OpenDocument } from './documents'
@@ -14,8 +15,9 @@ export type More = { file: () => void; address: () => void; shelf?: () => void }
 /** Another file beside what's read: one of this computer's, or one on the web */
 // (where the browser takes no extension, which reads one from the web, it's only one of the device's)
 export const OpenMore = ({ more, size, className }: { more: More; size: 'icon-xs' | 'icon-sm'; className?: string }) => {
-  // (in this order: a file, the bookshelf, an address; on a phone, no address: there's no extension there)
-  const items = [{ label: t('open'), icon: FileUp, shortcut: 'Ctrl+O', run: more.file }, ...(more.shelf ? [{ label: t('shelfOpenFrom'), icon: LibraryBig, run: more.shelf }] : []), ...(NO_EXTENSIONS ? [] : [{ label: t('address'), icon: Link2, focuses: true, run: more.address }])]
+  const drive = useDrive()
+  // (in this order: a file, My files on the server (an older one: its bookshelf), an address; on a phone, no address: there's no extension there)
+  const items = [{ label: t('open'), icon: FileUp, shortcut: 'Ctrl+O', run: more.file }, ...(more.shelf ? [{ label: t(drive === false ? 'shelfOpenFrom' : 'driveOpenFrom'), icon: drive === false ? LibraryBig : HardDrive, run: more.shelf }] : []), ...(NO_EXTENSIONS ? [] : [{ label: t('address'), icon: Link2, focuses: true, run: more.address }])]
   if (items.length === 1) return <Button variant="ghost" size={size} className={className} aria-label={t('open')} title={t('open')} onClick={more.file}><Plus /></Button>
   return (
     <ButtonMenu label={t('viewerTabOpen')} items={items}>

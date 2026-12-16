@@ -1,11 +1,12 @@
-import { still } from '@corecat/ui/lib/press'
+import { atEdge, still } from '@corecat/ui/lib/press'
 import { useEffect, useRef, type RefObject } from 'react'
 
 /**
  * The drawer, swept open from the left or shut to it: it goes along with the finger, and once that's lifted, opens or shuts by how fast it
  * went, or else by whether it's more than half out. (Moved by hand here, not laid out anew with each step.) Scrolling comes first: not if
  * the browser scrolls with the finger, if what it's on can scroll that way itself, if it's on what a finger draws on, or if it was held
- * a moment before it moved (then it's what's under it that's dragged).
+ * a moment before it moved (then it's what's under it that's dragged). Nor from the screen's very edge, where the system's Back is swiped in;
+ * and a touch the system takes over (touchcancel), or that a second finger joins, puts the drawer back as it was.
  */
 export function useDrawerSwipe({ on, open, box, shade, width, onOpen, onClose }: {
   on: boolean; open: boolean; box: RefObject<HTMLElement | null>; shade: RefObject<HTMLElement | null>; width: number; onOpen: () => void; onClose: () => void
@@ -45,11 +46,12 @@ export function useDrawerSwipe({ on, open, box, shade, width, onOpen, onClose }:
       // (not what a finger drags by itself: a slider, a field's text)
       if ((!open && still(e.target)) || (e.target as Element).closest?.('[data-slider], input, textarea, select')) return
       const x = e.touches[0]!.clientX, y = e.touches[0]!.clientY, now = performance.now()
+      if (atEdge(x)) return
       g = { x, y, t: now, target: e.target, owned: false, was: open, out: open ? latest.current.width : 0, v: 0, at: x, last: now }
     }
     const moved = (e: TouchEvent) => {
       if (!g) return
-      if (e.touches.length !== 1) return void (g = null)
+      if (e.touches.length !== 1) return off()
       const x = e.touches[0]!.clientX, y = e.touches[0]!.clientY, dx = x - g.x, dy = Math.abs(y - g.y), w = latest.current.width
       if (!g.owned) {
         if (!e.cancelable) return void (g = null) // (the browser's scrolling)
@@ -69,6 +71,11 @@ export function useDrawerSwipe({ on, open, box, shade, width, onOpen, onClose }:
       g.out = Math.max(0, Math.min(w, (g.was ? w : 0) + dx))
       show(g.out, true)
     }
+    /** Called off: back as it was */
+    const off = () => {
+      if (g?.owned) show(g.was ? latest.current.width : 0, false)
+      g = null
+    }
     const up = () => {
       const was = g
       g = null
@@ -81,12 +88,12 @@ export function useDrawerSwipe({ on, open, box, shade, width, onOpen, onClose }:
     window.addEventListener('touchstart', down, { passive: true, capture: true })
     window.addEventListener('touchmove', moved, { passive: false, capture: true })
     window.addEventListener('touchend', up, { passive: true, capture: true })
-    window.addEventListener('touchcancel', up, { passive: true, capture: true })
+    window.addEventListener('touchcancel', off, { passive: true, capture: true })
     return () => {
       window.removeEventListener('touchstart', down, { capture: true })
       window.removeEventListener('touchmove', moved, { capture: true })
       window.removeEventListener('touchend', up, { capture: true })
-      window.removeEventListener('touchcancel', up, { capture: true })
+      window.removeEventListener('touchcancel', off, { capture: true })
     }
   }, [on])
 }

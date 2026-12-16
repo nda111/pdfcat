@@ -2,6 +2,7 @@ import { Button } from '@corecat/ui/components/button'
 import { Segmented } from '@corecat/ui/components/segmented'
 import { SelectionFrame } from '@corecat/ui/components/selection-frame'
 import { isTyping } from '@corecat/ui/lib/keys'
+import { boxing } from '@corecat/ui/lib/marquee'
 import { Files, Frame, Maximize, Proportions, Ruler, Shrink, StickyNote } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
@@ -146,7 +147,7 @@ export function useCropping({ on, pages, onApply, onEnd }: Props) {
   useEffect(() => { latest.current = keys })
   useEffect(() => {
     if (!on) return
-    const listen = (e: KeyboardEvent) => latest.current(e)
+    const listen = (e: KeyboardEvent) => { if (!boxing.get()) latest.current(e) } // (while a box is drawn, Escape is the box's)
     window.addEventListener('keydown', listen, { capture: true })
     return () => window.removeEventListener('keydown', listen, { capture: true })
   }, [on])

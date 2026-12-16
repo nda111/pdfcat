@@ -8,6 +8,7 @@ import { isTyping } from '@corecat/ui/lib/keys'
 import { createDrag, type Point } from '@corecat/ui/lib/drag'
 import { useList, type DropKeys, type ListTo } from '@corecat/ui/lib/list'
 import { createSelection } from '@corecat/ui/lib/selection'
+import { startBoxing } from '@corecat/ui/lib/marquee'
 import { press } from '@corecat/ui/lib/press'
 import { useWheelZoom } from '@corecat/ui/lib/wheel-zoom'
 import { onFolding, roomToCome } from '@corecat/ui/lib/folding'
@@ -224,15 +225,21 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
     return before
   }
 
+  // While it's drawn, the pages it covers show it, here alone: they're selected, once, as it's let go of. (Selected as it went, what hangs on
+  // whether any is (the page view showing just those, the tools, the count below) came and went as the pointer wandered)
+  const [covered, setCovered] = useState<ReadonlySet<string> | null>(null)
+
   /** Dragging from beside a page: selects every page from where it starts to where it is, as with text, besides those selected */
   function dragRange(e: PointerEvent, click: () => void) {
     const from = content.current!.getBoundingClientRect()
     const startX = e.clientX - from.left, startY = e.clientY - from.top, start = placeAt(e.clientX, e.clientY)
     const all = shownDocs(latest.current).flatMap((d) => d.pages)
     const before = shownDocs(latest.current).flatMap((d) => [...d.selected])
-    let range = '', dropped = false
+    const { pointerId, pointerType } = e
+    let range = '', dropped = false, chosen: ReadonlySet<string> | null = null, drawn: ReturnType<typeof startBoxing> | undefined
     endPress.current = press(e, {
       scroller: area.current!.element, click,
+      start: () => { drawn = startBoxing(pointerType === 'mouse' ? pointerId : undefined) },
       move: ({ x, y }) => {
         const box = content.current!.getBoundingClientRect()
         const nowX = Math.max(0, Math.min(box.width, x - box.left)), nowY = Math.max(0, Math.min(box.height, y - box.top))
@@ -243,12 +250,14 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
         const end = placeAt(x, y), first = Math.floor(Math.min(start, end)), last = Math.ceil(Math.max(start, end))
         if (range === `${first}-${last}`) return
         range = `${first}-${last}`
-        dispatch({ type: 'selectThese', ids: new Set([...before, ...all.slice(first, last).map((p) => p.id)]) })
+        setCovered(chosen = new Set([...before, ...all.slice(first, last).map((p) => p.id)]))
       },
       drop: () => { dropped = true },
       end: () => {
         band.current?.style.removeProperty('display')
-        if (range && !dropped) dispatch({ type: 'selectThese', ids: new Set(before) }) // (called off)
+        if (dropped && chosen) dispatch({ type: 'selectThese', ids: new Set(chosen) }) // (called off: as it was)
+        setCovered(null)
+        drawn?.(!dropped)
       },
     })
   }
@@ -401,7 +410,7 @@ export function Workspace({ state, hidden, zoom, actionsFor, onLevel, dispatch, 
                           </AnimatePresence>
                         </header>
                         <Pages
-                          doc={doc} size={size} width={width} focusable={focusable} pointed={pointed} onMove={moved} carried={carriedFrom} onClick={clickedPage} onPress={pressPage} onCarry={carrying} area={() => content.current} scroller={() => area.current?.element ?? null} ref={(list) => { if (list) lists.current.set(doc.id, list); else lists.current.delete(doc.id) }} />
+                          doc={doc} size={size} width={width} focusable={focusable} pointed={pointed} covered={covered} onMove={moved} carried={carriedFrom} onClick={clickedPage} onPress={pressPage} onCarry={carrying} area={() => content.current} scroller={() => area.current?.element ?? null} ref={(list) => { if (list) lists.current.set(doc.id, list); else lists.current.delete(doc.id) }} />
                       </>
                     )}
                     </motion.div>
@@ -428,6 +437,8 @@ type PagesProps = {
   width: number
   focusable: string | null | undefined
   pointed: string | null
+  /** a box is being drawn: the pages that would be selected */
+  covered: ReadonlySet<string> | null
   onMove: PageMove
   onClick: (pageId: string, keys: { ctrl: boolean; shift: boolean }) => void
   carried: (pageId: string) => string[]
@@ -437,13 +448,14 @@ type PagesProps = {
   scroller: () => HTMLElement | null
 }
 
-function Pages({ ref, doc, size, width, focusable, pointed, onMove, carried, onClick, onPress, onCarry, area, scroller }: PagesProps) {
+function Pages({ ref, doc, size, width, focusable, pointed, covered, onMove, carried, onClick, onPress, onCarry, area, scroller }: PagesProps) {
   const g = gridLayout(doc.pages.length, size, width)
   const items = width ? doc.pages.map((page, i) => ({
     key: page.id, page, x: g.left + (i % g.columns) * g.stepX, y: TOP + Math.floor(i / g.columns) * g.stepY, width: g.cell, height: g.cell + LABEL,
   })) : []
-  const numbers = numbersOf(doc.pages)
+  const numbers = numbersOf(doc.pages), selected = covered ?? doc.selected
   const list = useList({
+    back: false, // (the pages selected are the app's: it sees to Back)
     drag: pageDrag, pick: pagePick, id: doc.id, keys: doc.pages.map((p) => p.id), axis: 'grid', box: false, copy: true,
     payload: (ids) => { onCarry(); return { ids } }, onMove, carried, click: (key, keys) => onClick(key, keys), places: () => items, area, scroller,
     label: (ids) => t('pageCount', { n: String(ids.length) }),
@@ -458,13 +470,13 @@ function Pages({ ref, doc, size, width, focusable, pointed, onMove, carried, onC
         ...list.item(page.id),
         // (carried by its sheet; a press beside it picks a range, the workspace's)
         onPointerDown: (e) => { if ((e.target as Element).closest('[data-sheet]')) { onPress(e, page.id); list.item(page.id).onPointerDown(e) } },
-        role: 'option', 'aria-selected': doc.selected.has(page.id), 'aria-label': t('page', { n: String(i + 1) }),
+        role: 'option', 'aria-selected': selected.has(page.id), 'aria-label': t('page', { n: String(i + 1) }),
         'aria-setsize': doc.pages.length, 'aria-posinset': i + 1, 'data-page': page.id, tabIndex: page.id === focusable ? 0 : -1,
         className: 'group cursor-default outline-none select-none',
       })}
     >
       {({ page }, i) => (
-        <PageThumb page={page} number={i + 1} {...numbers.get(page.id)} source={getSource(page.sourceId)!} size={g.cell} selected={doc.selected.has(page.id)} pointed={page.id === pointed} />
+        <PageThumb page={page} number={i + 1} {...numbers.get(page.id)} source={getSource(page.sourceId)!} size={g.cell} selected={selected.has(page.id)} pointed={page.id === pointed} />
       )}
     </GlideList>
   )

@@ -51,7 +51,10 @@ each. What pdfcat adds:
 - `vault.ts`, `VaultDialog.tsx`: the vault: a password of the user's own (not the account's, not a PDF's), scrypt to an AES-GCM key,
   asked each time something locked is opened or something is locked, and never kept (a locked document open keeps its key until it's
   closed, to be saved locked again). Locks signatures (`signatures.ts`) and bookshelf files.
-- `shelf.ts`, `ShelfDialog.tsx`: the bookshelf: PDFs on the user's server (`/api/pdfcat/files/<id>`, through the hub, with their
+- `drive.ts`, `DriveDialog.tsx`: the person's files on their server (corecat's storage, dbcat's My files): opened, saved back as a new
+  version (asked first if another was saved meanwhile), put in or copied (corecat's `pickFolder`). Which files are open is kept with the
+  session (`session.ts`).
+- `shelf.ts`, `ShelfDialog.tsx`: only with a server from before 2.1: the bookshelf: PDFs on the user's server (`/api/pdfcat/files/<id>`, through the hub, with their
   progress), each with its name and a small picture beside it (`/about`, written over: a mosaic of it in the clear when it's locked,
   `mosaic.ts`). `held.ts`: bookshelf documents with changes not saved when signed out, kept for that account and saved when it's back.
 - `bibcat.tsx`: works handed to bibcat the first way there is (`family.find('bibcat')`, asked to `add`), else bibcat's page.

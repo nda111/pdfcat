@@ -8,10 +8,11 @@ hub's address in localStorage 'pdfcat:hub' (src/hub.ts: only on localhost).
 - the account's data: this browser's pipelines taken to an account that has none; a signature kept on it locked with the vault (made then,
   its password asked twice): the server has it only locked
 - the bookshelf: a document put on it (its row marked, its file on the server), renamed and locked there (the server's file then
-  locked: 'CCVAULT1'), taken out of the list (the server's file stays), opened from it again, saved back, deleted from the server
+  locked: corecat's block lock, in the storage), taken out of the list (the server's file stays), opened from it again, saved back, deleted from the server
 - switching account (the server's page asks which), and disconnecting (asked once more, in place)
 - the first connect to an account that has data, this browser having its own: asked what to do with it (import: in the account)
 Build first (npm run build), then: uv run python tests/test_hub.py"""
+import re, sqlite3
 import json, os, pathlib, socket, subprocess, sys, tempfile, time, http.server, threading, functools, shutil
 import httpx
 from playwright.sync_api import expect
@@ -52,6 +53,7 @@ def add(user, body):
     new = [w for w in works if w.get('title') not in [h.get('title') for h in had]]
     there.write_text(json.dumps(had + new))
     return {{'ok': True, 'added': len(new)}}
+import corecat.core; corecat.core.API_PER_MINUTE = 5000  # (the test asks far more often than a person does)
 cfg = C.load({data!r}, port={SERVER}, hub_origins={HUB!r})
 uvicorn.run(create_app(cfg, apps=[pdfcat.app, bibcat]), host='127.0.0.1', port={SERVER}, log_level='warning')
 """
@@ -66,7 +68,11 @@ try:
     admin.post('/api/core/admin/users', json={'username': 'cat', 'password': PASSWORD}).raise_for_status()
 
     with editor() as ed:
-        page, ctx, picker, tabs = ed.use('page ctx picker tabs')
+        page, ctx, picker, tabs, shot = ed.use('page ctx picker tabs shot')
+        # (a server without the storage, to begin with: the bookshelf as 2.0 has it; with it, further down)
+        NO_STORE = re.compile(r'/api/pdfcat/store'); ctx.route(NO_STORE, lambda r: r.fulfill(status=404, content_type='application/json', body='{"detail": "Not Found"}', headers={'access-control-allow-origin': HUB, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': '*'}))
+        def db(sql, *args):
+            c = sqlite3.connect(next(pathlib.Path(data).glob('*.db')), timeout=20); c.execute(sql, args); c.commit(); c.close()
         # no hub here (localhost itself): web only, no Account button
         expect(page.get_by_role('button', name='정보')).to_be_visible(); expect(page.locator('#btn-account')).to_have_count(0)
         # told where the tests' hub is: the button, "Account", until connected
@@ -88,7 +94,7 @@ try:
         page.fill('#server', SRV); page.click('button'); sign_in('boss')
         expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); account.click()
         expect(page.locator('#account-name')).to_have_text('boss'); expect(page.locator('#account-server')).to_have_text(f'127.0.0.1:{SERVER}')
-        expect(dialog).to_contain_text('책장에 올린 것 말고는 문서가 이 브라우저에 그대로 있습니다'); page.keyboard.press('Escape'); expect(dialog).to_have_count(0)
+        expect(dialog).to_contain_text('dbcat에 저장한 것 말고는 문서가 이 브라우저에 그대로 있습니다'); page.keyboard.press('Escape'); expect(dialog).to_have_count(0)
 
         # a paper to bibcat: through the server (its plugin answers), no bibcat page opened
         picker.set_input_files(str(ROOT / 'tests/files/references.pdf')); expect(page.locator('[data-page]').first).to_be_visible(timeout=15_000)
@@ -124,8 +130,10 @@ try:
         page.locator('[data-kept] li[data-locked] button').first.click(); page.fill('#vault-password', 'nope'); page.click('#vault-go'); expect(page.locator('#vault-wrong')).to_be_visible()
         page.fill('#vault-password', 'v1'); page.click('#vault-go'); expect(page.locator('#vault')).to_have_count(0); expect(page.get_by_role('dialog')).to_have_count(0, timeout=10_000)  # (it's to be put on the page now: the signing dialog gone, as with one not locked)
 
-        # the bookshelf: a document put on it, from its menu
+        # the bookshelf, as a server without the storage has it still (pdfcat's plugin before 2.1: here its storage answers 404, as there):
+        # a document put on it, from its menu
         files = lambda: boss.get('/api/pdfcat/files').json()['files']
+        LOCK = b'CCVAULT1'  # (locked whole, as 2.0 does; in My files it's locked block by block: below)
         row = ed.tab('references.pdf'); row.click(button='right'); page.get_by_role('menuitem', name='책장에 올리기', exact=True).click()
         expect(page.get_by_text('references.pdf을(를) 책장에 올렸습니다')).to_be_visible(timeout=15_000); expect(tabs.locator('[data-on-shelf]')).to_have_count(1); assert len(files()) == 1, files()
         fid = files()[0]['id']; plain = boss.get(f'/api/pdfcat/files/{fid}').content; assert plain.startswith(b'%PDF'), plain[:8]
@@ -152,9 +160,11 @@ try:
         dropped.click(); page.keyboard.press('Delete'); expect(page.locator('#shelf-delete-sure')).to_be_focused(); page.keyboard.press('Enter'); expect(dropped).to_have_count(0, timeout=15_000)
         card.click(); shelf.get_by_role('button', name='보관함으로 잠그기').click(); page.fill('#vault-password', 'v1'); page.click('#vault-go')  # (the password asked each time)
         for _ in range(50):
-            if boss.get(f'/api/pdfcat/files/{fid}').content.startswith(b'CCVAULT1'): break
+            if boss.get(f'/api/pdfcat/files/{fid}').content.startswith(LOCK): break
             page.wait_for_timeout(200)
-        locked = boss.get(f'/api/pdfcat/files/{fid}').content; assert locked.startswith(b'CCVAULT1') and b'%PDF' not in locked, locked[:16]
+        locked = boss.get(f'/api/pdfcat/files/{fid}').content; assert locked.startswith(LOCK) and b'%PDF' not in locked, locked[:16]
+        # (and in My files (the plugin puts in what comes the 2.0 way): the same file, locked now, told what it's locked as)
+        node = files()[0]['node']; n = boss.get(f'/api/pdfcat/store/{node}').json(); assert n['locked'] and n['space'] == 'files' and n['about'] == f'file {fid}', n
         expect(card.get_by_label('잠김')).to_be_visible(); shelf.get_by_role('button', name='닫기').last.click(); expect(shelf).to_have_count(0)
         # taken out of the list only: the server's file stays; opened from the bookshelf again, marked
         ed.tab('references.pdf').click(button='right'); page.get_by_role('menuitem', name='목록에서 빼기').click(); expect(tabs.locator('[data-on-shelf]')).to_have_count(0); assert len(files()) == 1
@@ -165,13 +175,94 @@ try:
         for _ in range(50):
             if boss.get(f'/api/pdfcat/files/{fid}').content != locked: break
             page.wait_for_timeout(200)
-        again = boss.get(f'/api/pdfcat/files/{fid}').content; assert again != locked and again.startswith(b'CCVAULT1'), again[:16]
+        again = boss.get(f'/api/pdfcat/files/{fid}').content; assert again != locked and again.startswith(LOCK), again[:16]
         # deleted from the server, from the document's menu: no password needed; the copy here stays, this browser's own
         ed.tab('논문.pdf').click(button='right'); page.get_by_role('menuitem', name='서버에서 삭제').click(); expect(page.locator('#shelf-sure')).to_contain_text('되돌릴 수 없습니다'); page.click('#shelf-delete-sure')
         for _ in range(50):
             if not files(): break
             page.wait_for_timeout(200)
         assert not files(), files(); expect(tabs.locator('[data-on-shelf]')).to_have_count(0); expect(ed.tab('논문.pdf')).to_be_visible()
+        assert boss.get(f'/api/pdfcat/store/{node}').json()['trashed'] is None  # (only off the bookshelf: the file itself is the person's, in My files)
+
+        # ---- My files (dbcat's), a server with the storage: what pdfcat has in the bookshelf's place (the user's 85)
+        page.context.unroute(NO_STORE); page.reload(); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); page.wait_for_timeout(1000)
+        home_id = next(x['root']['id'] for x in boss.get('/api/pdfcat/store/spaces').json()['spaces'] if x['space'] == 'files')
+        def there(*folders):
+            at = home_id
+            for f in folders: at = next(n['id'] for n in boss.get(f'/api/pdfcat/store?folder={at}').json()['nodes'] if n['name'] == f)
+            return {n['name']: n for n in boss.get(f'/api/pdfcat/store?folder={at}').json()['nodes']}
+        def until(what, why='', secs=15):
+            for _ in range(secs * 5):
+                got = what()
+                if got: return got
+                page.wait_for_timeout(200)
+            raise AssertionError(why or got)
+        def turned():  # (the first page turned, picked if it isn't already (a click on one that is lets go of it), and saved)
+            first = page.locator('[data-page]').first
+            if first.get_attribute('aria-selected') != 'true': first.click()
+            page.keyboard.press(']'); page.wait_for_timeout(300); page.keyboard.press('Control+s')
+        content = lambda nid: boss.get(f'/api/pdfcat/store/{nid}/content').content
+        vers = lambda nid: len(boss.get(f'/api/pdfcat/store/{nid}/versions').json()['versions'])
+        # (the one locked the 2.0 way, whole (CCVAULT1), opened from My files: what it's locked as is the file's own)
+        # (what's open is there again after a reload: closed, for the empty page)
+        ed.tab('논문.pdf').click(button='right'); page.get_by_role('menuitem', name='닫기 D').click(); page.wait_for_timeout(500)
+        if page.get_by_role('dialog').count(): page.get_by_role('dialog').get_by_role('button', name=re.compile('저장 안|저장하지')).click()
+        page.click('#shelf-empty'); drive = page.locator('#drive'); expect(drive).to_be_visible(); rows = drive.locator('[data-list] [data-key]')
+        drive.get_by_text('AppData', exact=True).dblclick(); drive.get_by_text('pdfcat', exact=True).last.dblclick(); expect(rows).to_have_count(2, timeout=10_000); shot(page, 'drive')
+        drive.get_by_text('references.pdf').dblclick(); page.fill('#vault-password', 'v1'); page.click('#vault-go'); expect(drive).to_have_count(0); expect(tabs.locator('[data-on-shelf]')).to_have_count(1, timeout=15_000)
+        # saved back: a new version of the same file, locked as it was (block by block now, its name with it)
+        turned(); until(lambda: content(node).startswith(b'CCBLK001'))
+        n = boss.get(f'/api/pdfcat/store/{node}').json(); assert n['locked'] and n['name_locked'] and n['about'] == 'drive' and vers(node) >= 1, n
+        # (the page loaded again: it's the same file's still; its key isn't kept, so the vault's password is asked as it's saved)
+        was = content(node); page.wait_for_timeout(800); page.reload(); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); page.wait_for_timeout(1200); turned()
+        page.fill('#vault-password', 'v1'); page.click('#vault-go'); until(lambda: content(node) != was); assert content(node).startswith(b'CCBLK001')
+        # (a copy of a locked one is locked too, its key asked for if it isn't here)
+        page.wait_for_timeout(500); page.reload(); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); page.wait_for_timeout(1200); tabs.locator('[data-tab]').first.click(button='right'); page.get_by_role('menuitem', name='dbcat에 사본 저장…').click(); page.click('#drive-pick-ok'); page.fill('#vault-password', 'v1'); page.click('#vault-go')
+        twin = until(lambda: [x for x in there('AppData', 'pdfcat').values() if x['locked'] and x['id'] != node])[0]; assert twin['name_locked'] and content(twin['id']).startswith(b'CCBLK001'); copied = twin['id']
+        # a document put in, from its menu: where, and what it's called, asked in the popup every app has
+        picker.set_input_files(str(ROOT / 'tests/files/codes.pdf')); ed.tab('codes.pdf').click(button='right'); page.get_by_role('menuitem', name='dbcat에 저장…', exact=True).click()
+        ask = page.locator('#drive-pick'); expect(page.locator('#drive-pick-name')).to_have_value('codes.pdf'); page.fill('#drive-pick-name', '코드.pdf'); page.click('#drive-pick-ok'); expect(ask).to_have_count(0)
+        mine = until(lambda: there('AppData', 'pdfcat').get('코드.pdf')); expect(tabs.locator('[data-tab]').filter(has_text='코드.pdf').locator('[data-on-shelf]')).to_have_count(1); assert content(mine['id']).startswith(b'%PDF')
+        # (changed elsewhere meanwhile (bibcat, another browser): asked, not saved over in silence; saved over, that one stays among its versions)
+        def elsewhere(data):
+            h = __import__('hashlib').sha256(data).hexdigest(); u = boss.post('/api/pdfcat/store/uploads', json={'replace': mine['id'], 'name': '', 'size': len(data), 'type': 'application/pdf', 'blocks': [[h, len(data)]], 'sha256': h}).json()
+            for b in u['missing']: boss.put(f"/api/pdfcat/store/uploads/{u['upload']}/blocks/{b}", content=data).raise_for_status()
+            boss.post(f"/api/pdfcat/store/uploads/{u['upload']}/done", json={}).raise_for_status()
+        turn = lambda: (ed.tab('코드.pdf').click(), page.wait_for_timeout(500), turned())
+        elsewhere(b'%PDF-1.7 theirs'); turn(); clash = page.locator('#drive-clash'); expect(clash).to_contain_text('코드.pdf이(가) 다른 곳에서 바뀌었습니다', timeout=15_000); assert content(mine['id']) == b'%PDF-1.7 theirs'; shot(page, 'drive-clash')
+        before = vers(mine['id']); page.click('#drive-over'); until(lambda: content(mine['id']) != b'%PDF-1.7 theirs'); assert vers(mine['id']) == before + 1
+        # (or saved as a copy: the file as it was elsewhere stays)
+        page.wait_for_timeout(500); elsewhere(b'%PDF-1.7 theirs again'); turn(); expect(clash).to_be_visible(timeout=15_000); page.click('#drive-copy'); expect(page.locator('#drive-pick-name')).to_have_value('코드 (사본).pdf'); page.click('#drive-pick-ok')
+        until(lambda: there('AppData', 'pdfcat').get('코드 (사본).pdf')); assert content(mine['id']) == b'%PDF-1.7 theirs again'
+        # (in the trash in dbcat: told, and a copy offered; nothing of pdfcat's brings it back or loses the changes)
+        db('update store_nodes set trashed = 1 where id = ?', mine['id']); turn(); expect(clash).to_contain_text('dbcat에 없습니다', timeout=15_000); clash.get_by_role('button', name='취소').click(); db('update store_nodes set trashed = null where id = ?', mine['id'])
+        # one of the person's files handed over by another app's page (bibcat, a reference's PDF, with the file's node): read in a viewer, and
+        # from there to the editor, where a save is a new version of that same file. An older copy handed: asked, not saved over in silence
+        other = there('AppData', 'pdfcat')['놓은.pdf']['id']; was = content(other); n = vers(other)
+        ctx.route('http://paper.csw.localhost/**', lambda r: r.fulfill(status=200, content_type='text/html', body='<title>paper</title>'))
+        HANDS = '''([url, node, bytes]) => { const id = crypto.randomUUID ? crypto.randomUUID() : 'a1-' + Date.now(), blob = new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), win = open(url + '#view/' + id, '_blank')
+          addEventListener('message', (e) => { if (e.source === win && e.data?.type === 'want' && e.data.id === id) { win.postMessage({ type: 'coming', id }, '*'); win.postMessage({ type: 'given', id, file: { blob, name: '논문.pdf', saved: true, node } }, '*') } }) }'''
+        paper = ctx.new_page(); paper.goto('http://paper.csw.localhost/')
+        def hand(data_):
+            with ctx.expect_page() as made: paper.evaluate(HANDS, [home.split('#')[0], other, list(data_)])
+            v = made.value; expect(v.get_by_role('textbox', name='쪽')).to_be_visible(timeout=15_000)
+            until(lambda: v.evaluate('''() => new Promise((r) => { const q = indexedDB.databases(); q.then(async (all) => { for (const d of all) { const db = await new Promise((y) => { const o = indexedDB.open(d.name); o.onsuccess = () => y(o.result) }); if (db.objectStoreNames.contains('session')) { const got = await new Promise((y) => { const g = db.transaction('session').objectStore('session').get('drive'); g.onsuccess = () => y(g.result) }); if (JSON.stringify(got ?? '').includes(%s)) { db.close(); return r(true) } } db.close() } r(false) }) })''' % json.dumps(other)), 'the viewer not linked')
+            return v
+        v = hand(was); v.get_by_role('button', name='편집기에서 열기').click(); mine2 = tabs.locator('[data-tab]').filter(has_text='논문.pdf'); expect(mine2.locator('[data-on-shelf]')).to_have_count(1, timeout=15_000); v.close()
+        page.bring_to_front(); mine2.locator('[data-name]').click(); page.wait_for_timeout(500); turned(); until(lambda: content(other) != was, 'not saved to the file handed'); assert vers(other) == n + 1 and '논문.pdf' not in there('AppData', 'pdfcat')
+        ed.close('논문.pdf') if hasattr(ed, 'close') else None
+        v = hand(was); now = content(other); v.get_by_role('button', name='편집기에서 열기').click(); page.bring_to_front(); expect(mine2).to_have_count(2, timeout=15_000); page.wait_for_timeout(1500); mine2.last.locator('[data-name]').click(); page.wait_for_timeout(500); turned()
+        expect(clash).to_contain_text('다른 곳에서 바뀌었습니다', timeout=15_000); assert content(other) == now; clash.get_by_role('button', name='취소').click(); v.close(); paper.close()
+
+        # put in locked: its content and its name, with the vault
+        picker.set_input_files(str(ROOT / 'tests/files/codes.pdf')); ed.tab('codes.pdf').click(button='right'); page.get_by_role('menuitem', name='dbcat에 저장…', exact=True).click(); ask.get_by_text('보관함으로 잠그기').click(); shot(page, 'drive-save'); page.click('#drive-pick-ok'); page.fill('#vault-password', 'v1'); page.click('#vault-go')
+        sealed = until(lambda: [x for n, x in there('AppData', 'pdfcat').items() if x['locked'] and x['id'] not in (node, copied)]); assert sealed[0]['name_locked'] and content(sealed[0]['id']).startswith(b'CCBLK001')
+        # (no way here to delete one: that's dbcat's)
+        ed.tab('코드.pdf').click(button='right'); expect(page.get_by_role('menuitem', name='서버에서 삭제')).to_have_count(0); expect(page.get_by_role('menuitem', name='dbcat에 사본 저장…')).to_be_visible(); page.keyboard.press('Escape'); page.wait_for_timeout(400)
+        # (changes not saved, as the account's signed out further down: a locked one's (its key here: saved once with it), and 코드.pdf's, which
+        # was changed elsewhere meanwhile)
+        tabs.locator('[data-tab]').filter(has_text='references.pdf').locator('[data-name]').click(); page.wait_for_timeout(500); was = content(node); turned(); page.fill('#vault-password', 'v1'); page.click('#vault-go'); until(lambda: content(node) != was)
+        page.wait_for_timeout(800); page.keyboard.press(']'); page.wait_for_timeout(800); was = content(node); ed.problems[:] = [m for m in ed.problems if 'status of 409' not in m]  # (the server's no to saving over what changed, as it should)
 
         # the vault's password forgotten (from the signatures, where one's locked): started anew with the account's password, what was
         # locked deleted too; the next lock makes a new vault
@@ -193,23 +284,70 @@ try:
         # disconnected: asked once more (corecat's ConfirmHost); then "Account" again, for every app
         account.click(); page.wait_for_selector('#account-disconnect', state='visible'); page.click('#account-disconnect'); expect(page.locator('#confirm')).to_contain_text('연결을 끊을까요')
         page.click('#confirm-ok'); expect(page.locator('#account-connect')).to_be_visible(timeout=15_000)
-        page.keyboard.press('Escape'); expect(account).to_have_text('계정')
+        page.click('#account-close'); expect(page.locator('#account')).to_have_count(0); expect(account).to_have_text('계정')
 
         # connected again to boss (who has data), with a pipeline made here meanwhile: asked; imported, it's in boss's account
         page.evaluate("localStorage.setItem('pdfcat:workflows', JSON.stringify([{ id: 'p-own', name: '내 파이프라인', steps: [] }, { id: 'p-two', name: '두 번째', steps: [] }]))")
         # (the account's dialog closed first: a press while it's closing is swallowed)
         expect(page.locator('#account')).to_have_count(0); account.click(); page.wait_for_selector('#account-connect', state='visible'); page.click('#account-connect'); page.wait_for_url(lambda u: u.startswith(f'{HUB}/connect/')); page.wait_for_load_state('load')
         page.fill('#server', SRV); page.click('button'); page.wait_for_url(lambda u: u.startswith(SRV), timeout=15_000)
+        expect(page.get_by_text('다른 계정으로 로그인').or_(page.locator('#username')).first).to_be_visible(timeout=15_000)
         if page.get_by_text('다른 계정으로 로그인').count(): page.get_by_text('boss').first.click()
         else: page.wait_for_selector('#username', state='visible'); page.fill('#username', 'boss'); page.fill('#password', PASSWORD); page.keyboard.press('Enter')
         page.wait_for_url(lambda u: u.startswith(home.split('#')[0]) or u.startswith(f'{SRV}/connect?'), timeout=15_000)
         if page.url.startswith(SRV): page.wait_for_selector('#go', state='visible'); page.click('#go'); page.wait_for_url(lambda u: u.startswith(home.split('#')[0]), timeout=15_000)
         first = page.locator('#first-connect'); expect(first).to_contain_text('파이프라인 2개', timeout=15_000)
         expect(first.locator('input[value="import"]')).to_be_checked(); page.click('#first-connect label:has(input[value="import"])'); page.click('#choice-ok'); expect(first).to_have_count(0)  # (import, picked at first: recommended)
+        # (what wasn't saved in My files as boss was signed out, saved now: the locked one a new version of it, locked all the same; the one
+        # changed elsewhere, a file of its own beside it, that one left as it is)
+        until(lambda: content(node) != was, 'the locked one not saved'); assert content(node)[:8] in (b'CCVAULT1', b'CCBLK001') and boss.get(f'/api/pdfcat/store/{node}').json()['name_locked']
+        until(lambda: [n for n in there('AppData', 'pdfcat') if n.startswith('코드 (2)')], 'the changed one not saved beside'); assert content(mine['id']) == b'%PDF-1.7 theirs again'
+        # (and the older copy handed over, its question answered with no: beside too. Both there before what comes next is counted)
+        until(lambda: [n for n in there('AppData', 'pdfcat') if n.startswith('논문')], 'the older copy not saved beside')
+        ed.problems[:] = [m for m in ed.problems if 'status of 409' not in m]  # (its no to saving over what changed, as it should)
         for _ in range(50):
             if '두 번째' in state(): break
             page.wait_for_timeout(200)
         assert '두 번째' in state(), state()[:400]
+
+        # the account switched in another app's tab while this one's open, with changes not saved to a locked file and to one that isn't (the
+        # person isn't asked anything here, and this page still has the key): put aside for boss, nothing of them cat's, and saved when boss is back
+        app2 = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(ROOT / 'apps/web/dist'))); threading.Thread(target=app2.serve_forever, daemon=True).start()
+        ids = {x['id'] for x in there('AppData', 'pdfcat').values()}
+        for name, locked in (('잠글 것.pdf', True), ('그냥 것.pdf', False)):
+            picker.set_input_files([{'name': name, 'mimeType': 'application/pdf', 'buffer': (ROOT / 'tests/files/codes.pdf').read_bytes()}]); expect(ed.tab(name)).to_be_visible(timeout=15_000); page.wait_for_timeout(500)
+            ed.tab(name).click(button='right'); page.get_by_role('menuitem', name='dbcat에 저장…', exact=True).click()
+            if locked: ask.get_by_text('보관함으로 잠그기').click()
+            page.click('#drive-pick-ok')
+            if locked:
+                # (a new vault's, the one before started anew above: typed twice)
+                page.fill('#vault-password', 'v9'); page.fill('#vault-again', 'v9')
+                page.click('#vault-go')
+            expect(tabs.locator('[data-tab]').filter(has_text=name).locator('[data-on-shelf]')).to_have_count(1, timeout=15_000)
+        new = [x for x in there('AppData', 'pdfcat').values() if x['id'] not in ids]; plain_id, = [x['id'] for x in new if not x['locked']]; locked_id, = [x['id'] for x in new if x['locked']]
+        for name in ('잠글 것.pdf', '그냥 것.pdf'):
+            tabs.locator('[data-tab]').filter(has_text=name).locator('[data-name]').click(); page.wait_for_timeout(500); first_page = page.locator('[data-page]').first
+            if first_page.get_attribute('aria-selected') != 'true': first_page.click()
+            page.keyboard.press(']'); page.wait_for_timeout(500)
+        old = {i: (content(i), vers(i)) for i in (locked_id, plain_id)}
+        tab2 = ctx.new_page(); at2 = f'http://localhost:{app2.server_port}/'; tab2.goto(at2); account2 = tab2.locator('#btn-account'); expect(account2).to_have_attribute('aria-label', 'boss', timeout=15_000)
+        def switch(name):
+            tab2.wait_for_timeout(800)
+            if tab2.locator('#first-connect').count(): tab2.keyboard.press('Escape')
+            account2.click(); tab2.wait_for_selector('#account-switch', state='visible'); tab2.wait_for_timeout(400); tab2.click('#account-switch'); tab2.wait_for_url(lambda u: u.startswith(SRV), timeout=15_000)
+            other_ = tab2.get_by_text('다른 계정으로 로그인'); expect(other_).to_be_visible(timeout=15_000); had = tab2.get_by_text(name, exact=True)
+            if had.count(): had.first.click()
+            else: other_.click(); tab2.wait_for_selector('#username', state='visible'); tab2.fill('#username', name); tab2.fill('#password', PASSWORD); tab2.keyboard.press('Enter')
+            tab2.wait_for_url(lambda u: u.startswith(at2) or u.startswith(f'{SRV}/connect?'), timeout=15_000)
+            if tab2.url.startswith(SRV): tab2.wait_for_selector('#go', state='visible'); tab2.click('#go'); tab2.wait_for_url(lambda u: u.startswith(at2), timeout=15_000)
+            expect(account2).to_have_attribute('aria-label', name, timeout=15_000)
+        switch('cat'); expect(account).to_have_attribute('aria-label', 'cat', timeout=15_000); expect(tabs.locator('[data-tab]').filter(has_text='것.pdf')).to_have_count(0, timeout=15_000); page.wait_for_timeout(1500)
+        expect(page.get_by_text('보관하지 못했습니다')).to_have_count(0); assert {i: (content(i), vers(i)) for i in old} == old
+        catc = httpx.Client(base_url=SRV); catc.post('/api/core/login', json={'username': 'cat', 'password': PASSWORD}).raise_for_status(); assert '것.pdf' not in catc.get('/api/pdfcat/store/search', params={'q': '것'}).text
+        switch('boss'); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000)
+        for i in old: until(lambda: content(i) != old[i][0], 'changes lost by a switch in another tab')
+        assert content(locked_id)[:8] in (b'CCVAULT1', b'CCBLK001') and boss.get(f'/api/pdfcat/store/{locked_id}').json()['name_locked']
+        tab2.close(); app2.shutdown()
         # (the hub's iframe and the server's pages ask for what a test hub and server haven't: their 404s, in the console, aren't pdfcat's)
         ed.problems[:] = [m for m in ed.problems if not m.startswith('Failed to load resource: the server responded with a status of 404')]
 finally:

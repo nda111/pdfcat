@@ -1,0 +1,171 @@
+"""pdfcat 2.1's plugin and the one drive (pdfcat's 80, 85), on a data folder made the 2.0 way: files kept in pdfcat/<account>/ with their
+`about` (a plain PDF, one locked by pdfcat 2.0 (CCVAULT1), one with no about), for two accounts.
+- The server started again over it: each is in the account's My files, in AppData/pdfcat, once (names from the about, locked ones marked
+  locked and what they were locked as told, bytes as they were); one that's in My files already is that one. The files here and their
+  about left as they are (copied, not moved).
+- Started a third time: nothing copied again. One that failed is tried again at the next start (resumed).
+- The 2.0 routes never harm a file: read as it is in the storage now; sent the 2.0 way, a new version of the same file (the same node,
+  still another app's too); deleted the 2.0 way, only pdfcat's record goes, the file stays where it is. Nothing ever goes to the trash.
+- Files an earlier 2.1 dev build had in pdfcat's own space (apps/pdfcat), moved into My files by corecat and merged: the records follow.
+Run: uv run python tests/test_mover.py"""
+import json, os, pathlib, shutil, tempfile, time
+for flag in ('CORECAT_NO_UPDATES', 'CORECAT_NO_DIALOG', 'CORECAT_NO_TAILSCALE', 'CORECAT_NO_MDNS'): os.environ.setdefault(flag, '1')
+from fastapi.testclient import TestClient
+from corecat import config as C
+from corecat.server import create_app
+import pdfcat_server.plugin as plugin
+
+data = tempfile.mkdtemp(prefix='pdfcat-mover-')
+PDF = b'%PDF-1.7\n' + b'x' * 300_000 + b'\n%%EOF\n'           # (a few blocks' worth)
+LOCKED = b'CCVAULT1' + os.urandom(200_000)                       # (pdfcat 2.0's whole-file lock)
+f_plain, f_locked, f_bare, f_cat = 'a' * 32, 'b' * 32, 'c' * 32, 'd' * 32
+
+
+def server():
+    plugin._store = None
+    c = TestClient(create_app(C.load(data)), follow_redirects=False, client=('127.0.0.1', 50000))
+    return c
+
+
+def signed_in(c, who):
+    s = TestClient(c.app, follow_redirects=False, client=('127.0.0.1', 50000 + len(who)))
+    assert s.post('/api/core/login', json={'username': who, 'password': 'correct horse'}).status_code == 200
+    return s
+
+
+def moved(c, n, within=30):
+    """The rows of what's been copied, once there are n (the copying runs in a thread as the server starts)"""
+    db = c.app.state.corecat.db if hasattr(c.app.state, 'corecat') else plugin.app.core.db
+    for _ in range(within * 10):
+        rows = db.q('select account, file_id, node from pdfcat_moved order by account, file_id')
+        if len(rows) >= n and plugin._store is not None:
+            return [dict(r) for r in rows]
+        time.sleep(0.1)
+    raise AssertionError(f'{len(rows)} copied, not {n}')
+
+
+def space(s, *folders):
+    """What's in a folder of the account's My files (names from its top), files and folders: name -> node"""
+    at = next(x['root']['id'] for x in s.get('/api/pdfcat/store/spaces').json()['spaces'] if x['space'] == 'files')
+    for f in folders:
+        at = next(n['id'] for n in s.get(f'/api/pdfcat/store?folder={at}').json()['nodes'] if n['kind'] == 'folder' and n['name'] == f)
+    return {n['name']: n for n in s.get(f'/api/pdfcat/store?folder={at}').json()['nodes']}
+
+
+def trashed():
+    return [r['id'] for r in plugin.app.core.db.q('select id from store_nodes where trashed is not null')]
+
+
+# ---- 2.0: the files kept the old way
+c = server()
+c.post('/api/core/setup', json={'username': 'boss', 'password': 'correct horse'})
+c.post('/api/core/admin/users', json={'username': 'cat', 'password': 'correct horse'})
+boss, cat = signed_in(c, 'boss'), signed_in(c, 'cat')
+plugin._store = None  # (2.0's server: no storage to copy into as files come)
+for f, b in ((f_plain, PDF), (f_locked, LOCKED), (f_bare, PDF[:1000])):
+    assert boss.put(f'/api/pdfcat/files/{f}', content=b).status_code == 200
+assert boss.put(f'/api/pdfcat/files/{f_plain}/about', json={'name': '계약서.pdf', 'thumb': 'data:image/png;base64,AA=='}).status_code == 200
+assert boss.put(f'/api/pdfcat/files/{f_locked}/about', json={'name': '비밀.pdf', 'mosaic': 'data:image/png;base64,AA=='}).status_code == 200
+assert cat.put(f'/api/pdfcat/files/{f_cat}', content=PDF).status_code == 200
+assert cat.put(f'/api/pdfcat/files/{f_cat}/about', json={'name': 'cat.pdf'}).status_code == 200
+boss_id = boss.get('/api/core/me').json()['id']
+folder = pathlib.Path(data) / 'pdfcat' / str(boss_id)
+before = {p.name: p.read_bytes() for p in folder.iterdir()}
+# (one copy failing at the next start: tried again at the one after)
+ingest = None
+
+# ---- 2.1, first start: copied in
+import corecat.storage.store as S
+real = S.Store.ingest
+def flaky(self, uid, app, src, name, **kw):
+    if pathlib.Path(src).name == f_bare:
+        raise S.StoreError(500, 'a disk that hiccuped')
+    return real(self, uid, app, src, name, **kw)
+S.Store.ingest = flaky
+c = server(); rows = moved(c, 3)
+S.Store.ingest = real
+boss, cat = signed_in(c, 'boss'), signed_in(c, 'cat')
+assert len(rows) == 3 and f_bare not in [r['file_id'] for r in rows], rows
+mine = space(boss, 'AppData', 'pdfcat')
+assert set(mine) == {'계약서.pdf', '비밀.pdf'}, mine
+assert boss.get(f"/api/pdfcat/store/{mine['계약서.pdf']['id']}/content").content == PDF
+assert mine['비밀.pdf']['locked'] and boss.get(f"/api/pdfcat/store/{mine['비밀.pdf']['id']}/content").content == LOCKED
+assert boss.get(f"/api/pdfcat/store/{mine['비밀.pdf']['id']}").json()['about'] == f'file {f_locked}'  # (for any app to open it)
+assert set(space(cat, 'AppData', 'pdfcat')) == {'cat.pdf'}
+# (copied, not moved: the files here and their about as they were)
+assert {p.name: p.read_bytes() for p in folder.iterdir()} == before
+
+# ---- second start: the one that failed copied now, nothing else again
+c = server(); rows = moved(c, 4)
+boss = signed_in(c, 'boss')
+mine = space(boss, 'AppData', 'pdfcat')
+assert set(mine) == {'계약서.pdf', '비밀.pdf', f'{f_bare}.pdf'}, mine  # (no about: named by its id)
+assert len(space(boss, 'AppData', 'pdfcat')) == 3
+# ---- third start: nothing new
+c = server(); rows = moved(c, 4); time.sleep(1.5)
+boss = signed_in(c, 'boss')
+assert len(space(boss, 'AppData', 'pdfcat')) == 3 and len(plugin.app.core.db.q('select * from pdfcat_moved')) == 4
+
+# ---- the 2.0 routes
+listed = {f['id']: f for f in boss.get('/api/pdfcat/files').json()['files']}
+assert listed[f_plain]['node'] == mine['계약서.pdf']['id'] and listed[f_plain]['about']['name'] == '계약서.pdf'
+assert boss.get(f'/api/pdfcat/files/{f_plain}').content == PDF  # (kept here: as before)
+# (one 2.1 put in the storage only, and told which node it is)
+up = boss.post('/api/pdfcat/store/uploads', json={'name': '새것.pdf', 'size': 4, 'type': 'application/pdf', 'blocks': [[__import__('hashlib').sha256(b'%PDF').hexdigest(), 4]], 'sha256': __import__('hashlib').sha256(b'%PDF').hexdigest(), 'conflict': 'rename'}).json()
+for h in up['missing']: assert boss.put(f"/api/pdfcat/store/uploads/{up['upload']}/blocks/{h}", content=b'%PDF').status_code == 200
+new = boss.post(f"/api/pdfcat/store/uploads/{up['upload']}/done", json={}).json()
+f_new = 'e' * 32
+assert boss.put(f'/api/pdfcat/files/{f_new}/node', json={'node': new['id']}).json() == {'ok': True}
+assert signed_in(c, 'cat').put(f'/api/pdfcat/files/{f_new}/node', json={'node': new['id']}).status_code in (403, 404)  # (another's node: not theirs to name)
+assert boss.put(f'/api/pdfcat/files/{f_new}/about', json={'name': '새것.pdf'}).json() == {'ok': True}
+listed = {f['id']: f for f in boss.get('/api/pdfcat/files').json()['files']}
+assert listed[f_new]['node'] == new['id'] and listed[f_new]['about'] == {'name': '새것.pdf'}
+assert boss.get(f'/api/pdfcat/files/{f_new}').content == b'%PDF'  # (from the storage)
+# (sent the 2.0 way after it was copied, with bibcat using it too: a new version of the same file, bibcat's as it was)
+nid, db, store = listed[f_plain]['node'], plugin.app.core.db, plugin._store
+db.run("insert into store_grants (node, app, mode, at) values (?, 'bibcat', 'read', 1)", nid)
+assert boss.put(f'/api/pdfcat/files/{f_plain}', content=PDF + b'more').status_code == 200
+now = {f['id']: f for f in boss.get('/api/pdfcat/files').json()['files']}[f_plain]['node']
+assert now == nid and boss.get(f'/api/pdfcat/store/{nid}/content').content == PDF + b'more' and not trashed()
+assert len(boss.get(f'/api/pdfcat/store/{nid}/versions').json()['versions']) >= 1 and db.one("select 1 from store_grants where node = ? and app = 'bibcat'", nid)
+# (saved again by a 2.1 page: an older page reads that, not the copy kept here)
+store.ingest(boss_id, 'pdfcat', PDF + b'newer', 'x.pdf', type='application/pdf', replace=nid)
+assert boss.get(f'/api/pdfcat/files/{f_plain}').content == PDF + b'newer'
+# (locked the 2.0 way: what it was in the clear isn't left on the server as an earlier version)
+assert boss.put(f'/api/pdfcat/files/{f_plain}', content=LOCKED + b'2').status_code == 200
+vs = db.q('select o.locked from store_versions v join store_objects o on o.id = v.object where v.node = ?', nid)
+assert boss.get(f'/api/pdfcat/store/{nid}').json()['locked'] and all(v['locked'] for v in vs), [dict(v) for v in vs]
+# (a new one from a 2.0 page: the file first, its name after; called by its name in My files, and by what the person calls it from then on)
+f_late = 'f' * 32
+assert boss.put(f'/api/pdfcat/files/{f_late}', content=PDF + b'late').status_code == 200 and f'{f_late}.pdf' in space(boss, 'AppData', 'pdfcat')
+assert boss.put(f'/api/pdfcat/files/{f_late}/about', json={'name': '늦은 이름.pdf'}).status_code == 200 and '늦은 이름.pdf' in space(boss, 'AppData', 'pdfcat')
+assert boss.put(f'/api/pdfcat/files/{f_late}/about', json={'name': '책장에서 바꾼 이름.pdf'}).status_code == 200 and '늦은 이름.pdf' in space(boss, 'AppData', 'pdfcat')
+# (deleted the 2.0 way: pdfcat's record goes, the files stay)
+for f, n in ((f_new, new['id']), (f_plain, nid)):
+    assert boss.delete(f'/api/pdfcat/files/{f}').json() == {'ok': True} and boss.get(f'/api/pdfcat/files/{f}').status_code == 404
+    assert f not in [x['id'] for x in boss.get('/api/pdfcat/files').json()['files']] and store.node(n)['trashed'] is None
+assert not trashed()
+shutil.rmtree(data, ignore_errors=True)
+
+# ---- from the dev server's data: an earlier 2.1 build's files in apps/pdfcat, one of them in My files too; corecat moves them, and the
+# records follow the one that was merged away
+data = tempfile.mkdtemp(prefix='pdfcat-mover-')
+plugin.app.picks = False
+c = server(); c.post('/api/core/setup', json={'username': 'boss', 'password': 'correct horse'}); boss = signed_in(c, 'boss'); time.sleep(0.5)
+for f, b in ((f_plain, PDF), (f_locked, LOCKED)): assert boss.put(f'/api/pdfcat/files/{f}', content=b).status_code == 200
+db = plugin.app.core.db; was = {r['file_id']: r['node'] for r in db.q('select * from pdfcat_moved')}
+assert {plugin._store.node(n)['space'] for n in was.values()} == {'apps/pdfcat'}, was
+root = plugin._store.root(1, 'files'); o = plugin._store.node(was[f_plain])['object']
+db.run("insert into store_nodes (id, account, space, parent, kind, name, name_locked, object, made, changed) values ('mine0', 1, 'files', ?, 'file', '내 것.pdf', 0, ?, 1, 1)", root['id'], o)
+plugin.app.picks = True
+c = server(); boss = signed_in(c, 'boss')
+for _ in range(100):
+    now = {r['file_id']: r['node'] for r in plugin.app.core.db.q('select * from pdfcat_moved')}
+    if now.get(f_plain) == 'mine0': break
+    time.sleep(0.1)
+assert now == {f_plain: 'mine0', f_locked: was[f_locked]}, (was, now)
+assert boss.get(f'/api/pdfcat/files/{f_plain}').content == PDF and boss.get(f'/api/pdfcat/files/{f_locked}').content == LOCKED
+assert boss.get(f'/api/pdfcat/store/{was[f_locked]}').json()['about'] == f'file {f_locked}' and not trashed()
+assert boss.delete(f'/api/pdfcat/files/{f_plain}').json() == {'ok': True} and plugin._store.node('mine0')['trashed'] is None
+shutil.rmtree(data, ignore_errors=True)
+print('all passed')

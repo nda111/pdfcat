@@ -9,6 +9,7 @@ import { Input } from '@corecat/ui/components/input'
 import { ScrollArea } from '@corecat/ui/components/scroll-area'
 import { createDrag } from '@corecat/ui/lib/drag'
 import { useList, useListBox } from '@corecat/ui/lib/list'
+import { useSettled } from '@corecat/ui/lib/marquee'
 import { createSelection } from '@corecat/ui/lib/selection'
 import { ActionMenu, type MenuItem } from '@corecat/ui/components/action-menu'
 import { DialogFooter, DialogHeader } from '@corecat/ui/components/dialog'
@@ -74,7 +75,7 @@ function ShelfList({ keys, onOpen, children }: { keys: string[]; onOpen: (id: st
 }
 
 export function ShelfDialog({ open, onClose, onOpen, onDelete }: Props) {
-  const items = useShelf(), chosen = picked.use(), [renaming, setRenaming] = useState<string | null>(null), [name, setName] = useState(''), input = useRef<HTMLInputElement>(null)
+  const items = useShelf(), chosen = useSettled(picked.use()) /* (the buttons stay as they were while a box is drawn) */, [renaming, setRenaming] = useState<string | null>(null), [name, setName] = useState(''), input = useRef<HTMLInputElement>(null)
   const [deleting, setDeleting] = useState<string[] | null>(null), [over, setOver] = useState(false)
   const these = items.filter((i) => chosen.has(i.id)), one = these.length === 1 ? these[0]! : null
   useEffect(() => { if (!open) { picked.clear(); setRenaming(null) } }, [open])

@@ -12,9 +12,9 @@ import { isTyping } from '@corecat/ui/lib/keys'
 import { usePixels } from '@corecat/ui/lib/pixels'
 import { press } from '@corecat/ui/lib/press'
 import { useWheelZoom } from '@corecat/ui/lib/wheel-zoom'
-import { easeOutSoft, fade, transitions } from '@corecat/ui/motion'
+import { easeOutSoft, fade, stillNow, transitions } from '@corecat/ui/motion'
 import { Copy, ExternalLink, Highlighter, Info, Link2, MoveHorizontal, MoveVertical, Scaling, Search, Strikethrough, Underline } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
+import { animate, AnimatePresence, motion, motionValue, type MotionValue } from 'motion/react'
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
 import { useOcrReview } from './OcrReview'
@@ -49,7 +49,7 @@ import { askUnread, mayBeUnread, useUnread } from './pdf/unread'
 import { formatRanges } from './ranges'
 import { selectTo } from './text-selection'
 import { useTurnAgain } from './TurnAgain'
-import { isCompact, useCompact } from './compact'
+import { isCompact, useCompact, useHeld } from './compact'
 
 const PREVIEW_ZOOM = { min: 10, max: 400 }
 /** How far from the middle the pages were moved sideways, the last time: where they are when they're shown again */
@@ -109,7 +109,22 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
   const compact = useCompact(), [small] = useState(isCompact), kept = small ? 'small' : VIEWING ? 'view' : 'preview'
   const [fitTo, setFitTo] = useKept<Fit>(`${kept}-fit`, VIEWING && !small ? 'free' : 'width')
   const [free, setFree] = useKept<number>(`${kept}-scale`, 100)
+  const FADE = 200 // (ms: the page view fading in or out over the page grid, on a small screen)
   const pill = compact ? 0 : PILL
+  // On a small screen the page view is over the page grid, the whole of it: it fades in over it, and out before it's gone (the user's
+  // 82, 11; 84, 7: laid over it, not beside it, which left the grid no width, and nothing to be seen through it), rather than being there
+  // or not at once. (`fadedIn`: seen; `kept`: still there while it fades out, as it was)
+  const wanted = layout !== 'workspace'
+  const [staying, setStaying] = useState(wanted), [fadedIn, setFadedIn] = useState(wanted), lastLayout = useRef(layout)
+  if (wanted) lastLayout.current = layout
+  useEffect(() => {
+    if (!compact) { setStaying(wanted); setFadedIn(wanted); return }
+    if (wanted) { setStaying(true); const f = requestAnimationFrame(() => requestAnimationFrame(() => setFadedIn(true))); return () => cancelAnimationFrame(f) }
+    setFadedIn(false)
+    const t = setTimeout(() => setStaying(false), FADE)
+    return () => clearTimeout(t)
+  }, [wanted, compact])
+  const shownLayout = compact && !wanted && staying ? lastLayout.current : layout
   const [fitted, setFitted] = useState(100) // what the fit comes to, for the page in the middle
   const zoom = fitTo === 'free' ? free : fitted
   const setZoom = (to: number) => {
@@ -169,6 +184,7 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
     asked.current++
     setTarget(null)
   }
+  useHeld(!!target?.open, close)
   const links: LinkHandlers = {
     onCode: (code) => { const url = addressIn(code.text); if (url) onLink(url); else onCode(code) },
     onFollow: (link, from, source, at) => (link.url ? (doiOf(link.url) ? void lookAt(link, from, source, at) : onLink(link.url)) : void look(link, from, source, at, true)),
@@ -236,7 +252,7 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
     <>
       <SidePanel
         id="preview" side="right" title={t('preview')} heading={reading ? docs[0]?.name : heading} head={reading?.head ?? <ChangingText text={heading} />}
-        width={{ initial: room / 2, min: 240, max: Math.max(240, room - 280) }} open={layout !== 'workspace'} full={layout === 'view' ? room : undefined} raised instant={compact} className="bg-muted"
+        width={{ initial: room / 2, min: 240, max: Math.max(240, room - 280) }} open={compact ? wanted || staying : wanted} full={shownLayout === 'view' ? room : undefined} raised instant={compact} className={cn('bg-muted', compact && 'absolute inset-y-0 right-0 z-10 transition-opacity duration-200 ease-out', compact && !fadedIn && 'pointer-events-none opacity-0')}
         // (the room what's at the end of it takes up: see below)
         actions={(width) => <span aria-hidden className="shrink-0" style={{ width: pill + (layout === 'view' ? 8 + controlsWidth(levelFor(width, docs.length, 90, 0, 140), docs.length) : 0) }} />}
         // What's at the end of the heads is there once, over them: with another layout, each goes from where it was to where it's to be
@@ -528,6 +544,60 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
 
   // Dragged from its text, that's selected
   // With the space bar held, they're moved by hand, up and down and sideways, whatever the tool is
+  // ←/→: a page at a time (the user's 83): to the next page's (or two pages side by side: the next pair's) top, or back to this one's
+  // if it's begun, else the one before, at the zoom shown. Gliding, presses adding up as it goes; at the first or last, a bounce. In the
+  // editor with the grid beside it, only once the page view was the last pressed (the grid's own ←/→ otherwise); not while typing, nor
+  // in a dialog or a menu. Zoomed wider than the view, sideways instead
+  // (the user's, 2026-12-15): the rest of a wide page is seen so, and Ctrl+←/→ goes by page, as it does at any zoom
+  const pressedHere = useRef(false), aim = useRef<number | null>(null), side = useRef({ to: 0, time: 0 }), glide = useRef<{ stop: () => void } | null>(null), pos = useRef<MotionValue<number> | null>(null)
+  useEffect(() => {
+    const listening = new AbortController(), on = { signal: listening.signal, capture: true }
+    // (a press anywhere, or another way to a page (a reveal: below), takes over from the glide)
+    const stop = () => { glide.current?.stop(); glide.current = null; aim.current = null }
+    window.addEventListener('pointerdown', (e) => { stop(); pressedHere.current = !!frame.current?.contains(e.target as Node) }, on)
+    window.addEventListener('keydown', (e) => {
+      const way = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0, target = e.target as Element
+      if (!way || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || isTyping(target) || target.closest?.('[role=dialog], [role=menu], [role=listbox][aria-orientation=horizontal], [role=tablist], [contenteditable]')) return
+      const own = target.closest?.('[data-own-keys]'), here = !!frame.current && (frame.current.contains(target) || (target === document.body && (alone || pressedHere.current)))
+      if (!here || (own && own !== frame.current)) return
+      const element = area.current?.element
+      if (!element) return
+      e.preventDefault()
+      e.stopPropagation()
+      const wide = element.scrollWidth - element.clientWidth
+      if (wide > 2 && !e.ctrlKey) {
+        // (a press while it's still moving goes on from where that one was to end)
+        stop()
+        const from = performance.now() - side.current.time < 400 ? side.current.to : element.scrollLeft, to = Math.max(0, Math.min(wide, from + way * Math.max(40, element.clientWidth * 0.15)))
+        side.current = { to, time: performance.now() }
+        element.scrollTo({ left: to, behavior: stillNow() ? 'instant' : 'smooth' })
+        return
+      }
+      // (each row's top: a page's, or two side by side, once)
+      const tops = [...new Set(latest.current.filter((i) => i.page).map((i) => i.y))].sort((a, b) => a - b), at = (y: number) => Math.max(0, Math.min(element.scrollHeight - element.clientHeight, y - 8))
+      if (!tops.length) return
+      const now = glide.current && aim.current !== null ? aim.current : element.scrollTop
+      const here2 = tops.findLastIndex((y) => at(y) <= now + 2)
+      let next = way > 0 ? here2 + 1 : at(tops[Math.max(0, here2)]!) < now - 2 ? here2 : here2 - 1
+      if (next < 0 || next >= tops.length || (way > 0 && at(tops[next]!) <= now + 2)) {
+        area.current!.feel.bounce(way < 0 ? -1 : 1)
+        return
+      }
+      next = Math.max(0, Math.min(tops.length - 1, next))
+      const to = at(tops[next]!)
+      if (stillNow()) { element.scrollTop = to; return }
+      aim.current = to
+      // (on from where it is and as fast as it goes, a press while it's gliding: not begun again)
+      if (!glide.current || !pos.current) { pos.current = motionValue(element.scrollTop); pos.current.on('change', (v) => { element.scrollTop = v }) }
+      glide.current?.stop()
+      glide.current = animate(pos.current, to, { type: 'spring', stiffness: 260, damping: 34, restDelta: 0.5, onComplete: () => { glide.current = null; aim.current = null } })
+    }, on)
+    // (scrolled by other means meanwhile: that's where it goes on from)
+    area.current?.element.addEventListener('wheel', stop, { signal: listening.signal, passive: true })
+    return () => { listening.abort(); stop() }
+  }, [alone])
+  useEffect(() => { glide.current?.stop(); glide.current = null; aim.current = null }, [reveal])
+
   const [hand, setHand] = useState<'ready' | 'held' | null>(null), moved = useRef(false)
   useEffect(() => {
     const listening = new AbortController(), on = { signal: listening.signal, capture: true }

@@ -81,6 +81,21 @@ with editor() as ed:
     o.reload(); o.wait_for_timeout(4000); expect(offer).to_have_count(0); o.close()
     # (what's in a file tells it, not its name)
     f = Viewer(ctx.new_page()); f.v.goto(f'{home}#view'); f.picker.set_input_files([file('이름이 다름.pdf', make_pdf(9))]); f.at(6); expect(f.v.get_by_text('6 페이지부터 이어서 봅니다')).to_be_visible()
+    # (←/→: a page at a time, gliding; quick presses add up; at the last, nowhere further; the user's 83)
+    f.v.mouse.click(640, 400); f.v.wait_for_timeout(300); f.v.keyboard.press('ArrowLeft'); f.v.wait_for_timeout(900); f.at(5); f.v.keyboard.press('ArrowRight'); f.v.keyboard.press('ArrowRight'); f.v.wait_for_timeout(1200); f.at(7)
+    f.v.keyboard.press('ArrowRight'); f.v.keyboard.press('ArrowRight'); f.v.keyboard.press('ArrowRight'); f.v.wait_for_timeout(1500); f.at(9)
+    # (zoomed wider than the view: sideways, the page the same; and back to fitting, by page again)
+    LEFT = "() => { const e = [...document.querySelectorAll('*')].find((x) => x.querySelector('[data-preview]') && ['auto', 'scroll'].includes(getComputedStyle(x).overflowY) && x.clientHeight > 200 && x.scrollHeight > x.clientHeight); return [Math.round(e.scrollLeft), e.scrollWidth - e.clientWidth, Math.round(e.scrollTop)] }"
+    def wheel(dy):
+        for _ in range(8): f.v.evaluate("(dy) => document.elementFromPoint(640, 400).dispatchEvent(new WheelEvent('wheel', { deltaY: dy, ctrlKey: true, clientX: 640, clientY: 400, bubbles: true, cancelable: true }))", dy); f.v.wait_for_timeout(80)
+    wheel(-60)
+    f.v.wait_for_timeout(700); was = f.v.evaluate(LEFT); assert was[1] > 100, was
+    f.v.keyboard.press('ArrowLeft'); f.v.wait_for_timeout(700); left = f.v.evaluate(LEFT); assert left[0] < was[0] - 30 and left[2] == was[2], (was, left)
+    f.v.keyboard.press('ArrowRight'); f.v.keyboard.press('ArrowRight'); f.v.wait_for_timeout(700); right = f.v.evaluate(LEFT); assert right[0] > was[0] + 30 and right[2] == was[2], (was, right)
+    f.v.keyboard.press('Control+ArrowLeft'); f.v.wait_for_timeout(1200); turned = f.v.evaluate(LEFT); assert turned[2] < right[2] - 100 and turned[1] > 100, (right, turned)  # (Ctrl: by page, zoomed or not)
+    wheel(60); f.v.wait_for_timeout(700); back = f.v.evaluate(LEFT); assert back[1] <= 2, (turned, back)
+    # (to this page's top, if it's begun, and from there to the one before)
+    f.v.keyboard.press('ArrowLeft'); f.v.wait_for_timeout(900); f.v.keyboard.press('ArrowLeft'); f.v.wait_for_timeout(900); last = f.v.evaluate(LEFT); assert last[2] < back[2] - 100, (back, last)
 
     # compared with a file that's asked for
     e.v.bring_to_front(); e.v.locator('[data-other]').set_input_files(file('예전.pdf', make_pdf(8))); expect(e.v.locator('[data-compared="1"]')).to_be_visible(); e.v.keyboard.press('Escape')

@@ -6,6 +6,7 @@ import { cn } from 'cn'
 import { CaseSensitive, ChevronDown, ChevronUp, WholeWord, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useHeld } from './compact'
 import type { Page } from './documents'
 import { t } from './i18n'
 import { useKept } from './kept'
@@ -106,6 +107,7 @@ export function useFinding({ pages, onOpen, onShow }: Props) {
     setOpen(false)
     seen.current = ''
   }
+  useHeld(open, close)
   const byPage = useMemo(() => {
     const map = new Map<string, Match[]>()
     for (const m of matches) map.set(m.pageId, [...(map.get(m.pageId) ?? []), m])

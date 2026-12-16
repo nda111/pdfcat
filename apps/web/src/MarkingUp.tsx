@@ -6,7 +6,8 @@ import { Slider } from '@corecat/ui/components/slider'
 import { Widest } from '@corecat/ui/components/widest'
 import { tryColor } from '@corecat/ui/lib/color'
 import { isTyping, keyOf } from '@corecat/ui/lib/keys'
-import { press } from '@corecat/ui/lib/press'
+import { boxing } from '@corecat/ui/lib/marquee'
+import { onlyClickOn, press } from '@corecat/ui/lib/press'
 import { easeOutSoft, fade } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { Copy, Magnet, SplinePointer, Scissors, Eraser, Highlighter, MessageSquare, Minus, MousePointer2, MoveDiagonal, MoveHorizontal, MoveUpRight, PaintBucket, PenTool, Pencil, Signature, Spline, SquareSplitHorizontal, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Strikethrough, TextCursorInput, Trash2, Type, Underline, Waypoints, WrapText, CircleDot, ListChecks, PenLine, SquareCheck, SquareChevronDown } from 'lucide-react'
@@ -37,7 +38,7 @@ import { store } from './store'
 import { selectedIn } from './text-selection'
 import { useToolSteps, useUndoKeys } from './tool-steps'
 import { NoteWriter, TextWriter } from './Writers'
-import { usePhone } from './compact'
+import { useHeld, usePhone } from './compact'
 
 export type MarkupTool = 'select' | 'pen' | 'highlight' | 'underline' | 'strike' | 'ink' | 'note' | 'text' | 'line' | 'arrow' | 'shape' | 'picture' | 'field'
 type Icon = ComponentType<{ className?: string }>
@@ -306,6 +307,12 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     if (on && w.isNew) pick(page, next.id)
   }
 
+  // (Back, on a phone or a tablet: one at a time, before the tool itself. A note being written sees to its own.)
+  useHeld(chosen.length > 0, () => { settle(); setPath(null); setPicked(null) })
+  useHeld(!!path, () => setPath(null))
+  useHeld(!!bending, () => endBending())
+  useHeld(!!written, () => finish())
+
   /** The shapes picked, made one */
   async function join(how: Joining | 'divide') {
     const some = chosen.filter((m): m is Shaped => m.kind === 'shape' && m.contours.every((c) => c.closed)).map((m) => unturned(m, pagePicked ? sizeOf(pagePicked) : { width: 1, height: 1 })), page = pagePicked, [first] = some
@@ -497,7 +504,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
   useEffect(() => { latest.current = { keys, onSelection, settle, finish, copy, paste, arrive } })
   useEffect(() => {
     if (!on) return
-    const listen = (e: KeyboardEvent) => latest.current.keys(e)
+    const listen = (e: KeyboardEvent) => { if (!boxing.get()) latest.current.keys(e) } // (while a box is drawn, Escape is the box's)
     const copying = (e: ClipboardEvent) => latest.current.copy(e), pasting = (e: ClipboardEvent) => void latest.current.paste(e)
     window.addEventListener('keydown', listen, { capture: true })
     document.addEventListener('copy', copying)
@@ -565,6 +572,9 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     })
   }
 
+  /** What's opened as a finger comes down is under it as it lifts: the click that makes isn't for that (a note's Done, a signature kept). (What
+   *  press() tells of as a click sees to it itself) */
+  const tapStays = (e: PointerEvent) => { if (e.pointerType === 'touch') { const { target } = e; window.addEventListener('pointerup', () => onlyClickOn(target), { once: true, capture: true }) } }
   /** Drawing on a page */
   function down(e: PointerEvent, page: Page) {
     if (e.button !== 0 || !on || picks || isOnText(tool)) return
@@ -573,7 +583,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     if (writing) return finish()
     const whole = wholeOf(e), place = (x: number, y: number) => placeIn(whole.getBoundingClientRect(), page)(x, y), from = place(e.clientX, e.clientY), sheet = sizeOf(page), base = common(tool), { width, size, align, fill } = styleOf(tool)
     if (tool === 'picture') {
-      if (!stamp) return setMaking(true)
+      if (!stamp) return tapStays(e), setMaking(true)
       // (clicked, it's as wide as a signature is, its middle there; dragged, from there to there)
       const turn = quarters(page.rotation), shown = turn % 2 ? { width: sheet.height, height: sheet.width } : sheet, start = pointFrom(from, -page.rotation), ratio = stamp.height / stamp.width
       const put_ = (wide: number, middle: Point): Markup => { const w = wide / shown.width, h = (wide * ratio) / shown.height; return { ...base, opacity: 1, kind: 'picture', picture: stamp, way: turn, box: turnedBack({ left: middle[0] - w / 2, top: middle[1] - h / 2, width: w, height: h }, page.rotation) } }
@@ -617,7 +627,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
       })
       return
     }
-    if (tool === 'note') return write(page, { ...base, kind: 'note', at: from, text: '' }, { x: e.clientX, y: e.clientY }, true)
+    if (tool === 'note') return tapStays(e), write(page, { ...base, kind: 'note', at: from, text: '' }, { x: e.clientX, y: e.clientY }, true)
     if (tool === 'pen') {
       // (the pen: clicked, a corner; dragged, a point with handles that far out, as smooth on both sides. Its first point clicked again, it's closed, a shape; its last, it ends)
       const b = bending?.pageId === page.id && bending.curved ? bending : null, last = b?.nodes.at(-1)?.at, at = last && e.shiftKey ? even(last, from, page, true) : from

@@ -31,7 +31,7 @@ It straightens scans, corrects OCR and checks every reference, and does the ever
 Open as many PDFs as you like, side by side. pdfcat reads, organizes, marks up and converts them, and does the things most PDF
 tools can't: it lays crooked scans level, reads the text in them so you can correct it, and checks every reference in a paper against
 the literature. It's free, needs no account, and keeps your files in your browser (or, connected to your own CSW Studio server, the
-ones you choose on your bookshelf, in all your browsers).
+ones you save to your files there, in all your browsers).
 
 It's one of the CSW Studio family: [tabcat](https://github.com/nda111/tabcat) keeps your browser's tabs,
 [bibcat](https://github.com/nda111/bibcat) keeps your papers, and [hubcat](https://hubcat.ghyeok.com) is the server they share.
@@ -97,7 +97,7 @@ run on many files at once.
 Everything happens in your browser: files are opened, changed and saved on your computer, and never uploaded. There are three
 exceptions, all when you ask for them. Checking references sends the titles, first authors, DOIs and arXiv numbers of the references
 you pick to look them up. What text recognition needs (about 20 MB) is fetched from pdfcat's own site the first time you agree to it.
-Connected to your own CSW Studio server, pdfcat keeps your pipelines, signatures and the PDFs you put on your bookshelf there (below);
+Connected to your own CSW Studio server, pdfcat keeps your pipelines, signatures and the PDFs you save to your files there (below);
 your other documents don't go there. The [privacy statement](https://pdfcat.ghyeok.com/privacy.html) has the details.
 
 ## Your own server
@@ -106,9 +106,9 @@ Connect pdfcat to your own CSW Studio server ([hubcat](https://hubcat.ghyeok.com
 *Connect*. The same connection serves tabcat and bibcat in this browser. It adds:
 
 - **One account** for the CSW Studio apps, and your **pipelines and signatures in every browser** you connect.
-- **The bookshelf**: the PDFs you choose, kept on your server to open in any browser (at the top of the document list, and in the
-  viewer). A document opened from it saves back there.
-- **Your vault password**: lock signatures and bookshelf files with it, and they're locked in your browser before they go, so your
+- **Your files (dbcat)**: open and save PDFs among your files on your server, the same files in every CSW Studio app (at the top of the
+  document list, and in the viewer). A document opened from there is saved back as a new version of the same file.
+- **Your vault password**: lock signatures and files with it, and they're locked in your browser before they go, so your
   server can't read them. One vault password serves all your CSW Studio apps; change it, or start it anew, on your account's page.
 - **The apps reaching each other**: adding a paper or its references to bibcat goes through your server, and other apps can open a PDF
   in pdfcat.

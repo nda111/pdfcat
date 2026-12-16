@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from './i18n'
 import { Logo } from './icons'
+import { SideHead } from '@corecat/ui/components/app-sidebar'
 import { useDrawerSwipe } from './swipe'
 
 /** How wide it is: most of a phone's width, with some of what's under it still seen */
@@ -47,7 +48,8 @@ export function Drawer<T extends string>({ open, onOpen, onClose, tab, tabs, onT
         className="bg-muted ease-out-soft fixed inset-y-0 left-0 z-50 flex flex-col shadow-xl outline-none transition-transform duration-250 will-change-transform"
       >
         <div className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
-          <Logo className="text-primary size-7 shrink-0" />
+          {/* (as every app's sidebar's head (corecat's SideHead); beside the tabs, when there are two, the logo alone) */}
+          {tabs.length > 1 ? <Logo className="text-primary size-7 shrink-0" /> : <SideHead className="px-1" logo={<Logo />} name="pdfcat" />}
           <div role="tablist" className="ml-1 flex min-w-0 flex-1 gap-1">
             {tabs.length > 1 && tabs.map(({ value, label }) => (
               <button
