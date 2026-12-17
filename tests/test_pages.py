@@ -133,14 +133,14 @@ with editor() as ed:
 
     # its name: from the file; changed, it's so in the list, and for the file saved; undone as any change
     def rename(old, new):
-        box = page.get_by_role('textbox', name='이름 수정'); expect(box).to_have_value(old)
+        box = page.get_by_role('textbox', name='이름 바꾸기'); expect(box).to_have_value(old)
         box.click(); assert page.evaluate('getSelection().toString()') == old; page.keyboard.type(new); page.keyboard.press('Enter')
     rename('보고서.pdf', '새 이름')
     expect(tabs.locator('[data-tab]').nth(1)).to_contain_text('새 이름')
     with page.expect_download() as d: button('저장').click()
     assert d.value.suggested_filename == '새 이름.pdf'
     page.keyboard.press('Control+z'); expect(tabs.locator('[data-tab]').nth(1)).to_contain_text('보고서.pdf')
-    page.get_by_role('textbox', name='이름 수정').click()
+    page.get_by_role('textbox', name='이름 바꾸기').click()
     page.keyboard.type('x'); page.keyboard.press('Delete'); page.keyboard.press('Escape')  # (typed, then dropped; no page deleted)
     expect(tabs.locator('[data-tab]').nth(1)).to_contain_text('보고서.pdf'); order(*'AEBC')
 

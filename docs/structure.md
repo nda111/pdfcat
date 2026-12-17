@@ -57,6 +57,7 @@ each. What pdfcat adds:
 - `shelf.ts`, `ShelfDialog.tsx`: the bookshelf, only with a server that has no storage (before 2.1; `drive.ts`'s `hasDrive()` asks):
   PDFs on the user's server (`/api/pdfcat/files/<id>`, through the hub, with their progress), each with its name and a small picture beside it (`/about`, written over: a mosaic of it in the clear when it's locked,
   `mosaic.ts`). `held.ts`: bookshelf documents with changes not saved when signed out, kept for that account and saved when it's back.
+- `references/paper.ts`, `references/title.ts`: what paper a PDF is: the numbers and the title its file tells, else those on its first page (a guess, and said to be one).
 - `bibcat.tsx`: works handed to bibcat the first way there is (`family.find('bibcat')`, asked to `add`), else bibcat's page.
 - `App.tsx` answers `open` (`{url, mode}`) from the other apps: the PDF read by the extension, as an address given here is.
 - `apps/plugin` (`pdfcat-server`): pdfcat's plugin for the server (hubcat bundles it): the account's data synced (`sync=True`), the

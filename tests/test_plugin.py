@@ -37,6 +37,14 @@ assert c.put('/api/pdfcat/files/not-an-id', content=b'x').status_code in (400, 4
 c.post('/api/core/admin/users', json={'username': 'cat', 'password': 'correct horse'})
 other = TestClient(c.app, follow_redirects=False, client=('127.0.0.1', 50001)); other.post('/api/core/login', json={'username': 'cat', 'password': 'correct horse'})
 assert other.get(f'/api/pdfcat/files/{f1}').status_code == 404 and other.get('/api/pdfcat/files').json() == {'files': []}
+# (one deleted while the list is made, between being found and being looked at: the list still answered (it's there by its copy in My files))
+import pathlib as _p, unittest.mock as _m
+_stat = _p.Path.stat
+def _gone(self, *a, **k):
+    if self.name == f1 and k.get('follow_symlinks', True) and not a: raise FileNotFoundError(self)
+    return _stat(self, *a, **k)
+with _m.patch.object(_p.Path, 'is_file', lambda self: True), _m.patch.object(_p.Path, 'stat', _gone):
+    said = c.get('/api/pdfcat/files'); assert said.status_code == 200 and [f['bytes'] for f in said.json()['files']] == [None], said.text  # (its copy in My files, as one 2.1 moved)
 assert c.delete(f'/api/pdfcat/files/{f1}').json() == {'ok': True} and c.get(f'/api/pdfcat/files/{f1}').status_code == 404 and c.get('/api/pdfcat/files').json() == {'files': []}
 web = plugin._web(); assert web is None or (web / 'index.html').is_file(), web
 # (its pages may be framed anywhere at a server's own site: the extension's viewer over a PDF's tab; corecat 1.2.2)

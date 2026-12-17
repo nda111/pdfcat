@@ -221,9 +221,14 @@ def list_files(user, db):
     out, seen = [], set()
     if folder.is_dir():
         for f in sorted(folder.iterdir()):
-            if ID.match(f.name) and f.is_file():
+            # (one deleted or replaced while this looks: left out, not a failed answer)
+            try:
+                size = f.stat().st_size if ID.match(f.name) and f.is_file() else None
+            except OSError:
+                size = None
+            if size is not None:
                 seen.add(f.name)
-                out.append({'id': f.name, 'bytes': f.stat().st_size, 'about': _about(f), 'node': node_of(db, user['id'], f.name)})
+                out.append({'id': f.name, 'bytes': size, 'about': _about(f), 'node': node_of(db, user['id'], f.name)})
     # (those 2.1 put in the storage only: their about here, their bytes there)
     for r in db.q('select file_id, node from pdfcat_moved where account = ?', int(user['id'])):
         if r['file_id'] not in seen and (_store is None or _live(_store, r['node'])):

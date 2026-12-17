@@ -11,12 +11,12 @@ import { draggedPanel, onFolding, roomToCome } from '@corecat/ui/lib/folding'
 import { Loading } from '@corecat/ui/components/loading'
 import { changeSmoothly } from '@corecat/ui/lib/smoothly'
 import { fade, transitions } from '@corecat/ui/motion'
-import { AppWindow, LibraryBig, ArrowRightToLine, Columns2, CopyX, FileUp, HardDrive, Info, LayoutGrid, Link2, Menu, PencilRuler, Undo2, X } from 'lucide-react'
+import { AppWindow, ScrollText, LibraryBig, ArrowRightToLine, Columns2, CopyX, FileUp, HardDrive, Info, LayoutGrid, Link2, Menu, PencilRuler, Undo2, X } from 'lucide-react'
 import { AnimatePresence, motion, type Variants } from 'motion/react'
 import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { allText } from './all-text'
-import { COMMANDS, commandFor, FOR_READING, type Actions, type CommandId } from './commands'
+import { COMMANDS, commandFor, FOR_READING, sub, usable, type Actions, type CommandId } from './commands'
 import { CompareDialog } from './CompareView'
 import { Controls, type Level } from './Controls'
 import { saveRoom, SaveRoom, type SaveHow } from './SaveButton'
@@ -48,7 +48,7 @@ import { fileId, keepPlace, onSight, recallPlace, sightNow, type Paper, type Pla
 import { PageNumber, ReadingFoot, ReadingHead } from './ReadingBars'
 import { ReferencesDialog } from './references/ReferencesDialog'
 import { BibDialog } from './BibDialog'
-import { paperToBibcat } from './bibcat'
+import { paperToBibcat, relatedInBibcat } from './bibcat'
 import { family } from '@corecat/client'
 import { accountKey, startHub } from './hub'
 import { accountDoc, dataKey, onSignedOut, onSigningOut, startAccount, useAccount } from './account'
@@ -893,6 +893,7 @@ export function App() {
       actions.references = () => setAsking({ what: 'references', id: active.id })
       actions.bibtex = () => setAsking({ what: 'bibtex', id: active.id })
       actions.bibcat = () => void paperToBibcat(active)
+      actions.related = () => void relatedInBibcat(active)
       actions.protect = () => setAsking({ what: 'protect', id: active.id })
       actions.compress = () => setAsking({ what: 'compress', id: active.id })
       actions.scan = () => setAsking({ what: 'fix', how: 'scan', id: active.id, picked, at: sightNow()?.pageId })
@@ -1085,23 +1086,25 @@ export function App() {
   /** What can be done with one of the viewer's tabs, or all those picked if it's among them */
   function tabMenu(doc: OpenDocument): MenuItem[][] {
     const some = pickedTabs.has(doc.id) && pickedTabs.size > 1 ? docs.filter((d) => pickedTabs.has(d.id)) : [doc], others = docs.filter((d) => !some.includes(d)), after = docs.slice(docs.findLastIndex((d) => some.includes(d)) + 1), one = some.length === 1 && !doc.missing
-    return [
-      [
-        { label: some.length > 1 ? t('tabsClose', { n: String(some.length) }) : t('closeIt'), icon: X, shortcut: 'Alt+W', key: { key: 'w', alt: true }, run: () => askToClose(some) },
-        { label: t('tabsCloseOthers'), icon: CopyX, run: others.length ? () => askToClose(others) : undefined },
-        { label: t('tabsCloseAfter'), icon: ArrowRightToLine, run: after.length ? () => askToClose(after) : undefined },
-      ],
+    // (csw-studio task 07: open / view; the paper's own in Paper ▸; closing last, Close itself at the end)
+    return usable([
       [
         { label: t('tabWindow'), icon: AppWindow, run: one ? () => openElsewhere('view', doc) : undefined },
         { label: t('toEdit'), icon: PencilRuler, run: one ? () => openElsewhere('edit', doc) : undefined },
         { label: t('properties'), icon: Info, focuses: true, run: one ? () => setAsking({ what: 'properties', id: doc.id }) : undefined },
       ],
-      [
+      [sub('menuPaper', ScrollText, [
         { ...COMMANDS.references, label: t('references'), run: one ? () => setAsking({ what: 'references', id: doc.id }) : undefined },
         { ...COMMANDS.bibtex, label: t('bibtex'), run: one ? () => setAsking({ what: 'bibtex', id: doc.id }) : undefined },
         { ...COMMANDS.bibcat, label: t('bibcatAdd'), run: one ? () => void paperToBibcat(doc) : undefined },
+        { ...COMMANDS.related, label: t('bibcatRelated'), run: one ? () => void relatedInBibcat(doc) : undefined },
+      ])],
+      [
+        { label: t('tabsCloseAfter'), icon: ArrowRightToLine, run: after.length ? () => askToClose(after) : undefined },
+        { label: t('tabsCloseOthers'), icon: CopyX, run: others.length ? () => askToClose(others) : undefined },
+        { label: some.length > 1 ? t('tabsClose', { n: String(some.length) }) : t('closeIt'), icon: X, shortcut: 'Alt+W', key: { key: 'w', alt: true }, run: () => askToClose(some) },
       ],
-    ]
+    ])
   }
   /** Another of the viewer's files (a tool in hand is put away: it was for that one) */
   function showTab(id: string) {

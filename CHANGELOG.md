@@ -3,6 +3,32 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
+## 2.2.0 (2026-12-17)
+
+**New**
+
+- **Related works**: in Paper, in the document's menu, the page's and the viewer's. It opens bibcat's related works for the
+  paper, without adding it to your library (with bibcat 2.2.0).
+- **What's new**: a lightbulb under Install the app, lit while there's news you haven't opened; this release's in pages.
+
+**Changed**
+
+- The right-click and long-press menus are shorter, in the same order as the other CSW Studio apps: the less used rows are in
+  submenus (Paper, Save as, More tools, Mark up), and a row that can't be used there isn't shown. Their keys work as before.
+- Rename is "이름 바꾸기" in Korean, and a pipeline's Duplicate is Make a copy, as in the other apps.
+
+**Fixed**
+
+- A paper added to bibcat is no longer named by arXiv's stamp in its margin. A short title ("BERT") is taken as the title it is, and where a
+  file tells none, it's read off the first page without the stamp, the journal's name or the like. Cite as BibTeX has the same title.
+- The DOI and the arXiv number a PDF tells of itself are used, before any written on its pages. With bibcat 2.2.0, a paper is looked up by
+  either, and a title only read off the page gives way to the registered one.
+- Authors go to bibcat with given and family names apart, where that can be told.
+- On a server, the bookshelf's list no longer fails when a file is deleted while it's being made (pdfcat 2.0's pages).
+- The offer of the extension, on a first visit, waits while another window (What's new, the menu) is open, and comes once it's closed.
+
+On corecat 1.7.0.
+
 ## 2.1.0 (2026-12-17)
 
 Your PDFs on your CSW Studio server are now files in dbcat, the family's new files app, in place of pdfcat's own bookshelf. Without a

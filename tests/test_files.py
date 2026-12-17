@@ -33,7 +33,7 @@ with editor() as ed:
     expect(dialog).to_contain_text('이미지를 PDF로'); expect(dialog.get_by_role('option')).to_have_count(3); shot(page, 'images')
     dialog.get_by_role('option').filter(has_text='파랑.jpg').click(position={'x': 120, 'y': 12}); dialog.get_by_role('listbox').focus(); page.keyboard.press('Alt+ArrowUp'); page.wait_for_timeout(300)
     dialog.get_by_role('button', name='이미지 3개로 PDF 만들기').click(); expect(dialog).to_have_count(0)
-    expect(page.get_by_role('textbox', name='이름 수정').last).to_have_value('파랑 외 2개.pdf'); page.wait_for_timeout(600)
+    expect(page.get_by_role('textbox', name='이름 바꾸기').last).to_have_value('파랑 외 2개.pdf'); page.wait_for_timeout(600)
     data = save(); boxes = [tuple(round(float(v)) for v in pg.mediabox[2:]) for pg in PdfReader(io.BytesIO(data)).pages]; assert boxes == [(300, 150), (150, 75), (150, 300)], boxes
     picker.set_input_files([file('빨강.png', png(200, 100, (220, 30, 30)), 'image/png')]); dialog.get_by_role('radio', name='A4').check(); dialog.get_by_role('radio', name='좁게').check(); page.keyboard.press('Enter'); expect(dialog).to_have_count(0); page.wait_for_timeout(600)
     data = save(); boxes = [tuple(round(float(v)) for v in pg.mediabox[2:]) for pg in PdfReader(io.BytesIO(data)).pages]; assert boxes == [(842, 595)], boxes

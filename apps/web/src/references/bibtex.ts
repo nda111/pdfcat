@@ -4,7 +4,7 @@ import type { Found } from './compare'
 import type { Kind } from './list'
 
 /** What an entry is made of: as found, or as written (authors as they're written there, "Family, Given" or "Given Family") */
-export type Work = { kind: Kind; title: string; authors: string[]; year: string; venue: string; doi: string; arxiv: string; url?: string; publisher?: string }
+export type Work = { kind: Kind; title: string; authors: string[]; year: string; venue: string; doi: string; arxiv: string; url?: string; publisher?: string; /** its title is only what's written biggest on its first page */ guessed?: boolean }
 
 const TYPES: Record<Kind, string> = { journal: 'article', conference: 'inproceedings', book: 'book', thesis: 'phdthesis', report: 'techreport', arxiv: 'misc', preprint: 'misc', data: 'misc', software: 'software', web: 'misc', other: 'misc' }
 /** (where each kind's venue goes) */
@@ -19,6 +19,8 @@ const titled = (text: string) => escape(text).replace(/\b(\p{Lu}[\p{L}\p{N}]*\p{
 export function namesIn(written: string): string[] {
   const text = written.replace(/\s+et\s+al\.?$/i, '').replace(/\s*(?:,\s*)?(?:\band\b|&|및|와|과)\s+/g, ', ').trim()
   if (!text) return []
+  // ("Family, Given; Family, Given": what's between the semicolons is one name)
+  if (text.includes(';')) return text.split(/\s*;[\s,]*/).filter(Boolean)
   const parts = text.split(/\s*[,;]\s*/).filter(Boolean)
   // ("Family, G." pairs: every other one is initials)
   const initials = (p: string) => /^(?:\p{Lu}\.?\s*-?\s*)+$/u.test(p)

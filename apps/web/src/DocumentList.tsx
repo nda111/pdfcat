@@ -4,7 +4,8 @@ import { Checkbox } from '@corecat/ui/components/checkbox'
 import { EditableText } from '@corecat/ui/components/editable-text'
 import { ScrollArea, type ScrollAreaHandle } from '@corecat/ui/components/scroll-area'
 import { SidePanel } from '@corecat/ui/components/side-panel'
-import { COMMANDS } from './commands'
+import { COMMANDS, everyRow, sub, usable } from './commands'
+import { relatedInBibcat } from './bibcat'
 import { isKey, isTyping } from '@corecat/ui/lib/keys'
 import { createDrag } from '@corecat/ui/lib/drag'
 import { useList, type ListTo } from '@corecat/ui/lib/list'
@@ -13,7 +14,7 @@ import { createSelection } from '@corecat/ui/lib/selection'
 import { fade, transitions } from '@corecat/ui/motion'
 import { cn } from 'cn'
 import { Fading } from './Fading'
-import { BookOpenText, ChevronRight, Cloud, CloudOff, CloudUpload, Combine, LibraryBig, LockKeyhole, RefreshCw, Copy, CornerLeftUp, GitCompareArrows, FileText, FileX, Info, ListX, PencilLine, Plus, Printer, Save, Scissors, Share, ShieldCheck, X } from 'lucide-react'
+import { BookOpenText, ChevronRight, Cloud, CloudOff, CloudUpload, Combine, LibraryBig, LockKeyhole, RefreshCw, Copy, CornerLeftUp, GitCompareArrows, FileText, FileX, Info, ListX, PencilLine, Plus, Printer, Save, SaveAll, Scissors, ScrollText, Share, ShieldCheck, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode } from 'react'
 import { isDirty, treeRows, type Action, type OpenDocument, type State } from './documents'
@@ -132,39 +133,45 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
     const which = shown.has(doc.id) ? docs.filter((d) => shown.has(d.id)) : [doc]
     const there = which.filter((d) => !d.missing), under = which.filter((d) => d.parentId), others = docs.filter((d) => !which.includes(d))
     const n = String(which.length), several = which.length > 1
+    const gone = doc.missing
+    // (csw-studio task 07: open / view; make / change, with the paper's own in Paper ▸; save / send, other ways in Save as ▸; arrange,
+    // and closing last)
     return [
       [
-        { label: several ? t('saveMany', { n: String(there.length) }) : t('save'), icon: Save, ...(shown.has(doc.id) && { shortcut: 'Ctrl+S', key: { key: 's', ctrl: true } }), run: there.length ? () => onSave(there, 'place') : undefined },
-        // (with dbcat there: what the ▾ beside Save has; and copies of those in it, which are only made from here)
-        ...(toDrive && there.length ? saveItems(false, (how) => onSave(there, how)).slice(there.every((d) => d.shelf) ? 1 : 0) : []),
-        ...(toDrive && there.some((d) => d.shelf) ? [{ label: t('driveCopyTo'), icon: Copy, focuses: true, run: () => onSave(there, 'copy') }] : []),
-        { label: t('print'), icon: Printer, shortcut: 'Ctrl+P', key: { key: 'p', ctrl: true }, run: there.length ? () => onPrint(there) : undefined },
-        { label: t('exportAs'), icon: Share, shortcut: 'P', key: { key: 'p' }, run: there.length ? () => onExport(there) : undefined },
-        ...(several ? [] : [{ label: t('toView'), icon: BookOpenText, run: doc.missing ? undefined : () => onView(doc) }]),
-        ...(several ? [] : [{ label: t('rename'), icon: PencilLine, shortcut: 'F2', key: { key: 'f2' }, focuses: true, run: doc.missing ? undefined : () => setRenaming(doc.id) }]),
-        ...(several ? [] : [{ label: t('protect'), icon: ShieldCheck, shortcut: 'K', key: { key: 'k' }, run: doc.missing ? undefined : () => onLock(doc) }]),
-        { label: t('properties'), icon: Info, shortcut: 'I', key: { key: 'i' }, run: doc.missing ? undefined : () => onProperties(doc) },
-      ],
-      several ? [] : [
-        { ...COMMANDS.references, label: t('references'), run: doc.missing ? undefined : () => onReferences(doc) },
-        { ...COMMANDS.bibtex, label: t('bibtex'), run: doc.missing ? undefined : () => onBibtex(doc) },
-        { ...COMMANDS.bibcat, label: t('bibcatAdd'), run: doc.missing ? undefined : () => onBibcat(doc) },
+        ...(several ? [] : [{ label: t('toView'), icon: BookOpenText, run: gone ? undefined : () => onView(doc) }]),
+        { label: t('properties'), icon: Info, shortcut: 'I', key: { key: 'i' }, run: gone ? undefined : () => onProperties(doc) },
       ],
       [
-        ...(several ? [] : [{ label: t('splitDoc'), icon: Scissors, shortcut: 'S', key: { key: 's' }, run: !doc.missing && doc.pages.length > 1 ? () => onSplit(doc) : undefined }]),
+        ...(several ? [] : [{ label: t('rename'), icon: PencilLine, shortcut: 'F2', key: { key: 'f2' }, focuses: true, run: gone ? undefined : () => setRenaming(doc.id) }]),
+        ...(several ? [] : [{ label: t('splitDoc'), icon: Scissors, shortcut: 'S', key: { key: 's' }, run: !gone && doc.pages.length > 1 ? () => onSplit(doc) : undefined }]),
         ...(there.length > 1 ? [{ label: t('mergeThese', { n: String(there.length) }), icon: Combine, shortcut: 'M', key: { key: 'm' }, run: onMerge }] : []),
         ...(there.length === 2 ? [{ label: t('compare'), icon: GitCompareArrows, shortcut: 'B', key: { key: 'b' }, run: () => onCompare(there[0]!, there[1]!) }] : []),
-        ...(under.length ? [{ label: t('detach'), icon: CornerLeftUp, shortcut: 'U', key: { key: 'u' }, run: () => detach(under) }] : []),
+        ...(several ? [] : [sub('menuPaper', ScrollText, [
+          { ...COMMANDS.references, label: t('references'), run: gone ? undefined : () => onReferences(doc) },
+          { ...COMMANDS.bibtex, label: t('bibtex'), run: gone ? undefined : () => onBibtex(doc) },
+          { ...COMMANDS.bibcat, label: t('bibcatAdd'), run: gone ? undefined : () => onBibcat(doc) },
+          { ...COMMANDS.related, label: t('bibcatRelated'), run: gone ? undefined : () => void relatedInBibcat(doc) },
+        ])]),
       ],
-      // (an older server: put on its bookshelf, or taken off it. With dbcat, it's among the ways to save, above)
-      account && drive === false ? [
-        ...(there.some((d) => !d.shelf) ? [{ label: t('shelfPutOn'), icon: CloudUpload, run: () => onPutOnShelf(there.filter((d) => !d.shelf), false) }, { label: t('shelfPutOnLocked'), icon: LockKeyhole, run: () => onPutOnShelf(there.filter((d) => !d.shelf), true) }] : []),
-        ...(which.some((d) => d.shelf) ? [{ label: t('shelfDelete'), icon: CloudOff, destructive: true, run: () => onOffShelf(which.flatMap((d) => d.shelf ?? [])) }] : []),
-      ] : [],
       [
+        { label: several ? t('saveMany', { n: String(there.length) }) : t('save'), icon: Save, ...(shown.has(doc.id) && { shortcut: 'Ctrl+S', key: { key: 's', ctrl: true } }), run: there.length ? () => onSave(there, 'place') : undefined },
+        sub('menuSaveAs', SaveAll, [
+          // (with dbcat there: what the ▾ beside Save has; and copies of those in it, which are only made from here)
+          ...(toDrive && there.length ? saveItems(false, (how) => onSave(there, how)).slice(there.every((d) => d.shelf) ? 1 : 0) : []),
+          ...(toDrive && there.some((d) => d.shelf) ? [{ label: t('driveCopyTo'), icon: Copy, focuses: true, run: () => onSave(there, 'copy') }] : []),
+          ...(several ? [] : [{ label: t('protect'), icon: ShieldCheck, shortcut: 'K', key: { key: 'k' }, run: gone ? undefined : () => onLock(doc) }]),
+          // (an older server: put on its bookshelf. With dbcat, it's among the ways to save, above)
+          ...(account && drive === false && there.some((d) => !d.shelf) ? [{ label: t('shelfPutOn'), icon: CloudUpload, run: () => onPutOnShelf(there.filter((d) => !d.shelf), false) }, { label: t('shelfPutOnLocked'), icon: LockKeyhole, run: () => onPutOnShelf(there.filter((d) => !d.shelf), true) }] : []),
+        ]),
+        { label: t('print'), icon: Printer, shortcut: 'Ctrl+P', key: { key: 'p', ctrl: true }, run: there.length ? () => onPrint(there) : undefined },
+        { label: t('exportAs'), icon: Share, shortcut: 'P', key: { key: 'p' }, run: there.length ? () => onExport(there) : undefined },
+      ],
+      [
+        ...(under.length ? [{ label: t('detach'), icon: CornerLeftUp, shortcut: 'U', key: { key: 'u' }, run: () => detach(under) }] : []),
         ...(others.length ? [{ label: t('closeOthers'), icon: ListX, shortcut: 'Shift+D', key: { key: 'd', shift: true }, run: () => onClose(others) }] : []),
         // (those on the bookshelf: only out of this list; the server's file stays)
         { label: which.every((d) => d.shelf) ? t('shelfLeave') : several ? t('closeMany', { n }) : t('closeOne'), icon: X, shortcut: 'D', key: { key: 'd' }, destructive: !which.every((d) => d.shelf), run: () => onClose(which) },
+        ...(account && drive === false && which.some((d) => d.shelf) ? [{ label: t('shelfDelete'), icon: CloudOff, destructive: true, run: () => onOffShelf(which.flatMap((d) => d.shelf ?? [])) }] : []),
       ],
     ]
   }
@@ -174,7 +181,7 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
   function keys(e: KeyboardEvent<HTMLElement>) {
     const doc = docs.find((d) => d.id === (picking.cursor() ?? activeId))
     if (doc && !(e.target as Element).closest('input, textarea')) {
-      const item = menuFor(doc).flat().find((i) => i.run && i.key && isKey(e.nativeEvent, i.key))
+      const item = everyRow(menuFor(doc)).find((i) => i.run && i.key && isKey(e.nativeEvent, i.key))
       if (item) { e.preventDefault(); return item.run!() }
       const children = rows.find((r) => r.doc.id === doc.id)?.children ?? 0
       if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey) {
@@ -220,7 +227,7 @@ export function DocumentList({ state: { docs, shown, activeId }, head, dispatch,
                         </span>
                       )
                     })}
-                    <ActionMenu groups={menuFor(doc)}>
+                    <ActionMenu groups={() => usable(menuFor(doc))}>
                       <div
                         data-row data-on={on}
                         className={cn(

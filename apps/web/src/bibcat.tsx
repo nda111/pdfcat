@@ -29,12 +29,23 @@ let seen = ''
 const conn = () => { const { hub } = state(); return `${hub.hub} ${hub.server ?? ''} ${hub.user?.id ?? ''}` }
 
 const CSL_TYPES: Record<Work['kind'], string> = { journal: 'article-journal', conference: 'paper-conference', book: 'book', thesis: 'thesis', report: 'report', arxiv: 'article', preprint: 'article', data: 'dataset', software: 'software', web: 'webpage', other: 'document' }
-/** One work as CSL-JSON, for what has nothing bibcat could look it up by */
+/** (names that aren't a person's; what's written before a family name and is of it) */
+const GROUP = /\b(?:team|group|consortium|collaboration|university|institute|laborator(?:y|ies)|labs?|inc|ltd|corporation|company|project|committee|council|organi[sz]ation|association|society|cent(?:er|re)|department|ministry|foundation|research|authors)\b/i, OF = /^(?:van|von|der|den|de|del|della|di|da|das|dos|du|la|le|ten|ter|zu|zur|bin|ibn|al|el)$/
+/** A name as CSL has it: given and family apart where that can be told, else as it's written */
+export function cslName(name: string) {
+  if (name.includes(',')) return { family: name.split(',')[0]!.trim(), given: name.split(',').slice(1).join(',').trim() }
+  const parts = name.trim().split(/\s+/), suffix = parts.length > 2 && /^(?:jr\.?|sr\.?|ii|iii|iv)$/i.test(parts.at(-1)!) ? parts.pop() : undefined
+  if (parts.length < 2 || parts.length > 6 || GROUP.test(name) || /[\d@]|[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(name)) return { literal: name.trim() }
+  const of = parts.findIndex((p, i) => i > 0 && i < parts.length - 1 && OF.test(p)), at = of < 0 ? parts.length - 1 : of
+  return { family: parts.slice(at).join(' '), given: parts.slice(0, at).join(' '), ...(suffix && { suffix }) }
+}
+/** One work as CSL-JSON: its numbers, for bibcat to look it up by, and what's known of it here. A title that's a guess is said to be one */
 export function cslOf(work: Work) {
   const year = Number(work.year)
   return {
     type: CSL_TYPES[work.kind], title: work.title,
-    author: work.authors.map((a) => (a.includes(',') ? { family: a.split(',')[0]!.trim(), given: a.split(',').slice(1).join(',').trim() } : { literal: a })),
+    author: work.authors.map(cslName),
+    ...(work.guessed && { custom: { guessed: ['title'] } }),
     ...(year && { issued: { 'date-parts': [[year]] } }), ...(work.venue && { 'container-title': work.venue }), ...(work.doi && { DOI: work.doi }),
     ...(work.arxiv && { number: `arXiv:${work.arxiv}`, URL: `https://arxiv.org/abs/${work.arxiv}` }), ...(!work.arxiv && work.url && { URL: work.url }),
   }
@@ -67,6 +78,15 @@ export async function toBibcat(works: Work[]) {
 /** The paper itself, as it says of itself (bibcat looks it up by its DOI, if it has one) */
 export async function paperToBibcat(doc: OpenDocument) {
   try { toBibcat([await seenIn(doc)]) } catch (e) { console.error(e); toast.error(t('bibcatNothing')) }
+}
+/** bibcat's related works for the paper, in its page (the tab works are handed to, brought forward): looked up there, not added. Not on
+ *  the bus, which may find a bibcat on another computer, or one with no window to bring forward */
+export async function relatedInBibcat(doc: OpenDocument) {
+  try {
+    const work = await seenIn(doc)
+    if (!work.title && !work.doi && !work.arxiv) return void toast.error(t('bibcatUnknown'))
+    window.open(`${bibcatAt}/#related=${encodeURIComponent(JSON.stringify(cslOf(work)))}`, 'bibcat')
+  } catch (e) { console.error(e); toast.error(t('bibcatUnknown')) }
 }
 // (bibcat, where it's said to be, telling how many it added; nowhere else)
 if (typeof window !== 'undefined') window.addEventListener('message', (e: MessageEvent<{ source?: string; type?: string; n?: number }>) => {

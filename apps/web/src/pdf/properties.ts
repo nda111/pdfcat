@@ -29,6 +29,15 @@ export async function toldAbout(doc: OpenDocument): Promise<Told> {
   return { ...file, ...(doc.mergedFrom && { title: doc.name.replace(/\.pdf$/i, ''), author: '', subject: '', keywords: '', ...none }), ...(bare && none), ...Object.fromEntries(Object.entries(changed).filter(([, v]) => v !== undefined)), linear: file.linear && doc.pages === doc.original && !doc.info }
 }
 
+/** The DOI and the arXiv number its file tells of itself, as they're told, one a line (arXiv's own files have both, most publishers' a DOI) */
+export async function numbersTold(doc: OpenDocument): Promise<string> {
+  if (doc.mergedFrom || doc.info?.bare) return ''
+  const { info, metadata } = await getMetadata(getSource(doc.baseId)!), from = info as Record<string, unknown>, more = from.Custom
+  const custom = more instanceof Map ? [...more] as [string, unknown][] : Object.entries((more ?? {}) as Record<string, unknown>)
+  const told = [...custom.filter(([key]) => /^(?:wps-)?(?:article)?doi$|^arxiv(?:id)?$/i.test(key)).map(([, v]) => v), ...['prism:doi', 'pdfx:doi', 'crossmark:doi', 'dc:identifier'].map((key) => metadata?.get(key) as unknown), from.Subject]
+  return told.filter((v): v is string => typeof v === 'string').join('\n')
+}
+
 const PAPERS: [string, number, number, 'mm' | 'in'][] = [['A3', 297, 420, 'mm'], ['A4', 210, 297, 'mm'], ['A5', 148, 210, 'mm'], ['B4', 257, 364, 'mm'], ['B5', 182, 257, 'mm'], ['Letter', 8.5, 11, 'in'], ['Legal', 8.5, 14, 'in'], ['Tabloid', 11, 17, 'in']]
 export type Sheet = { width: number; height: number; unit: 'mm' | 'in'; name?: string; wide: boolean; pages: string; count: number }
 /** The sizes its pages have, turned and cropped as they are; the one most have first */

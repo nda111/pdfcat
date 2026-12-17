@@ -19,7 +19,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEve
 import { toast } from 'sonner'
 import { useOcrReview } from './OcrReview'
 import { allText, useAllText } from './all-text'
-import { COMMANDS, commandItems, type Actions, type CommandId } from './commands'
+import { COMMANDS, commandItems, moreTools, paperMenu, sub, usable, type Actions, type CommandId } from './commands'
 import { controlsWidth, levelFor, type Level } from './Controls'
 import { SaveRoom } from './SaveButton'
 import { sizeOf } from './crop'
@@ -231,24 +231,30 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
   const { turns, buttons } = useTurnAgain()
   const actions = turns(actionsFor(new Set(under.pageId ? [under.pageId] : [])))
   if (!pageUnder || !mayBeUnread([pageUnder])) delete actions.ocr
-  // (for who reads, what isn't offered isn't there at all)
-  const hide = reading ? (Object.keys(COMMANDS) as CommandId[]) : []
-  const items: MenuItem[][] = [
-    under.text ? [
-      { label: t('copyText'), icon: Copy, shortcut: 'Ctrl+C', key: { key: 'c', ctrl: true }, run: copy(under.text) },
-      ...(['highlight', 'underline', 'strike'] as const).map((kind) => ({ label: t(`markup_${kind}`), icon: { highlight: Highlighter, underline: Underline, strike: Strikethrough }[kind], run: () => up.onSelection(kind) })),
-      { label: t('searchText'), icon: Search, run: () => onLink(`https://www.google.com/search?q=${encodeURIComponent(under.text.replace(/\s+/g, ' ').slice(0, 300))}`) },
-    ] : [],
-    under.url ? [{ label: t('openLinkItem'), icon: ExternalLink, run: () => onLink(under.url!) }, { label: t('copyLink'), icon: Link2, run: copy(under.url) }] : [],
-    under.pageId ? commandItems(['rotateLeft', 'rotateRight', 'tilt'], actions, hide) : [],
-    under.pageId ? commandItems(['markup', 'crop', 'watermark', 'numbering'], actions, hide) : [],
-    // (with text selected, Ctrl+C is for that)
-    // (what's in the paper the page is of: its references, checked; itself, to cite)
-    under.pageId ? commandItems(['references', 'bibtex', 'bibcat'], actions, hide) : [],
-    under.pageId ? commandItems(['copyImage', 'saveAsFile', 'extract', 'ocr'], actions, [...hide, 'ocr']).map((i) => (under.text && i.key?.key === 'c' ? { ...i, shortcut: undefined, key: undefined } : i)) : [],
-    [...commandItems(['toView', 'toEdit', 'print'], actions, ['toView', 'toEdit']), ...(docUnder ? [{ label: t('properties'), icon: Info, shortcut: 'I', key: { key: 'i' }, run: () => onProperties(docUnder) }] : [])],
-    under.pageId ? commandItems(['remove'], actions, hide) : [],
-  ]
+  // (csw-studio task 07: what's under the pointer first, opened or looked up; then made or changed, the less used in submenus; copied
+  // or sent; deleting last)
+  const page = !!under.pageId, text = !!under.text
+  const items: MenuItem[][] = usable([
+    [
+      ...(under.url ? [{ label: t('openLinkItem'), icon: ExternalLink, run: () => onLink(under.url!) }] : []),
+      ...(text ? [{ label: t('searchText'), icon: Search, run: () => onLink(`https://www.google.com/search?q=${encodeURIComponent(under.text.replace(/\s+/g, ' ').slice(0, 300))}`) }] : []),
+      ...commandItems(['toView', 'toEdit'], actions),
+      ...(docUnder ? [{ label: t('properties'), icon: Info, shortcut: 'I', key: { key: 'i' }, run: () => onProperties(docUnder) }] : []),
+    ],
+    [
+      ...(text ? [sub('markup', Highlighter, (['highlight', 'underline', 'strike'] as const).map((kind) => ({ label: t(`markup_${kind}`), icon: { highlight: Highlighter, underline: Underline, strike: Strikethrough }[kind], run: () => up.onSelection(kind) })))] : []),
+      ...(page && !text ? commandItems(['rotateRight', 'rotateLeft'], actions) : []),
+      ...(page ? [moreTools(['tilt', 'markup', 'crop', 'watermark', 'numbering', 'ocr'], actions), paperMenu(actions)] : []),
+    ],
+    [
+      // (with text selected, Ctrl+C is for that)
+      ...(text ? [{ label: t('copyText'), icon: Copy, shortcut: 'Ctrl+C', key: { key: 'c', ctrl: true }, run: copy(under.text) }] : []),
+      ...(under.url ? [{ label: t('copyLink'), icon: Link2, run: copy(under.url) }] : []),
+      ...(page ? commandItems(['copyImage', 'saveAsFile', 'extract'], actions).map((i) => (text && i.key?.key === 'c' ? { ...i, shortcut: undefined, key: undefined } : i)) : []),
+      ...commandItems(['print'], actions),
+    ],
+    page ? commandItems(['remove'], actions) : [],
+  ])
 
   return (
     <>

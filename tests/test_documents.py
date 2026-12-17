@@ -52,8 +52,10 @@ with editor() as ed:
     # the menu: for the page under the pointer, with its keys
     page.keyboard.press('Escape'); option(2).click(button='right')
     expect(menu).to_be_visible(); assert chosen_numbers() == []; shot(page, 'menu')
-    for name, key in (('이미지로 복사', 'Ctrl+C'), ('파일로 저장…', 'Ctrl+Shift+S'), ('내보내기', 'P'), ('글자 인식 (OCR)', 'O'), ('반시계 방향으로 회전', '['), ('시계 방향으로 회전', ']'), ('페이지 추출', 'E'), ('나누기', 'S'), ('모두 선택', 'Ctrl+A'), ('페이지 삭제', 'Delete')):
+    for name, key in (('이미지로 복사', 'Ctrl+C'), ('파일로 저장…', 'Ctrl+Shift+S'), ('내보내기', 'P'), ('반시계 방향으로 회전', '['), ('시계 방향으로 회전', ']'), ('페이지 추출', 'E'), ('나누기', 'S'), ('모두 선택', 'Ctrl+A'), ('페이지 삭제', 'Delete')):
         expect(menu.get_by_role('menuitem', name=f'{name} {key}', exact=True)).to_be_visible()
+    # (the less used, in More tools ▸, keys shown there too)
+    menu.get_by_role('menuitem', name='다른 도구', exact=True).hover(); expect(menu.get_by_role('menuitem', name='글자 인식 (OCR) O', exact=True)).to_be_visible()
     menu.get_by_role('menuitem', name='페이지 삭제').click(); order(*'ABC')
     page.keyboard.press('Control+z'); order(*'AEBC')
     only(2); page.keyboard.press(']'); page.keyboard.press('['); order(*'AEBC')
@@ -148,8 +150,8 @@ with editor() as ed:
     b = tab('보고서 (4)').bounding_box(); g = tab('b.pdf').bounding_box(); page.mouse.move(b['x'] + 40, b['y'] + 15); page.mouse.down(); page.mouse.move(g['x'] + 40, g['y'] + 5, steps=8); page.wait_for_timeout(50); page.mouse.up()
     page.wait_for_timeout(400); assert depth('보고서 (4)') == 0 and names()[0] == '보고서 (4)', names()
     # renamed there too; closed by its button, however long the pointer is on it
-    tab('보고서 (4)').click(button='right'); menu.get_by_role('menuitem', name='이름 수정').click(); expect(tabs.get_by_role('textbox', name='이름 수정')).to_be_focused(); page.keyboard.type('넷'); page.keyboard.press('Enter'); page.wait_for_timeout(300); assert names()[0] == '넷', names()
-    page.wait_for_timeout(300); tab('넷').click(button='right'); expect(menu).to_be_visible(); page.keyboard.press('F2'); field = tabs.get_by_role('textbox', name='이름 수정'); expect(field).to_be_focused(); page.keyboard.type('다섯'); page.keyboard.press('Enter'); page.wait_for_timeout(400); assert names()[0] == '다섯', names()
+    tab('보고서 (4)').click(button='right'); menu.get_by_role('menuitem', name='이름 바꾸기').click(); expect(tabs.get_by_role('textbox', name='이름 바꾸기')).to_be_focused(); page.keyboard.type('넷'); page.keyboard.press('Enter'); page.wait_for_timeout(300); assert names()[0] == '넷', names()
+    page.wait_for_timeout(300); tab('넷').click(button='right'); expect(menu).to_be_visible(); page.keyboard.press('F2'); field = tabs.get_by_role('textbox', name='이름 바꾸기'); expect(field).to_be_focused(); page.keyboard.type('다섯'); page.keyboard.press('Enter'); page.wait_for_timeout(400); assert names()[0] == '다섯', names()
     tab('다섯').click(); page.wait_for_timeout(300); option(1).click(); page.keyboard.press('F2'); expect(field).to_be_focused(); page.keyboard.type('넷'); page.keyboard.press('Enter'); page.wait_for_timeout(400); assert names()[0] == '넷', names()
     tab('넷').click(); page.mouse.move(700, 5); row = tabs.locator('[data-tab]').first; x = row.get_by_role('button', name='닫기').bounding_box()
     page.mouse.move(x['x'] + 12, x['y'] + 12); page.wait_for_timeout(600); page.mouse.click(x['x'] + 12, x['y'] + 12)

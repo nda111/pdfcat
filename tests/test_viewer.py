@@ -20,7 +20,7 @@ with editor() as ed:
     page.get_by_role('option', name='1 페이지', exact=True).click(); page.keyboard.press('Delete'); page.wait_for_timeout(500)
     a = opened(button('뷰어로 열기').click); v = a.v; expect(a.sections).to_have_count(11); expect(v).to_have_title('책.pdf'); assert '#view/' in v.url and names() == ['둘.pdf', '책.pdf']; expect(v.get_by_role('group', name='페이지 보기의 크기').get_by_role('textbox', name='배율')).to_have_value('100'); assert abs(a.preview.first.bounding_box()['width'] - 400) < 2  # (300 pt, as big as on paper)
     for name in ('페이지 자르기', '나누기', '페이지 삭제', '뷰어로 열기'): expect(v.get_by_role('button', name=name, exact=True)).to_have_count(0)
-    a.preview.first.click(button='right', position={'x': 20, 'y': 60}); said = ' '.join(v.get_by_role('menuitem').all_text_contents()); assert '마크업' in said and '시계 방향' not in said and '삭제' not in said, said; v.keyboard.press('Escape'); expect(v.get_by_role('menu')).to_have_count(0); shot(v, 'viewer')
+    a.preview.first.click(button='right', position={'x': 20, 'y': 60}); said = ' '.join(v.get_by_role('menuitem').all_text_contents()); assert '다른 도구' in said and '논문' in said and '시계 방향' not in said and '삭제' not in said, said; v.keyboard.press('Escape'); expect(v.get_by_role('menu')).to_have_count(0); shot(v, 'viewer')
 
     # a section, a page's number, the keys
     a.sections.nth(6).click(); a.at(7); expect(v.locator('[data-outline][aria-current=true]')).to_contain_text('mark-H'); a.go(3); v.evaluate('document.activeElement.blur()'); v.keyboard.press('ArrowRight'); a.at(4)

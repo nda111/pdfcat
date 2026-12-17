@@ -21,5 +21,5 @@ package = false
 
 # (corecat's server: its GitHub release file, moved on as corecat releases (.claude/tasks/62_pin_corecat_release.md))
 [tool.uv.sources]
-corecat-server = { url = "https://github.com/nda111/corecat/releases/download/v1.6.0/corecat_server-1.6.0-py3-none-any.whl" }
+corecat-server = { url = "https://github.com/nda111/corecat/releases/download/v1.7.0/corecat_server-1.7.0-py3-none-any.whl" }
 pdfcat-server = { path = "apps/plugin", editable = true }

@@ -1,0 +1,80 @@
+// pdfcat's news, for "What's new" in the sidebar's foot (corecat's SideFoot, 1.7.0): the newest version's as pages, each with its
+// picture (public/news/, from public papers only), the earlier ones as lines on the last page. From CHANGELOG.md, in fewer words.
+
+import type { News } from '@corecat/ui/components/whats-new'
+
+const at = (name: string) => `${import.meta.env.BASE_URL}news/${name}`
+
+export const NEWS: News[] = [
+  {
+    version: '2.2.0', date: '2026-12-17', // (the release's day, set as it's released)
+    items: [
+      {
+        en: { title: 'Related works, in bibcat', text: 'Choose Related works in a paper’s menu: bibcat shows what it cites and what cites it, without adding it to your library.' },
+        ko: { title: 'bibcat에서 관련 논문 보기', text: '논문의 메뉴에서 관련 논문을 고르면 bibcat이 이 논문이 인용한 논문과 이 논문을 인용한 논문을 보여 줍니다. 라이브러리에 추가하지는 않습니다.' },
+        picture: at('related.webp'),
+      },
+      {
+        en: { title: 'Papers keep their own titles', text: 'Added to bibcat or cited as BibTeX, a paper is named by its title, however short, and never by arXiv’s stamp in its margin.' },
+        ko: { title: '논문 제목을 그대로', text: 'bibcat에 추가하거나 BibTeX로 인용할 때 짧은 제목도 논문 제목 그대로 쓰고, 여백에 찍힌 arXiv 표시를 제목으로 잡지 않습니다.' },
+        picture: at('title.webp'),
+      },
+      {
+        en: { title: 'Found by its number', text: 'pdfcat reads the DOI and the arXiv number a PDF carries, so bibcat finds the paper’s record, with all its authors.' },
+        ko: { title: '번호로 찾기', text: 'PDF에 담긴 DOI와 arXiv 번호를 읽어 넘기므로, bibcat이 논문의 서지 정보를 저자까지 빠짐없이 찾습니다.' },
+        picture: at('number.webp'),
+      },
+    ],
+  },
+  {
+    version: '2.1.0', date: '2026-12-17',
+    items: [
+      { en: { title: 'Your PDFs in dbcat', text: 'Open from dbcat, beside Open files (Ctrl+Shift+O); the bookshelf’s files are there now.' }, ko: { title: 'dbcat에 있는 내 PDF', text: '파일 열기 옆의 dbcat에서 열기(Ctrl+Shift+O)로 엽니다. 책장의 파일도 이제 여기 있습니다.' } },
+      { en: { title: 'Save puts it back', text: 'A document from dbcat is saved to the same file, as a new version; the arrow beside Save has Save to dbcat and Download.' }, ko: { title: '저장하면 제자리에', text: 'dbcat에서 연 문서는 같은 파일의 새 버전으로 저장됩니다. 저장 옆 화살표에 dbcat에 저장과 내려받기가 있습니다.' } },
+      { en: { title: 'Arrow keys in the page view', text: '←/→ go a page at a time, or sideways when zoomed in; Ctrl+←/→ always by page.' }, ko: { title: '페이지 보기의 방향키', text: '←/→로 한 페이지씩, 확대했을 때는 옆으로 움직입니다. Ctrl+←/→는 언제나 페이지 단위입니다.' } },
+      { en: { title: 'Safer links and printing', text: 'Links open only sites and mail, and a PDF’s scripts don’t run when it’s printed.' }, ko: { title: '더 안전한 링크와 인쇄', text: '링크는 웹 사이트와 메일만 열고, 인쇄할 때 PDF 안의 스크립트가 실행되지 않습니다.' } },
+    ],
+  },
+  {
+    version: '2.0.6', date: '2026-12-14',
+    items: [{ en: { title: 'Lists give again at their ends', text: 'On a phone, a list pulled past its end with a finger gives, as before.' }, ko: { title: '목록 끝의 당김', text: '폰에서 목록을 끝 너머로 당기면 예전처럼 살짝 늘어납니다.' } }],
+  },
+  {
+    version: '2.0.5', date: '2026-12-14',
+    items: [{ en: { title: 'Newer pdfcat, told by your server', text: 'A CSW Studio server’s own command can tell of a newer pdfcat.' }, ko: { title: '새 pdfcat 알림', text: 'CSW Studio 서버의 명령이 새 pdfcat이 나왔는지 알려 줍니다.' } }],
+  },
+  {
+    version: '2.0.4', date: '2026-12-14',
+    items: [
+      { en: { title: 'Allowed sites stay allowed', text: 'A server’s own site you allowed keeps working with the extension after an update or a restart.' }, ko: { title: '허용한 사이트 유지', text: '확장에 허용한 서버 사이트가 확장을 업데이트하거나 브라우저를 다시 켜도 계속 동작합니다.' } },
+      { en: { title: 'Picking a page, easier to follow', text: 'A page picked in the grid shows a little more slowly.' }, ko: { title: '페이지 선택이 눈에 보이게', text: '페이지 그리드에서 고른 페이지가 조금 더 천천히 표시됩니다.' } },
+    ],
+  },
+  {
+    version: '2.0.3', date: '2026-12-14',
+    items: [{ en: { title: 'Already in bibcat', text: 'Adding a paper bibcat has says it’s there already, not “0 added”.' }, ko: { title: '이미 bibcat에 있음', text: 'bibcat에 이미 있는 논문을 추가하면 "0건 추가" 대신 이미 있다고 알려 줍니다.' } }],
+  },
+  {
+    version: '2.0.2', date: '2026-12-13',
+    items: [
+      { en: { title: 'The shared account window', text: 'How the sync is going, your vault password, and a dot on the account button when something’s wrong.' }, ko: { title: '공용 계정 창', text: '동기화 상태와 보관함 암호를 보여 주고, 문제가 있으면 계정 버튼에 점이 표시됩니다.' } },
+      { en: { title: 'Pages dragged as picked', text: 'Dragging carries the pages picked before, and dropping past the last row puts them at the end.' }, ko: { title: '고른 페이지를 함께 끌기', text: '미리 고른 페이지를 함께 끌고, 마지막 줄 뒤에 놓으면 맨 끝에 들어갑니다.' } },
+    ],
+  },
+  {
+    version: '2.0.1', date: '2026-12-13',
+    items: [{ en: { title: 'The loading circle in the middle', text: 'As pdfcat first loads, its circle is in the middle of the screen.' }, ko: { title: '가운데의 로딩 표시', text: 'pdfcat을 처음 불러올 때 로딩 표시가 화면 가운데에 나옵니다.' } }],
+  },
+  {
+    version: '2.0.0', date: '2026-12-13',
+    items: [
+      { en: { title: 'One account for the CSW Studio apps', text: 'Connect to your own server from Account: your pipelines and signatures in all your browsers.' }, ko: { title: 'CSW Studio 앱 공용 계정', text: '계정에서 내 서버에 연결하면 파이프라인과 서명을 모든 브라우저에서 씁니다.' } },
+      { en: { title: 'Your vault password', text: 'Signatures and files locked in your browser, so your server can’t read them.' }, ko: { title: '보관함 암호', text: '서명과 파일을 브라우저에서 잠가 보내므로 서버도 읽을 수 없습니다.' } },
+      { en: { title: 'bibcat and other apps through your server', text: 'Papers go to bibcat, and other apps open PDFs in pdfcat.' }, ko: { title: '서버를 거쳐 다른 앱과', text: '논문을 bibcat에 넘기고, 다른 앱이 pdfcat에서 PDF를 엽니다.' } },
+      { en: { title: 'Phones and tablets', text: 'A viewer laid out for touch, with pinch zoom and a drawer to swipe.' }, ko: { title: '폰과 태블릿', text: '터치에 맞춘 뷰어로, 두 손가락 확대와 밀어서 여는 서랍이 있습니다.' } },
+      { en: { title: 'BibTeX and links in papers', text: 'A paper’s BibTeX to copy or save, and citations and figure mentions made into links.' }, ko: { title: 'BibTeX와 논문 속 링크', text: '논문의 BibTeX를 복사하거나 저장하고, 인용 번호와 그림 언급을 링크로 만들어 줍니다.' } },
+    ],
+  },
+]
+
+export const RELEASES = 'https://github.com/nda111/pdfcat/releases'

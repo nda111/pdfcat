@@ -101,11 +101,11 @@ try:
         # a paper to bibcat: through the server (its plugin answers), no bibcat page opened
         picker.set_input_files(str(ROOT / 'tests/files/references.pdf')); expect(page.locator('[data-page]').first).to_be_visible(timeout=15_000)
         opened = []; ctx.on('page', lambda p: opened.append(p.url))
-        ed.tab('references.pdf').click(button='right'); page.get_by_role('menuitem', name='bibcat에 추가').click()
+        ed.tab('references.pdf').click(button='right'); page.get_by_role('menuitem', name='논문', exact=True).click(); page.get_by_role('menuitem', name='bibcat에 추가').click()
         expect(page.get_by_text('bibcat에 1건 추가됨')).to_be_visible(timeout=15_000)
         added = json.loads((pathlib.Path(data) / 'added.json').read_text()); assert len(added) == 1 and added[0].get('title'), added
         # (again: bibcat has it already, which isn't a failure)
-        ed.tab('references.pdf').click(button='right'); page.get_by_role('menuitem', name='bibcat에 추가').click()
+        ed.tab('references.pdf').click(button='right'); page.get_by_role('menuitem', name='논문', exact=True).click(); page.get_by_role('menuitem', name='bibcat에 추가').click()
         expect(page.get_by_text('이미 bibcat에 있습니다')).to_be_visible(timeout=15_000)
         assert not opened, opened
         boss = httpx.Client(base_url=SRV); boss.post('/api/core/login', json={'username': 'boss', 'password': PASSWORD}).raise_for_status()
@@ -136,13 +136,13 @@ try:
         # a document put on it, from its menu
         files = lambda: boss.get('/api/pdfcat/files').json()['files']
         LOCK = b'CCVAULT1'  # (locked whole, as 2.0 does; in My files it's locked block by block: below)
-        row = ed.tab('references.pdf'); row.click(button='right'); page.get_by_role('menuitem', name='책장에 올리기', exact=True).click()
+        row = ed.tab('references.pdf'); row.click(button='right'); page.get_by_role('menuitem', name='다른 방법으로 저장', exact=True).click(); page.get_by_role('menuitem', name='책장에 올리기', exact=True).click()
         expect(page.get_by_text('references.pdf을(를) 책장에 올렸습니다')).to_be_visible(timeout=15_000); expect(tabs.locator('[data-on-shelf]')).to_have_count(1); assert len(files()) == 1, files()
         fid = files()[0]['id']; plain = boss.get(f'/api/pdfcat/files/{fid}').content; assert plain.startswith(b'%PDF'), plain[:8]
         # in the bookshelf: renamed, then locked (the vault's open in this tab: no password asked again); the server's file locked
         page.click('#shelf-open'); shelf = page.locator('#shelf'); card = shelf.locator(f'[data-shelf-item="{fid}"]'); expect(card).to_contain_text('references.pdf')
         # (F2: its name, without .pdf, all picked in the field, focused; Esc calls the renaming off, not the bookshelf)
-        card.click(); page.keyboard.press('F2'); field = shelf.get_by_role('textbox', name='이름 수정'); expect(field).to_be_focused(); expect(field).to_have_value('references')
+        card.click(); page.keyboard.press('F2'); field = shelf.get_by_role('textbox', name='이름 바꾸기'); expect(field).to_be_focused(); expect(field).to_have_value('references')
         assert field.evaluate('e => [e.selectionStart, e.selectionEnd]') == [0, 10]; page.keyboard.press('Escape'); expect(field).to_have_count(0); expect(shelf).to_be_visible()
         card.click(); page.keyboard.press('F2'); expect(field).to_be_focused(); page.keyboard.type('논문'); page.keyboard.press('Enter'); expect(card).to_contain_text('논문.pdf')
         # (PDFs dropped on it: shown at once, then up; the empty words never over where they'd go)
@@ -227,10 +227,10 @@ try:
         was = content(node); page.wait_for_timeout(800); page.reload(); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); page.wait_for_timeout(1200); turned()
         page.fill('#vault-password', 'v1'); page.click('#vault-go'); until(lambda: content(node) != was); assert content(node).startswith(b'CCBLK001')
         # (a copy of a locked one is locked too, its key asked for if it isn't here)
-        page.wait_for_timeout(500); page.reload(); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); page.wait_for_timeout(1200); tabs.locator('[data-tab]').first.click(button='right'); page.get_by_role('menuitem', name='dbcat에 사본 저장…').click(); page.click('#drive-pick-ok'); page.fill('#vault-password', 'v1'); page.click('#vault-go')
+        page.wait_for_timeout(500); page.reload(); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); page.wait_for_timeout(1200); tabs.locator('[data-tab]').first.click(button='right'); page.get_by_role('menuitem', name='다른 방법으로 저장', exact=True).click(); page.get_by_role('menuitem', name='dbcat에 사본 저장…').click(); page.click('#drive-pick-ok'); page.fill('#vault-password', 'v1'); page.click('#vault-go')
         twin = until(lambda: [x for x in there('AppData', 'pdfcat').values() if x['locked'] and x['id'] != node])[0]; assert twin['name_locked'] and content(twin['id']).startswith(b'CCBLK001'); copied = twin['id']
         # a document put in, from its menu: where, and what it's called, asked in the popup every app has
-        picker.set_input_files(str(ROOT / 'tests/files/codes.pdf')); ed.tab('codes.pdf').click(button='right'); page.get_by_role('menuitem', name='dbcat에 저장…', exact=True).click()
+        picker.set_input_files(str(ROOT / 'tests/files/codes.pdf')); ed.tab('codes.pdf').click(button='right'); page.get_by_role('menuitem', name='다른 방법으로 저장', exact=True).click(); page.get_by_role('menuitem', name='dbcat에 저장…', exact=True).click()
         ask = page.locator('#drive-pick'); expect(page.locator('#drive-pick-name')).to_have_value('codes.pdf'); page.fill('#drive-pick-name', '코드.pdf'); page.click('#drive-pick-ok'); expect(ask).to_have_count(0)
         mine = until(lambda: there('AppData', 'pdfcat').get('코드.pdf')); expect(tabs.locator('[data-tab]').filter(has_text='코드.pdf').locator('[data-on-shelf]')).to_have_count(1); assert content(mine['id']).startswith(b'%PDF')
         # (changed elsewhere meanwhile (bibcat, another browser): asked, not saved over in silence; saved over, that one stays among its versions)
@@ -265,10 +265,10 @@ try:
         expect(clash).to_contain_text('다른 곳에서 바뀌었습니다', timeout=15_000); assert content(other) == now; clash.get_by_role('button', name='취소').click(); v.close(); paper.close()
 
         # put in locked: its content and its name, with the vault
-        picker.set_input_files(str(ROOT / 'tests/files/codes.pdf')); ed.tab('codes.pdf').click(button='right'); page.get_by_role('menuitem', name='dbcat에 저장…', exact=True).click(); ask.get_by_text('보관함으로 잠그기').click(); shot(page, 'drive-save'); page.click('#drive-pick-ok'); page.fill('#vault-password', 'v1'); page.click('#vault-go')
+        picker.set_input_files(str(ROOT / 'tests/files/codes.pdf')); ed.tab('codes.pdf').click(button='right'); page.get_by_role('menuitem', name='다른 방법으로 저장', exact=True).click(); page.get_by_role('menuitem', name='dbcat에 저장…', exact=True).click(); ask.get_by_text('보관함으로 잠그기').click(); shot(page, 'drive-save'); page.click('#drive-pick-ok'); page.fill('#vault-password', 'v1'); page.click('#vault-go')
         sealed = until(lambda: [x for n, x in there('AppData', 'pdfcat').items() if x['locked'] and x['id'] not in (node, copied)]); assert sealed[0]['name_locked'] and content(sealed[0]['id']).startswith(b'CCBLK001')
         # (no way here to delete one: that's dbcat's)
-        ed.tab('코드.pdf').click(button='right'); expect(page.get_by_role('menuitem', name='서버에서 삭제')).to_have_count(0); expect(page.get_by_role('menuitem', name='dbcat에 사본 저장…')).to_be_visible(); page.keyboard.press('Escape'); page.wait_for_timeout(400)
+        ed.tab('코드.pdf').click(button='right'); expect(page.get_by_role('menuitem', name='서버에서 삭제')).to_have_count(0); page.get_by_role('menuitem', name='다른 방법으로 저장', exact=True).click(); expect(page.get_by_role('menuitem', name='dbcat에 사본 저장…')).to_be_visible(); [(page.keyboard.press('Escape'), page.wait_for_timeout(300)) for _ in range(3) if page.get_by_role('menu').count()]; page.wait_for_timeout(400)
         # (changes not saved, as the account's signed out further down: a locked one's (its key here: saved once with it), and 코드.pdf's, which
         # was changed elsewhere meanwhile)
         tabs.locator('[data-tab]').filter(has_text='references.pdf').locator('[data-name]').click(); page.wait_for_timeout(500); was = content(node); turned(); page.fill('#vault-password', 'v1'); page.click('#vault-go'); until(lambda: content(node) != was)
@@ -326,7 +326,7 @@ try:
         ids = {x['id'] for x in there('AppData', 'pdfcat').values()}
         for name, locked in (('잠글 것.pdf', True), ('그냥 것.pdf', False)):
             picker.set_input_files([{'name': name, 'mimeType': 'application/pdf', 'buffer': (ROOT / 'tests/files/codes.pdf').read_bytes()}]); expect(ed.tab(name)).to_be_visible(timeout=15_000); page.wait_for_timeout(500)
-            ed.tab(name).click(button='right'); page.get_by_role('menuitem', name='dbcat에 저장…', exact=True).click()
+            ed.tab(name).click(button='right'); page.get_by_role('menuitem', name='다른 방법으로 저장', exact=True).click(); page.get_by_role('menuitem', name='dbcat에 저장…', exact=True).click()
             if locked: ask.get_by_text('보관함으로 잠그기').click()
             page.click('#drive-pick-ok')
             if locked:

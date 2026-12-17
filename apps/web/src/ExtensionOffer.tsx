@@ -9,14 +9,34 @@ import { NO_EXTENSIONS } from './compact'
 
 const KEY = 'pdfcat:extension-asked', WAIT = 2500 // (the extension tells of itself a moment after the page is there)
 const asked = () => { try { return localStorage.getItem(KEY) === '1' } catch { return true } }
+const AFTER = 600 // (once another window has closed: a moment's rest before this one)
+// (one that's there but put away, as the phone's closed drawer, inert or unseen, isn't open)
+const another = () => [...document.querySelectorAll<HTMLElement>('[role=dialog], [role=alertdialog]')]
+  .some((d) => !d.closest('[inert]') && (d.checkVisibility?.() ?? true))
+
+/** `then` once no other window (What's new, a menu's dialog, a drawer) is open, a moment after the last has closed */
+function whenAlone(then: () => void) {
+  let timer = 0
+  const look = () => {
+    clearTimeout(timer)
+    if (!another()) timer = window.setTimeout(() => { if (!another()) { seen.disconnect(); then() } }, AFTER)
+  }
+  const seen = new MutationObserver(look)
+  seen.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['role', 'inert', 'hidden', 'style', 'class', 'data-state'] })
+  if (another()) look()
+  else { seen.disconnect(); then() }
+  return () => { seen.disconnect(); clearTimeout(timer) }
+}
 
 /** Without the extension, what it does is told once a visit, with a way there; until the user has said not to again (kept in this browser) */
 export function ExtensionOffer({ ready }: { ready: boolean }) {
   const there = !!useExtensionVersion(), [open, setOpen] = useState(false), [never, setNever] = useState(false), go = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!ready || there || FRAMED || NO_EXTENSIONS || asked()) return
-    const timer = setTimeout(() => setOpen(true), WAIT)
-    return () => clearTimeout(timer)
+    // (and while another window is open, this one waits till it has closed)
+    let stop = () => {}
+    const timer = setTimeout(() => { stop = whenAlone(() => setOpen(true)) }, WAIT)
+    return () => { clearTimeout(timer); stop() }
   }, [ready, there])
   useEffect(() => { if (there) setOpen(false) }, [there])
   const close = () => {

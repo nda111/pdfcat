@@ -2,31 +2,32 @@
 // what's kept of it where such things are (see lookup.ts): only the DOI, the arXiv number, or the title and the first author's name leave
 // the browser, as when references are checked.
 import type { OpenDocument } from '../documents'
-import { toldAbout } from '../pdf/properties'
+import { numbersTold, toldAbout } from '../pdf/properties'
 import { textOfPage } from '../pdf/save'
 import { namesIn, workOf, type Work } from './bibtex'
 import { fits, isIt, score, type Found } from './compare'
 import { arxivIn, doiIn } from './list'
 import { byArxiv, byDoi, bySearch } from './lookup'
+import { biggestOn, toldTitle } from './title'
 
 /** What it says of itself */
 export type Seen = Work & { /** what it's called is a guess: the biggest letters on its first page */ guessed: boolean }
 
-/** (a title a program left there, not the paper's) */
-const MADE = /^(?:microsoft\s+word\s*-|untitled|document\d*|\S+\.(?:docx?|tex|pdf|dvi))|^\s*$/i
+/** (whoever's computer it was made on, not who wrote it) */
+const NOBODY = /^(?:user|admin(?:istrator)?|author|owner|unknown|anonymous|\S*\\\S*)$/i
+/** arXiv's stamp, up the margin of a first page: the paper's own number, not one it cites */
+const STAMP = /arxiv:\s*(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?\/\d{7})(?:v\d+)?\s*\[[\w.-]+\]/i
+const OWN = /10\.48550\/arxiv\.(\S+?)(?:v\d+)?$/i
 
 export async function seenIn(doc: OpenDocument): Promise<Seen> {
-  const told = await toldAbout(doc).catch(() => null), first = doc.pages.slice(0, 2), pieces = await Promise.all(first.map((p) => textOfPage(p).catch(() => [])))
-  const text = pieces.flat().map((p) => p.text + (p.endsLine ? '\n' : ' ')).join('')
-  const doi = doiIn(text), arxiv = arxivIn(text)
-  // (its title: as it's told of itself, if that's one; else the biggest letters near the top of its first page)
-  let title = told && !MADE.test(told.title) && told.title.length > 8 ? told.title.trim() : '', guessed = false
-  if (!title && pieces[0]?.length) {
-    const top = pieces[0].filter((p) => p.text.trim() && p.text.trim().length > 1), most = Math.max(...top.map((p) => p.size))
-    title = top.filter((p) => p.size >= most * 0.92).map((p) => p.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 300)
-    guessed = !!title
-  }
-  return { kind: arxiv ? 'arxiv' : 'other', title, authors: told?.author ? namesIn(told.author) : [], year: '', venue: '', doi, arxiv, guessed }
+  const [told, numbers, ...pieces] = await Promise.all([toldAbout(doc).catch(() => null), numbersTold(doc).catch(() => ''), ...doc.pages.slice(0, 2).map((p) => textOfPage(p).catch(() => []))])
+  const [page = '', next = ''] = pieces.map((some) => some.map((p) => p.text + (p.endsLine ? '\n' : ' ')).join(''))
+  // (its numbers: as its file tells them; else as they're written on its first page, or the one after a cover with hardly a word on it)
+  const text = page.trim().length < 200 ? `${page}\n${next}` : page
+  const doi = doiIn(numbers) || doiIn(text), arxiv = arxivIn(numbers) || (OWN.exec(doi)?.[1] ?? '') || (STAMP.exec(text)?.[1] ?? '') || arxivIn(text)
+  // (its title: as it's told of itself, if that's one; else what's written biggest on its first page)
+  const own = toldTitle(told?.title ?? '', page), title = own || biggestOn(pieces[0] ?? [])
+  return { kind: arxiv ? 'arxiv' : 'other', title, authors: namesIn(told?.author ?? '').filter((name) => !NOBODY.test(name)), year: '', venue: '', doi, arxiv, guessed: !own && !!title }
 }
 
 /** As it's kept where such things are, if it's found to be it; null: it isn't anywhere (or nothing's known to look for) */

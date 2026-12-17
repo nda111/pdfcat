@@ -1,5 +1,6 @@
 import { Button } from '@corecat/ui/components/button'
 import { SIDE_ROW, SideFoot, SideHead, SideRow } from '@corecat/ui/components/app-sidebar'
+import { NEWS, RELEASES } from './news'
 import { ChoiceMenu } from '@corecat/ui/components/choice-menu'
 import { ScrollArea } from '@corecat/ui/components/scroll-area'
 import { useFold, useFolding } from '@corecat/ui/lib/folding'
@@ -112,8 +113,8 @@ export function ToolPanel({ actions, on, drawer }: {
           ))}
         </div>
       </ScrollArea>
-      {/* the foot, as every CSW Studio app's, in the one order (corecat's SideFoot): Install the app, Account, Language, About (pdfcat has no
-          mailbox nor settings) */}
+      {/* the foot, as every CSW Studio app's, in the one order (corecat's SideFoot): Install the app, What's new, Account, Language, About (pdfcat
+          has no mailbox nor settings) */}
       <SideFoot
         className="border-t px-2 py-2" lang={currentLang() === 'ko' ? 'ko' : 'en'}
         // (only while it can be: not once it's installed, nor in the app itself)
@@ -124,6 +125,7 @@ export function ToolPanel({ actions, on, drawer }: {
             <SideRow icon={<LanguageIcon />} label={LANGS.find((l) => l.value === currentLang())?.label ?? t('language')} aria-label={t('language')} title={t('language')} />
           </ChoiceMenu>
         }
+        news={NEWS} releases={RELEASES}
         about={() => setAbout(true)}
       />
       <AboutDialog open={about} onClose={() => setAbout(false)} />

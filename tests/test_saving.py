@@ -159,7 +159,7 @@ try:
         page.wait_for_timeout(500); expect(page.get_by_text('dbcat에 저장했습니다')).to_have_count(0, timeout=20_000); turn(); expect(unsaved).to_have_count(1); page.keyboard.press('Control+s'); gone = page.locator('#drive-clash'); expect(gone).to_contain_text('dbcat에 없습니다'); expect(page.get_by_text('dbcat에 저장했습니다')).to_have_count(0); page.keyboard.press('Escape'); expect(gone).to_have_count(0); expect(unsaved).to_have_count(1)
         boss.post(f'/api/pdfcat/store/{nid}/by-hand', json={'do': 'restore'}).raise_for_status(); page.keyboard.press('Control+s'); told('새 이름.pdf'); expect(unsaved).to_have_count(0)
         # the document's own menu: the same, and a copy of one that's in dbcat
-        ed.tab('새 이름.pdf').click(button='right'); expect(menu.get_by_role('menuitem', name='dbcat에 사본 저장…')).to_be_visible(); expect(menu.get_by_role('menuitem', name='내려받기')).to_be_visible(); expect(menu.get_by_role('menuitem', name='dbcat에 저장…')).to_have_count(0); shot(page, 'save-own-menu'); page.keyboard.press('Escape'); expect(menu).to_have_count(0)
+        ed.tab('새 이름.pdf').click(button='right'); menu.get_by_role('menuitem', name='다른 방법으로 저장', exact=True).click(); expect(menu.get_by_role('menuitem', name='dbcat에 사본 저장…')).to_be_visible(); expect(menu.get_by_role('menuitem', name='내려받기')).to_be_visible(); expect(menu.get_by_role('menuitem', name='dbcat에 저장…')).to_have_count(0); shot(page, 'save-own-menu'); [(page.keyboard.press('Escape'), page.wait_for_timeout(300)) for _ in range(3) if page.get_by_role('menu').count()]; expect(menu).to_have_count(0)
         page.evaluate('() => { delete window.showSaveFilePicker }')
 
         # closed with changes: Save as the button does, and dbcat beside it; called off in the popup, the question's there still

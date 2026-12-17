@@ -53,8 +53,8 @@ wheels = [
 
 [[package]]
 name = "corecat-server"
-version = "1.6.0"
-source = { url = "https://github.com/nda111/corecat/releases/download/v1.6.0/corecat_server-1.6.0-py3-none-any.whl" }
+version = "1.7.0"
+source = { url = "https://github.com/nda111/corecat/releases/download/v1.7.0/corecat_server-1.7.0-py3-none-any.whl" }
 dependencies = [
     { name = "fastapi" },
     { name = "packaging" },
@@ -67,7 +67,7 @@ dependencies = [
     { name = "zeroconf" },
 ]
 wheels = [
-    { url = "https://github.com/nda111/corecat/releases/download/v1.6.0/corecat_server-1.6.0-py3-none-any.whl", hash = "sha256:30c286ef0f6122844a0c598ad7586f00645a53014156e0542fdfeaad2be0c385" },
+    { url = "https://github.com/nda111/corecat/releases/download/v1.7.0/corecat_server-1.7.0-py3-none-any.whl", hash = "sha256:a9475b9b48791cea7bb00182fa480ce13536eb9fe8ec69d78a5e920680cd20c1" },
 ]
 
 [package.metadata]
@@ -312,7 +312,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "corecat-server", url = "https://github.com/nda111/corecat/releases/download/v1.6.0/corecat_server-1.6.0-py3-none-any.whl" },
+    { name = "corecat-server", url = "https://github.com/nda111/corecat/releases/download/v1.7.0/corecat_server-1.7.0-py3-none-any.whl" },
     { name = "httpx" },
     { name = "nodejs-wheel", specifier = ">=24,<25" },
     { name = "pdfcat-server", editable = "apps/plugin" },
@@ -328,7 +328,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "corecat-server", url = "https://github.com/nda111/corecat/releases/download/v1.6.0/corecat_server-1.6.0-py3-none-any.whl" }]
+requires-dist = [{ name = "corecat-server", url = "https://github.com/nda111/corecat/releases/download/v1.7.0/corecat_server-1.7.0-py3-none-any.whl" }]
 
 [[package]]
 name = "pillow"
