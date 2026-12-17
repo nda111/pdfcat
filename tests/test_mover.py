@@ -168,4 +168,36 @@ assert boss.get(f'/api/pdfcat/files/{f_plain}').content == PDF and boss.get(f'/a
 assert boss.get(f'/api/pdfcat/store/{was[f_locked]}').json()['about'] == f'file {f_locked}' and not trashed()
 assert boss.delete(f'/api/pdfcat/files/{f_plain}').json() == {'ok': True} and plugin._store.node('mine0')['trashed'] is None
 shutil.rmtree(data, ignore_errors=True)
+
+# ---- the disk nearly full (the floor above what's free), at the first start after 2.0: nothing copied, nothing failing, the files read from
+# here; room again: the rest go in, by the hour or at the next start, each once
+def floor(n): plugin.app.core.db.set_setting('store_floor', str(n))
+data = tempfile.mkdtemp(prefix='pdfcat-mover-')
+c = server(); c.post('/api/core/setup', json={'username': 'boss', 'password': 'correct horse'}); boss = signed_in(c, 'boss'); time.sleep(0.5); plugin._store = None
+for i, f in enumerate((f_plain, f_bare, f_late)): assert boss.put(f'/api/pdfcat/files/{f}', content=PDF + bytes([i])).status_code == 200
+usual = plugin.app.core.store.setting('store_floor'); floor(1 << 60)
+c = server(); boss = signed_in(c, 'boss'); time.sleep(1.5); copied = lambda: len(plugin.app.core.db.q('select * from pdfcat_moved'))
+assert plugin._store is not None and plugin._short and not copied(), (plugin._short, copied())
+for i, f in enumerate((f_plain, f_bare, f_late)): assert boss.get(f'/api/pdfcat/files/{f}').content == PDF + bytes([i])
+assert len(boss.get('/api/pdfcat/files').json()['files']) == 3
+# (stopped halfway: the first in, the disk full then; by the hour, the rest)
+floor(usual); real, n = S.Store.ingest, []
+def filling(self, *a, **kw):
+    n.append(1)
+    if len(n) > 1: raise S.StoreError(507, 'the server is low on disk space')
+    return real(self, *a, **kw)
+S.Store.ingest = filling; plugin.copy_all(plugin._store); assert copied() == 1 and plugin._short and len(n) == 2
+# (one in the storage already, sent again the 2.0 way while there's no room there: not saved, and said so; what's read is as it was)
+assert boss.put(f'/api/pdfcat/files/{f_plain}', content=PDF + b'lost?').status_code == 507 and boss.get(f'/api/pdfcat/files/{f_plain}').content == PDF + b'\0'
+assert (pathlib.Path(data) / 'pdfcat' / '1' / f_plain).read_bytes() == PDF + b'\0'
+# (one that isn't there yet: kept here, and read from here)
+assert boss.put(f'/api/pdfcat/files/{f_bare}', content=PDF + b'kept').status_code == 200 and boss.get(f'/api/pdfcat/files/{f_bare}').content == PDF + b'kept'
+S.Store.ingest = real; plugin.tidy()
+for _ in range(100):
+    if copied() == 3 and not plugin._short: break
+    time.sleep(0.1)
+assert copied() == 3 and not plugin._short and len(space(boss, 'AppData', 'pdfcat')) == 3
+for f, end in ((f_plain, b'\0'), (f_bare, b'kept'), (f_late, b'\2')): assert boss.get(f'/api/pdfcat/files/{f}').content == PDF + end
+c = server(); time.sleep(1.5); assert copied() == 3 and not plugin._short and len(space(signed_in(c, 'boss'), 'AppData', 'pdfcat')) == 3
+shutil.rmtree(data, ignore_errors=True)
 print('all passed')

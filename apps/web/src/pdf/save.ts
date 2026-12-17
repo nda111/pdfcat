@@ -11,7 +11,7 @@ import { FRAMED } from '../windows'
 import type { Lock, Signing } from './protect'
 import { closeSource, drawPage, getSource, openSource, pageText, type FileHandle, type TextPiece } from './source'
 import type { Flattened } from './flatten'
-import { flattened, write } from './write'
+import { flattened, quietly, write } from './write'
 
 type FolderHandle = FileSystemDirectoryHandle
 type Pickers = { showSaveFilePicker?: (o: object) => Promise<FileHandle>; showDirectoryPicker?: (o: object) => Promise<FolderHandle> }
@@ -330,7 +330,7 @@ let printing: HTMLIFrameElement | undefined
 /** Prints documents, one after another as if merged: the PDF itself, through the browser's own viewer, not this page */
 export async function print(docs: OpenDocument[]) {
   // (each with its own page numbers)
-  const blob = await (docs.length > 1 ? build({ ...asOne, pages: docs.flatMap((d) => d.pages), mergedFrom: [], name: docs.map((d) => d.name).join(', ') }, { all: docs.map((d) => d.pages) }) : build(docs[0]!))
+  const blob = await quietly(await (docs.length > 1 ? build({ ...asOne, pages: docs.flatMap((d) => d.pages), mergedFrom: [], name: docs.map((d) => d.name).join(', ') }, { all: docs.map((d) => d.pages) }) : build(docs[0]!)))
   if (printing) URL.revokeObjectURL(printing.src)
   printing?.remove() // (the one before: kept till now, as its dialog may have been open)
   const frame = (printing = document.createElement('iframe'))

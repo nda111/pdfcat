@@ -5,6 +5,7 @@
 // bookshelf: account.ts's and shelf.ts's).
 import { AccountButton as Button, AccountDialog as Dialog } from '@corecat/ui/account'
 import { askAgain, useSyncStatus } from './account'
+import { useDrive } from './drive'
 import { connect, hubName, manageUrl, photo, useConn } from './hub'
 import { currentLang, t, useLang } from './i18n'
 import { Logo } from './icons'
@@ -19,14 +20,14 @@ const useWhole = () => { useLang(); const c = useConn(), sync = useSyncStatus();
 const lang = () => (currentLang() === 'ko' ? 'ko' : 'en') as 'ko' | 'en'
 
 export function AccountDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const conn = useWhole()
+  const conn = useWhole(), shelf = useDrive() === false
   return (
     <Dialog
-      open={open} onClose={onClose} conn={conn} lang={lang()} app="pdfcat" logo={<Logo className="text-primary size-8" />} intro={t('accountIntro')}
+      open={open} onClose={onClose} conn={conn} lang={lang()} app="pdfcat" logo={<Logo className="text-primary size-8" />} intro={t(shelf ? 'accountIntroShelf' : 'accountIntro')}
       photo={photo} onConnect={connect} hubName={hubName()} manageUrl={manageUrl()} onAskAgain={askAgain} sync
       onSwitch={left} onDisconnect={left}
     >
-      {conn.hub.server && <p className="text-muted-foreground text-xs leading-relaxed break-keep">{t('accountStays')}</p>}
+      {conn.hub.server && <p className="text-muted-foreground text-xs leading-relaxed break-keep">{t(shelf ? 'accountStaysShelf' : 'accountStays')}</p>}
     </Dialog>
   )
 }

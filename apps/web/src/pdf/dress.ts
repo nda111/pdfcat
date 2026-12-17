@@ -44,7 +44,9 @@ export async function dress(page: Document, kerned: boolean): Promise<Dressed> {
   // Fonts that came in the file
   const own = new Map<string, { bold: boolean; italic: boolean; bytes: Uint8Array; letters: Letters }[]>(), closed = new Set<string>()
   for (const face of page.fonts) closed.add(named(face.family)[0]!.toLowerCase())
-  for (const rules of page.styleSheets) for (const rule of rules.cssRules) {
+  // (one at another site isn't fetched, and its rules can't be asked for)
+  const rulesOf = (sheet: CSSStyleSheet) => { try { return [...sheet.cssRules] } catch { return [] } }
+  for (const rule of [...page.styleSheets].flatMap(rulesOf)) {
     if (rule.constructor.name !== 'CSSFontFaceRule') continue
     const { style } = rule as CSSFontFaceRule, data = /url\(["']?data:[^,]*;base64,([^"')]+)/.exec(style.getPropertyValue('src'))?.[1], name = named(style.getPropertyValue('font-family'))[0]?.toLowerCase()
     if (!data || !name) continue

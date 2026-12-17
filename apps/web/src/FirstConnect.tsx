@@ -4,6 +4,7 @@
 // this browser's own stay here as they were, seen again once it's disconnected.
 import { FirstConnectHost as Host } from '@corecat/ui/first-connect'
 import type { AccountDoc } from './account'
+import { useDrive } from './drive'
 import { currentLang, t, useLang } from './i18n'
 
 const sizeOf = (d: AccountDoc) => t('firstSize', { p: String(d.pipelines.length), s: String(d.signatures.length) })
@@ -11,10 +12,11 @@ const sizeOf = (d: AccountDoc) => t('firstSize', { p: String(d.pipelines.length)
 /** Where the question is shown (mounted once) */
 export function FirstConnectHost() {
   useLang()
+  const shelf = useDrive() === false
   return (
     <Host<AccountDoc>
       lang={currentLang() === 'ko' ? 'ko' : 'en'} nouns={{ root: t('firstRoot'), roots: t('firstRoots') }} size={sizeOf}
-      words={{ title: t('firstTitle'), intro: t('firstIntro'), importText: t('firstImportText'), keepText: t('firstKeepText'), mergeText: t('firstMergeText'), replaceText: t('firstReplaceText'), sureText: t('firstSureText') }}
+      words={{ title: t('firstTitle'), intro: t('firstIntro'), importText: t('firstImportText'), keepText: t('firstKeepText'), mergeText: t('firstMergeText'), replaceText: t('firstReplaceText'), sureText: t(shelf ? 'firstSureTextShelf' : 'firstSureText') }}
     />
   )
 }

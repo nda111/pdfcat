@@ -1,6 +1,6 @@
 {
   "name": "@pdfcat/web",
-  "version": "2.1.0-dev.11",
+  "version": "2.1.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -13,8 +13,8 @@
   "dependencies": {
     "@aiden0z/pptx-renderer": "^1.4.0",
     "@cantoo/pdf-lib": "^2.11.1",
-    "@corecat/client": "file:../../../corecat/client",
-    "@corecat/ui": "file:../../../corecat/ui",
+    "@corecat/client": "https://github.com/nda111/corecat/releases/download/v1.6.0/corecat-client-1.6.0.tgz",
+    "@corecat/ui": "https://github.com/nda111/corecat/releases/download/v1.6.0/corecat-ui-1.6.0.tgz",
     "@embedpdf/pdfium": "^2.15.1",
     "@expo-google-fonts/arimo": "^0.4.3",
     "@expo-google-fonts/caladea": "^0.4.2",

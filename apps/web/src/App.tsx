@@ -38,7 +38,7 @@ import { useKept } from './kept'
 import type { MarkKind } from './Marking'
 import type { ImageLayout } from './pdf/images'
 import { readImages, readPages } from './pdf/read-pages'
-import { build as fileOf, fileName, askForExport, askForPlace, exportAs, hasFile, NoTextError, pictureOf, print, saveDocuments, savePages, type Export } from './pdf/save'
+import { build as fileOf, fileName, askForExport, askForPlace, exportAs, hasFile, download, NoTextError, pictureOf, print, saveDocuments, savePages, type Export } from './pdf/save'
 import { closeSource, drawnFirst, getSource, LockedError, openSource, sourceIds } from './pdf/source'
 import type { LockInfo } from './pdf/protect'
 import type { Signature } from './pdf/signs'
@@ -51,7 +51,7 @@ import { BibDialog } from './BibDialog'
 import { paperToBibcat } from './bibcat'
 import { family } from '@corecat/client'
 import { accountKey, startHub } from './hub'
-import { dataKey, onSignedOut, onSigningOut, startAccount, useAccount } from './account'
+import { accountDoc, dataKey, onSignedOut, onSigningOut, startAccount, useAccount } from './account'
 import { onLeaving } from './Account'
 import { askVault, VaultDialog } from '@corecat/ui/components/vault-dialog'
 import { confirm, ConfirmHost } from '@corecat/ui/components/confirm'
@@ -61,7 +61,7 @@ import { FirstConnectHost } from './FirstConnect'
 import { DriveHost, pickFolder } from '@corecat/ui/drive'
 import { DRIVE, FilesError } from '@corecat/client/files'
 import { ClashDialog, DriveDialog, lastPlace, wentTo, type Clash } from './DriveDialog'
-import { fetched, files as driveFiles, folderOf, onRenamed, sealedAs, hasDrive, heldAs, linked, nameOf, nodeAt, remembered, NotInPlace, nowOf, putIn, saveHeldNode, saveNode, taken, useDrive, type Node } from './drive'
+import { accountCame, driveNow, fetched, files as driveFiles, keptNodes, folderOf, onRenamed, sealedAs, hasDrive, heldAs, linked, nameOf, nodeAt, remembered, NotInPlace, nowOf, putIn, saveHeldNode, saveNode, taken, useDrive, type Node } from './drive'
 import { docKeys, fetchPdf, idOf, itemOf, put, remove as removeFromShelf, saveBack, saveHeld, shelf } from './shelf'
 import { heldFor, hold, letGo } from './held'
 import { sealFile } from '@corecat/client/vault'
@@ -115,7 +115,9 @@ export function App() {
   const [kept, setKept] = useState(false) // what's done is there again on the next visit
   const [zoom, setZoom] = useKept<number>('zoom', 100)
   const [reveal, setReveal] = useState<Reveal | null>(null), [spots, setSpots] = useState<Spot[]>([])
-  const [saving, setSaving] = useState(false)
+  const [saving, showSaving] = useState(false), busy = useRef(false)
+  /** (`busy`: at once, for a second press that comes before it's drawn) */
+  const setSaving = (on: boolean) => { busy.current = on; showSaving(on) }
   const [asking, setAsking] = useState<Asking | null>(null)
   const account = useAccount(), drive = useDrive(), [clashes, setClashes] = useState<Clash[]>([]), [offShelfAsk, setOffShelfAsk] = useState<string[] | null>(null)
   const [tool, setTool] = useState<'crop' | 'markup' | 'ocrReview' | MarkKind | null>(null) // what's being done in the page view
@@ -453,7 +455,7 @@ export function App() {
   const toDrive = !!account && drive !== false
   /** Saved the way chosen, at the button, in a document's menu or in the question as it's closed. True: all of them are */
   async function saveAs(how: SaveHow, which: OpenDocument[], anyway = false): Promise<boolean> {
-    if (saving || !which.length) return false
+    if (busy.current || !which.length) return false
     if (how === 'place' || how === 'download') return save(which, anyway, false, how === 'download')
     if (how === 'copy') return putInDrive(which.filter((d) => d.shelf), { copy: true })
     if (!anyway && broken(which).length) { setAsking({ what: 'breaks', ids: which.map((d) => d.id), how }); return false }
@@ -463,7 +465,7 @@ export function App() {
     return !rest.length || save(rest, true)
   }
   async function save(which: OpenDocument[], anyway = false, /** (My files) though another version was saved meanwhile */ over = false, /** to files, those with a place too: one of dbcat's is only copied so, its changes still to be saved there */ anew = false) {
-    if (saving || !which.length) return false
+    if (busy.current || !which.length) return false
     // (their signatures cover the files as they were)
     const breaks = anyway ? [] : broken(which)
     if (breaks.length) {
@@ -474,10 +476,31 @@ export function App() {
     let saved = 0, at = which[0]
     // (told of each way: nothing else tells of a save to dbcat; a phone's browser tells of a download itself)
     const told = (some: OpenDocument[], one: 'drivePut' | 'saved', many: 'drivePutMany' | 'savedMany') => { if (some.length) toast.success(some.length > 1 ? t(many, { n: String(some.length) }) : t(one, { name: some[0]!.name })) }
-    const kept: OpenDocument[] = [], tellKept = () => (drive === false ? told(kept, 'saved', 'savedMany') : told(kept, 'drivePut', 'drivePutMany'))
+    const kept: OpenDocument[] = [], tellKept = () => (driveNow() || kept.some((d) => nodeAt(d.shelf)) ? told(kept, 'drivePut', 'drivePutMany') : told(kept, 'saved', 'savedMany'))
     try {
       const there = (d: OpenDocument) => !anew && onServer(d)
       if (!anew && which.some((d) => d.shelf)) await remembered()
+      const toFiles = (files: OpenDocument[]) => saveDocuments(files, (doc, size) => {
+        saved++
+        if (!anew || !doc.shelf) dispatch({ type: 'saved', id: doc.id, pages: doc.pages, info: doc.info, size })
+      }, anew)
+      // (the account's data isn't here yet, so neither is where they go: waited for, the rest saved first (a file is only asked for right
+      // after the press). Not come: downloaded, so there's a copy, and still to be saved in their place)
+      let first = true
+      if (!anew && !accountDoc() && which.some((d) => d.shelf && !onServer(d))) {
+        const own = which.filter((d) => !d.shelf), waiting = new Set(which.filter((d) => d.shelf).map((d) => d.id))
+        if (own.length) { at = own[0]; first = await toFiles(own); if (first && !NO_EXTENSIONS) told(own, 'saved', 'savedMany') }
+        const came = await accountCame()
+        which = store.get().docs.filter((d) => waiting.has(d.id)) // (as they are by now; none that was closed meanwhile)
+        if (!came) {
+          for (const doc of which) { at = doc; download(await fileOf(doc), fileName(doc.name)) }
+          const nodes = new Set(await keptNodes(which.map((d) => d.shelf!))), names = (some: OpenDocument[]) => some.map((d) => d.name).join(', ')
+          const inDrive = which.filter((d) => nodes.has(d.shelf!)), onShelf = which.filter((d) => !nodes.has(d.shelf!))
+          if (inDrive.length) toast.warning(t('driveNotYet', { name: names(inDrive) }), { duration: 15_000 })
+          if (onShelf.length) toast.warning(t('shelfNotYet', { name: names(onShelf) }), { duration: 15_000 })
+          return false
+        }
+      }
       // (those from the bookshelf: back there, in their place; the rest to files)
       const clashes: Clash[] = []
       // (a locked one whose key isn't here any more (the page loaded again): the vault opened again for it)
@@ -499,10 +522,7 @@ export function App() {
       tellKept()
       const files = which.filter((d) => !there(d))
       at = files[0] ?? at
-      const finished = !files.length || await saveDocuments(files, (doc, size) => {
-        saved++
-        if (!anew || !doc.shelf) dispatch({ type: 'saved', id: doc.id, pages: doc.pages, info: doc.info, size })
-      }, anew)
+      const finished = (!files.length || await toFiles(files)) && first
       if (clashes.length) {
         setClashes(clashes)
         return false
@@ -557,7 +577,8 @@ export function App() {
     const some = which.filter((d) => !d.missing && (copy || !d.shelf)), one = some.length === 1 ? some[0]! : null
     if (!some.length) return false
     // (the server not reached: told, what's chosen otherwise (Download) still there to be)
-    if (!(await hasDrive())) { toast.error(t('driveAway')); return false }
+    const has = await hasDrive()
+    if (!has) { toast.error(t(has === false ? 'driveNone' : 'driveAway')); return false }
     await remembered()
     const now = one && copy ? nodeAt(one.shelf) : undefined
     // (locked already: its copy is too, never put there in the clear; else asked in the popup)

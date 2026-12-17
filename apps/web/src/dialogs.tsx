@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Grows } from '@corecat/ui/components/grows'
 import { Input } from '@corecat/ui/components/input'
 import { Radio } from '@corecat/ui/components/radio'
+import { Spinner } from '@corecat/ui/components/spinner'
 import { Ordered } from './Ordered'
 import { cn } from 'cn'
 import { Archive, FileImage, FileText, ImagePlus, Images, Plus, Spline, X } from 'lucide-react'
@@ -14,6 +15,7 @@ import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
 import type { OpenDocument } from './documents'
 import type { SaveHow } from './SaveButton'
+import { openAddress } from './address'
 import { t } from './i18n'
 import { isQr, type Code } from './pdf/codes'
 import type { ImageLayout } from './pdf/images'
@@ -60,7 +62,7 @@ export function CloseDialog({ docs, saving, onCancel, onDiscard, toDrive, onSave
         <Button variant="outline" onClick={onCancel}>{t('cancel')}</Button>
         <Button variant="outline" onClick={() => onDiscard(which)}>{t('discard')}</Button>
         {toDrive && <Button variant="outline" disabled={saving} onClick={() => onSave(which, 'drive')}>{t('driveSave')}</Button>}
-        <Button disabled={saving} onClick={() => onSave(which, 'place')}>{t('save')}</Button>
+        <Button disabled={saving} onClick={() => onSave(which, 'place')}>{saving && <Spinner className="size-4 text-current" />}{t('save')}</Button>
       </DialogFooter>
     </Frame>
   )
@@ -383,7 +385,7 @@ export function LinkDialog({ url, onClose }: { url: string | null; onClose: () =
             setFollowed(which)
             onClose()
           })
-          window.open(which, '_blank', 'noopener,noreferrer')
+          openAddress(which)
         }}>{t('linkOpen')}</Button>
       </DialogFooter>
     </Frame>

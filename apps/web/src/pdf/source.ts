@@ -1,6 +1,7 @@
 // The PDF files opened: their bytes (for saving) and pdf.js's view of them (for drawing).
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import { mayOpen } from '../address'
 import { VIEWING } from '../windows'
 import { unseenToo } from './frames'
 import { pdfiumDraw, pdfiumForget } from './pdfium'
@@ -249,7 +250,9 @@ export async function pageLinks(source: Source, index: number): Promise<PageLink
   const viewport = page.getViewport({ scale: 1 })
   const found = (await page.getAnnotations()) as { subtype: string; rect: number[]; url?: string; dest?: unknown }[]
   const links: PageLink[] = []
-  for (const { subtype, rect, url, dest } of found) {
+  for (const { subtype, rect, url: to, dest } of found) {
+    // (PDF.js leaves out javascript: and the like, but not ftp: or tel:)
+    const url = to && mayOpen(to) ? to : undefined
     if (subtype !== 'Link' || !(url || dest)) continue
     const [x1, y1] = viewport.convertToViewportPoint(rect[0]!, rect[1]!) as [number, number]
     const [x2, y2] = viewport.convertToViewportPoint(rect[2]!, rect[3]!) as [number, number]

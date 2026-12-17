@@ -4,6 +4,7 @@
 import { Button } from '@corecat/ui/components/button'
 import type { MenuItem } from '@corecat/ui/components/action-menu'
 import { DbcatLogo } from '@corecat/ui/drive'
+import { Spinner } from '@corecat/ui/components/spinner'
 import { onlyClickOn } from '@corecat/ui/lib/press'
 import { focusOutsideOf, outsideOf } from '@corecat/ui/lib/swallow'
 import { ChevronDown, Download, HardDriveUpload, Save } from 'lucide-react'
@@ -53,13 +54,14 @@ export function SaveButton({ label, title, drive, all, disabled, onSave }: Props
 
   const save = (
     <Button
-      ref={button} data-morphs size="sm" title={title} disabled={disabled} onClick={() => onSave('place')} onPointerDown={hold}
+      ref={button} data-morphs size="sm" title={title} disabled={disabled} aria-busy={disabled} onClick={() => onSave('place')} onPointerDown={hold}
       style={arrow ? { paddingRight: ARROW + 8 } : undefined} className={cn('px-2.5', drive && 'touch-none select-none [-webkit-touch-callout:none]')}
       onKeyDown={(e) => { if (drive && e.altKey && e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); setOpen(true) } }}
     >
-      {/* (both in one place, the one fading into the other as the place changes: the button's as wide with either) */}
+      {/* (both in one place, the one fading into the other as the place changes: the button's as wide with either. Saving for longer than a moment: the circle) */}
       <span aria-hidden className="grid size-4 shrink-0 *:col-start-1 *:row-start-1 *:size-4 *:transition-opacity *:duration-200">
-        <Save className={inDbcat ? 'opacity-0' : undefined} /><DbcatLogo className={inDbcat ? undefined : 'opacity-0'} />
+        <Save className={cn(disabled && 'delay-200', (inDbcat || disabled) && 'opacity-0')} /><DbcatLogo className={cn(disabled && 'delay-200', (!inDbcat || disabled) && 'opacity-0')} />
+        {disabled && <Spinner className="text-current" />}
       </span>
       {label}
     </Button>

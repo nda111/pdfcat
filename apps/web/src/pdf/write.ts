@@ -33,6 +33,8 @@ export const unlocked = async (file: Blob, password: string) => { const { blob, 
 export const flattened = async (file: Blob) => { const { blob, flat } = await inWorker({ blobs: [file], flatten: true }); return { blob: blob!, flat: flat! } }
 /** A damaged file made whole again, as far as that goes (see mend.ts); null: nothing of it can be read */
 export const mended = async (file: Blob) => (await inWorker({ blobs: [file], mend: true })).blob ?? null
+/** A file as it's printed: without its JavaScript, which the browser's viewer would run (see quiet.ts). One that can't be written anew: as it is */
+export const quietly = async (file: Blob) => (await inWorker({ blobs: [file], quiet: true }).catch((e) => { console.warn('printed as it is:', e); return {} as Answer })).blob ?? file
 /** Whether a file ends as one does: cut off, it may still be shown, but not be written anew */
 export const isWhole = async (file: Blob) => /startxref/.test(await file.slice(Math.max(0, file.size - 2048)).text())
 /** The signatures in a file (see signs.ts); those without any aren't looked at closely */

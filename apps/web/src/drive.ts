@@ -13,7 +13,7 @@ import { createFiles, DRIVE, FilesError, openBlocks, openName, sealName, type No
 import { askVault } from '@corecat/ui/components/vault-dialog'
 import { isSealedFile, openFile, VaultError, type VaultKey } from '@corecat/client/vault'
 import { accountDoc, onAccount } from './account'
-import { accountKey } from './hub'
+import { accountKey, state as connection } from './hub'
 import { keepBeside, readBeside } from './session'
 import { askAbouts, docKeys, done, progress } from './shelf'
 
@@ -59,6 +59,8 @@ onAccount(() => {
   if (now) { void hasDrive(); void remembered() }
 })
 export const driveNow = () => there === true
+/** The server has said it hasn't it: the bookshelf is what there is, and what's spoken of */
+export const shelfOnly = () => there === false
 export const useDrive = () => useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l) } }, () => there)
 
 // ---- the files open here
@@ -70,6 +72,18 @@ export const remembered = () => (reading = reading.then(async () => {
   const kept = await readBeside<Kept>('drive')
   if (kept && kept.whose === last) for (const n of kept.nodes) known.set(n.id, n)
 }).catch((e) => console.error(e)))
+/** Whether the account's data is here, to say where a document of it is saved to: waited for a while (the page only just loaded, and the
+ *  server or the hub slow to answer), but not where it's known not to come (not reached, or nobody signed in) */
+export async function accountCame(wait = 10_000) {
+  for (const until = Date.now() + wait; !accountDoc(); await new Promise((r) => setTimeout(r, 100))) {
+    const { loaded, hub } = connection()
+    if (Date.now() > until || (loaded && (!hub.hub || !hub.server || hub.problem))) return false
+  }
+  await remembered()
+  return true
+}
+/** Which of these are files of dbcat's, the account's data not here (the others are the older bookshelf's) */
+export const keptNodes = async (ids: string[]) => { const kept = await readBeside<Kept>('drive').catch(() => undefined); return ids.filter((id) => known.has(id) || kept?.nodes.some((n) => n.id === id)) }
 const remember = (n: Node) => {
   known.set(n.id, n)
   if (last) void keepBeside('drive', { whose: last, nodes: [...known.values()].slice(-200) } satisfies Kept).catch((e) => console.error(e))

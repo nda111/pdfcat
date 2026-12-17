@@ -164,6 +164,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     assert said['app'] == 'pdfcat' and said['version'] == version and said['protocol'] == 1 and said['caps'] == ['hello', 'open'] and said['editor'], said
     said = fam.evaluate(ask, [ext_id, {'type': 'meow'}]); assert said == {'ok': False, 'reason': 'unknown'}, said
     said = fam.evaluate(ask, [ext_id, {'type': 'open', 'url': 'https://example.org/x.pdf'}]); assert said == {'ok': False, 'reason': 'permission'}, said
+    for bad in ('javascript:alert(1)', ' Java\nScript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'chrome://settings', ''): said = fam.evaluate(ask, [ext_id, {'type': 'open', 'url': bad}]); assert said == {'ok': False, 'reason': 'address'}, (bad, said)
     count = len(names(editor)); fam.goto(f'{site}/page'); said = fam.evaluate(ask, [ext_id, {'type': 'open', 'url': f'{site}/paper?id=7', 'mode': 'edit'}]); assert said == {'ok': True}, said
     expect(editor.locator('[data-tab]')).to_have_count(count + 1, timeout=15_000); assert names(editor)[-1] == 'paper.pdf', names(editor)
     fam.goto('https://other.example/'); assert fam.evaluate('() => typeof globalThis.chrome?.runtime?.sendMessage') == 'undefined'

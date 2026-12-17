@@ -34,7 +34,8 @@ the literature. It's free, needs no account, and keeps your files in your browse
 ones you save to your files there, in all your browsers).
 
 It's one of the CSW Studio family: [tabcat](https://github.com/nda111/tabcat) keeps your browser's tabs,
-[bibcat](https://github.com/nda111/bibcat) keeps your papers, and [hubcat](https://hubcat.ghyeok.com) is the server they share.
+[bibcat](https://github.com/nda111/bibcat) keeps your papers, [dbcat](https://github.com/nda111/dbcat) keeps your files, and
+[hubcat](https://hubcat.ghyeok.com) is the server they share.
 
 ## Getting started
 
@@ -103,11 +104,12 @@ your other documents don't go there. The [privacy statement](https://pdfcat.ghye
 ## Your own server
 
 Connect pdfcat to your own CSW Studio server ([hubcat](https://hubcat.ghyeok.com/)) from *Account* in the tool panel, then
-*Connect*. The same connection serves tabcat and bibcat in this browser. It adds:
+*Connect*. The same connection serves tabcat, bibcat and dbcat in this browser. It adds:
 
 - **One account** for the CSW Studio apps, and your **pipelines and signatures in every browser** you connect.
-- **Your files (dbcat)**: open and save PDFs among your files on your server, the same files in every CSW Studio app (at the top of the
-  document list, and in the viewer). A document opened from there is saved back as a new version of the same file.
+- **Your files in dbcat**: open PDFs from your files on your server (beside *Open files*, and in the viewer), the same files in every
+  CSW Studio app. *Save* puts them back as a new version of the same file; the arrow beside it saves any other document there. It takes
+  hubcat 1.5 or later; on an older server, pdfcat has its bookshelf instead.
 - **Your vault password**: lock signatures and files with it, and they're locked in your browser before they go, so your
   server can't read them. One vault password serves all your CSW Studio apps; change it, or start it anew, on your account's page.
 - **The apps reaching each other**: adding a paper or its references to bibcat goes through your server, and other apps can open a PDF

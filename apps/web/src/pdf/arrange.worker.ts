@@ -8,7 +8,7 @@ import type { TextFont } from './real-text'
 import type { Lock, Signing } from './protect'
 import { textPages, type TextPage } from './unseen-text'
 
-export type Job = { blobs: Blob[] } & ({ arrangement: Arrangement } | { layout: ImageLayout; words?: Word[][] } | { textPages: TextPage[] } | { annotations: true } | { flatten: true } | { fix: PageFix[] } | { readWords: number } | { fixWords: { index: number; told: Record<number, string> } } | { /** a locked file's password ('': it only has limits) */ unlock: string } | { protect: { lock: Lock | null; signing: Signing | null }; cover: Blob | null } | { signatures: true } | { /** it's damaged */ mend: true } | { sheets: Sheet[]; fonts: TextFont[] })
+export type Job = { blobs: Blob[] } & ({ arrangement: Arrangement } | { layout: ImageLayout; words?: Word[][] } | { textPages: TextPage[] } | { annotations: true } | { flatten: true } | { /** without its JavaScript (quiet.ts) */ quiet: true } | { fix: PageFix[] } | { readWords: number } | { fixWords: { index: number; told: Record<number, string> } } | { /** a locked file's password ('': it only has limits) */ unlock: string } | { protect: { lock: Lock | null; signing: Signing | null }; cover: Blob | null } | { signatures: true } | { /** it's damaged */ mend: true } | { sheets: Sheet[]; fonts: TextFont[] })
 
 self.onmessage = async ({ data }: MessageEvent<Job>) => {
   try {
@@ -26,6 +26,10 @@ self.onmessage = async ({ data }: MessageEvent<Job>) => {
     if ('mend' in data) {
       const made = await (await import('./mend')).mend(await data.blobs[0]!.arrayBuffer())
       return self.postMessage(made ? { blob: pdf(made.bytes) } : {})
+    }
+    if ('quiet' in data) {
+      const bytes = await (await import('./quiet')).quiet(await data.blobs[0]!.arrayBuffer())
+      return self.postMessage(bytes ? { blob: pdf(bytes) } : {})
     }
     if ('unlock' in data) {
       const { bytes, lock } = await (await import('./protect')).unlock(await data.blobs[0]!.arrayBuffer(), data.unlock)

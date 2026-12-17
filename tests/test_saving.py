@@ -3,6 +3,8 @@
   end has dbcat, which is its place from then on
 - one of dbcat's: Save and Ctrl+S write to that same file, told each time; by the arrow the same, and a download, which only copies it
 - several, some of dbcat's and some not; the question as one is closed; the server not reached
+- the page just loaded and the server slow: Save waits for it, and puts a file of dbcat's in its place; never come, it's downloaded, said so,
+  and still not saved
 - a phone: no arrow, the button held instead
 Build first (npm run build), then: uv run python tests/test_saving.py [folder for screenshots]"""
 import functools, http.server, json, os, pathlib, re, socket, subprocess, tempfile, threading, time
@@ -30,7 +32,13 @@ from corecat import config as C
 from corecat.server import create_app
 import corecat.core, pdfcat_server.plugin as pdfcat, uvicorn
 corecat.core.API_PER_MINUTE = 5000
-uvicorn.run(create_app(C.load({data!r}, port={SERVER}, hub_origins={HUB!r}), apps=[pdfcat.app]), host='127.0.0.1', port={SERVER}, log_level='warning')
+import asyncio, pathlib
+served = create_app(C.load({data!r}, port={SERVER}, hub_origins={HUB!r}), apps=[pdfcat.app])
+async def app(scope, receive, send):  # (as slow to answer as the test says)
+    slow = pathlib.Path({data!r}, 'slow')
+    if scope['type'] == 'http' and slow.exists(): await asyncio.sleep(float(slow.read_text()))
+    await served(scope, receive, send)
+uvicorn.run(app, host='127.0.0.1', port={SERVER}, log_level='warning')
 """
 server = subprocess.Popen([str(ROOT / '.venv/bin/python'), '-c', SERVE], cwd=str(ROOT), env={**os.environ, 'CORECAT_NO_UPDATES': '1', 'CORECAT_NO_MDNS': '1', 'CORECAT_NO_TAILSCALE': '1', 'CORECAT_NO_DIALOG': '1'})
 
@@ -144,7 +152,7 @@ try:
         more.click(); assert items() == ['dbcat에 저장…', '내려받기'], items(); menu.get_by_role('menuitem', name='dbcat에 저장…').click(); page.click('#drive-pick-ok'); told('셋.pdf')
         page.wait_for_timeout(500); was, on_disk = content('셋.pdf'), page.evaluate("sizeOf('셋.pdf')"); turn(); page.keyboard.press('Control+s'); until(lambda: content('셋.pdf') != was, 'dbcat is not its place'); assert page.evaluate("sizeOf('셋.pdf')") == on_disk and page.evaluate('asked') == 1
         # renamed in the window on dbcat while it's open here: its tab too, and Save goes to that same file. In the trash: Save asks, nothing's said to be saved
-        def pick(name): page.keyboard.press('Control+Shift+o'); expect(drive).to_be_visible(); row = drive.locator('[data-list] [data-key]').filter(has_text=name); expect(row).to_be_visible(timeout=15_000); page.wait_for_timeout(500); row.click()
+        def pick(name): page.keyboard.press('Control+Shift+o'); expect(drive).to_be_visible(); row = drive.locator('[data-drive-place=here] [data-list] [data-key]:not([data-leaving])').filter(has_text=name); expect(row).to_be_visible(timeout=15_000); page.wait_for_timeout(500); row.click()
         nid = there()['셋.pdf']; pick('셋.pdf'); page.keyboard.press('F2'); page.wait_for_timeout(300); page.keyboard.press('Control+a'); page.keyboard.type('새 이름.pdf'); page.keyboard.press('Enter'); until(lambda: there().get('새 이름.pdf') == nid, 'not renamed'); shot(page, 'drive-window')
         page.keyboard.press('Escape'); expect(drive).to_have_count(0); expect(ed.tab('새 이름.pdf')).to_be_visible(); was = content('새 이름.pdf'); page.wait_for_timeout(500); turn(); page.keyboard.press('Control+s'); until(lambda: content('새 이름.pdf') != was, 'not saved to the renamed one'); assert there().get('새 이름.pdf') == nid and '셋.pdf' not in there()
         pick('새 이름.pdf'); page.keyboard.press('Delete'); until(lambda: '새 이름.pdf' not in there(), 'not in the trash'); page.keyboard.press('Escape'); expect(drive).to_have_count(0)
@@ -166,6 +174,22 @@ try:
         more.click()
         with page.expect_download(): menu.get_by_role('menuitem', name='내려받기').click()
         expect(unsaved).to_have_count(1); ctx.unroute(away); page.keyboard.press('Control+s'); until(lambda: content('하나.pdf') != was, 'not saved once the server was back')
+
+        # the page just loaded, the server slow: a file of dbcat's isn't taken for one of this computer's. Save (pressed twice: once) waits, shown
+        # on the button, and it's saved in its place, with what was changed meanwhile; by the question as it's closed too; one of this computer's
+        # beside it is downloaded at once. The server not come in all that time: it's downloaded, told by its name, and still to be saved
+        slow = pathlib.Path(data, 'slow'); circle = save.locator('[data-spinner]')
+        def load(secs, name='하나.pdf'):
+            ed.tab(name).click(); page.wait_for_timeout(800); turn(); expect(unsaved).to_have_count(1); page.wait_for_timeout(1200); was = content(name) if name in there() else None
+            slow.write_text(str(secs)); page.reload(wait_until='commit'); expect(page.locator('[data-page]').first).to_be_visible(timeout=20_000); page.wait_for_timeout(500); downloads.clear(); return was
+        was = load(5); page.keyboard.press('Control+s'); page.keyboard.press('Control+s'); expect(save).to_be_disabled(); expect(circle).to_have_css('opacity', '1'); expect(save.locator('svg').nth(1)).to_have_css('opacity', '0'); shot(page, 'save-waiting')
+        turn(); slow.unlink(); told('하나.pdf'); assert content('하나.pdf') != was and not downloads, downloads; expect(unsaved).to_have_count(0); wears(save, 'dbcat'); expect(circle).to_have_count(0)
+        was = load(5); ed.tab('하나.pdf').click(button='right'); page.get_by_role('menuitem', name='목록에서 빼기').click(); q = page.get_by_role('dialog', name='하나.pdf'); q.get_by_role('button', name='저장', exact=True).click(); expect(q.locator('[data-spinner]')).to_be_visible(); slow.unlink()
+        expect(q).to_have_count(0, timeout=15_000); expect(ed.tab('하나.pdf')).to_have_count(0); assert content('하나.pdf') != was and not downloads, downloads
+        picker.set_input_files([file('여섯.pdf', make_pdf(2))]); expect(ed.tab('여섯.pdf')).to_be_visible(); page.wait_for_timeout(600); ed.tab('둘.pdf').click(modifiers=['Control']); page.wait_for_timeout(800); page.locator('[data-page]').first.click(); turn(); page.locator('[data-page]').nth(2).click(); page.keyboard.press(']'); expect(unsaved).to_have_count(2); page.wait_for_timeout(1500); was = content('둘.pdf')
+        slow.write_text('30'); page.reload(wait_until='commit'); expect(page.locator('[data-page]').first).to_be_visible(timeout=20_000); page.wait_for_timeout(500); downloads.clear(); page.keyboard.press('Control+s')
+        until(lambda: downloads == ['여섯.pdf'], 'the one of this computer waits too'); expect(unsaved).to_have_count(1); yet = page.get_by_text('아직 dbcat에 저장하지 못했습니다: 둘.pdf'); expect(yet).to_be_visible(timeout=20_000); shot(page, 'save-not-yet'); assert downloads == ['여섯.pdf', '둘.pdf'], downloads; expect(unsaved).to_have_count(1)
+        slow.unlink(); page.reload(); expect(page.locator('#btn-account')).to_have_attribute('aria-label', 'boss', timeout=20_000); page.wait_for_timeout(1000); assert content('둘.pdf') == was; page.keyboard.press('Control+s'); until(lambda: content('둘.pdf') != was, 'not saved once the server was back'); expect(unsaved).to_have_count(0)
         ed.problems[:] = [m for m in ed.problems if not re.search('ERR_FAILED|status of 404|the server could not be reached', m)]
 
     # a phone: no arrow; a tap saves, and the button held opens the menu, by touches as a touch screen gives them

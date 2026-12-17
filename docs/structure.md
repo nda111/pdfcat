@@ -54,8 +54,8 @@ each. What pdfcat adds:
 - `drive.ts`, `DriveDialog.tsx`: the person's files on their server (corecat's storage, dbcat's My files): opened, saved back as a new
   version (asked first if another was saved meanwhile), put in or copied (corecat's `pickFolder`). Which files are open is kept with the
   session (`session.ts`).
-- `shelf.ts`, `ShelfDialog.tsx`: only with a server from before 2.1: the bookshelf: PDFs on the user's server (`/api/pdfcat/files/<id>`, through the hub, with their
-  progress), each with its name and a small picture beside it (`/about`, written over: a mosaic of it in the clear when it's locked,
+- `shelf.ts`, `ShelfDialog.tsx`: the bookshelf, only with a server that has no storage (before 2.1; `drive.ts`'s `hasDrive()` asks):
+  PDFs on the user's server (`/api/pdfcat/files/<id>`, through the hub, with their progress), each with its name and a small picture beside it (`/about`, written over: a mosaic of it in the clear when it's locked,
   `mosaic.ts`). `held.ts`: bookshelf documents with changes not saved when signed out, kept for that account and saved when it's back.
 - `bibcat.tsx`: works handed to bibcat the first way there is (`family.find('bibcat')`, asked to `add`), else bibcat's page.
 - `App.tsx` answers `open` (`{url, mode}`) from the other apps: the PDF read by the extension, as an address given here is.
@@ -72,6 +72,7 @@ each. What pdfcat adds:
 - `OutlinePanel.tsx`, `pdf/outline.ts`: the viewer's outline and small pages. A file without an outline gets one from the headings in its text
 - `ReadingBars.tsx`: the viewer's document name, going to a page, two pages side by side, paper colours, turning pages for reading only
 - `all-text.ts`: Ctrl+A in the page view: all the text of the documents shown there, and nothing else of the window
+- `address.ts`: which addresses a link may open (http, https, mailto), asked wherever a link is made or pressed. `pdf/quiet.ts`: a PDF's copy without its scripts, for printing only
 - `install.ts`, `offline.js`, `public/app.webmanifest`: the installable app. It opens without a network (the service worker is made by `vite.config.ts` at build time) and can be chosen to open PDFs with. Opened from the system's file manager, with pdfcat as the default app or chosen with "Open with", PDFs open in the app's viewer (`file_handlers`, `launchQueue`). "Open in the viewer" and "Open in the editor" follow where the window is: from an app window, an app window (Chrome 151 and later); from a browser tab, a tab
 - `commands.ts`: the table of commands and shortcuts, shared by the tools, context menus and the keyboard. New tools are added there.
 - `store.ts`: the state now. Opened in several tabs, they send each other what's done, so all of them have the same documents. What's selected and what's shown are each tab's own.

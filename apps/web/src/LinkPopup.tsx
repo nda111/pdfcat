@@ -5,6 +5,7 @@ import { fade, pop } from '@corecat/ui/motion'
 import { ExternalLink, ListTree, Search } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef } from 'react'
+import { openAddress } from './address'
 import { t } from './i18n'
 import { PageCanvas } from './PageView'
 import type { Place } from './pdf/place'
@@ -95,7 +96,7 @@ export function LinkPopup({ target, open, onClose }: { target: Target | null; op
       >
         <Sizes><Work key={doi} doi={doi} /></Sizes>
         <p className="text-muted-foreground text-xs break-all select-text">{url}</p>
-        <div className="flex"><Button size="sm" onClick={() => { onClose(); window.open(url, '_blank', 'noopener,noreferrer') }}><ExternalLink /> {t('openLinkItem')}</Button></div>
+        <div className="flex"><Button size="sm" onClick={() => { onClose(); openAddress(url) }}><ExternalLink /> {t('openLinkItem')}</Button></div>
       </motion.div>
     )
   }
@@ -106,7 +107,7 @@ export function LinkPopup({ target, open, onClose }: { target: Target | null; op
     const sought = cited ? `"${cited.title}" ${cited.authors.replace(/ et al\.$/, '')}` : plain
     const visit = (url: string) => {
       onClose()
-      window.open(url, '_blank', 'noopener,noreferrer')
+      openAddress(url)
     }
     return (
       <motion.div

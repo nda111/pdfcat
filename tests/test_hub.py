@@ -96,7 +96,7 @@ try:
         page.fill('#server', SRV); page.click('button'); sign_in('boss')
         expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); account.click()
         expect(page.locator('#account-name')).to_have_text('boss'); expect(page.locator('#account-server')).to_have_text(f'127.0.0.1:{SERVER}')
-        expect(dialog).to_contain_text('dbcat에 저장한 것 말고는 문서가 이 브라우저에 그대로 있습니다'); page.keyboard.press('Escape'); expect(dialog).to_have_count(0)
+        expect(dialog).to_contain_text('책장에 올린 것 말고는 문서가 이 브라우저에 그대로 있습니다'); expect(dialog).to_contain_text('서버에 PDF를 두는 책장'); expect(dialog).not_to_contain_text('dbcat'); page.keyboard.press('Escape'); expect(dialog).to_have_count(0)
 
         # a paper to bibcat: through the server (its plugin answers), no bibcat page opened
         picker.set_input_files(str(ROOT / 'tests/files/references.pdf')); expect(page.locator('[data-page]').first).to_be_visible(timeout=15_000)
@@ -189,6 +189,7 @@ try:
         # ---- My files (dbcat's), a server with the storage: what pdfcat has in the bookshelf's place (the user's 85)
         assert listed, 'the bookshelf never asked for its files'
         page.context.unroute(NO_STORE); listed.clear(); page.reload(); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000); page.wait_for_timeout(1000)
+        account.click(); expect(dialog).to_contain_text('dbcat에 저장한 것 말고는 문서가 이 브라우저에 그대로 있습니다'); page.click('#account-close'); expect(dialog).to_have_count(0); page.wait_for_timeout(400)
         home_id = next(x['root']['id'] for x in boss.get('/api/pdfcat/store/spaces').json()['spaces'] if x['space'] == 'files')
         def there(*folders):
             at = home_id
@@ -210,7 +211,7 @@ try:
         # (what's open is there again after a reload: closed, for the empty page)
         ed.tab('논문.pdf').click(button='right'); page.get_by_role('menuitem', name='닫기 D').click(); page.wait_for_timeout(500)
         if page.get_by_role('dialog').count(): page.get_by_role('dialog').get_by_role('button', name=re.compile('저장 안|저장하지')).click()
-        page.click('#shelf-empty'); drive = page.locator('#drive'); expect(drive).to_be_visible(); rows = drive.locator('[data-list] [data-key]')
+        page.click('#shelf-empty'); drive = page.locator('#drive'); expect(drive).to_be_visible(); rows = drive.locator('[data-drive-place=here] [data-list] [data-key]:not([data-leaving])')
         drive.get_by_text('AppData', exact=True).dblclick(); drive.get_by_text('pdfcat', exact=True).last.dblclick(); expect(rows).to_have_count(2, timeout=10_000); shot(page, 'drive')
         drive.get_by_text('references.pdf').dblclick(); page.fill('#vault-password', 'v1'); page.click('#vault-go'); expect(drive).to_have_count(0); expect(tabs.locator('[data-on-shelf]')).to_have_count(1, timeout=15_000)
         # saved back: a new version of the same file, locked as it was (block by block now, its name with it)
@@ -218,8 +219,8 @@ try:
         n = boss.get(f'/api/pdfcat/store/{node}').json(); assert n['locked'] and n['name_locked'] and n['about'] == 'drive' and vers(node) >= 1, n
         # (renamed in the window, its name locked still, with the key it's open with; saved, it keeps the new name, and the tab has it)
         def rename(old, new):
-            page.keyboard.press('Control+Shift+o'); row = drive.locator('[data-list] [data-key]').filter(has_text=old); expect(row).to_be_visible(timeout=15_000); page.wait_for_timeout(500); row.click(); page.keyboard.press('F2'); page.wait_for_timeout(300); page.keyboard.press('Control+a'); page.keyboard.type(new); page.keyboard.press('Enter')
-            expect(drive.locator('[data-list] [data-key]').filter(has_text=new)).to_be_visible(timeout=15_000); page.wait_for_timeout(500); page.keyboard.press('Escape'); expect(drive).to_have_count(0); expect(ed.tab(new)).to_be_visible()
+            page.keyboard.press('Control+Shift+o'); row = drive.locator('[data-drive-place=here] [data-list] [data-key]:not([data-leaving])').filter(has_text=old); expect(row).to_be_visible(timeout=15_000); page.wait_for_timeout(500); row.click(); page.keyboard.press('F2'); page.wait_for_timeout(300); page.keyboard.press('Control+a'); page.keyboard.type(new); page.keyboard.press('Enter')
+            expect(drive.locator('[data-drive-place=here] [data-list] [data-key]:not([data-leaving])').filter(has_text=new)).to_be_visible(timeout=15_000); page.wait_for_timeout(500); page.keyboard.press('Escape'); expect(drive).to_have_count(0); expect(ed.tab(new)).to_be_visible()
         rename('references.pdf', '바꾼 이름.pdf'); n = boss.get(f'/api/pdfcat/store/{node}').json(); assert n['name_locked'] and '바꾼' not in n['name'], n
         was = content(node); page.wait_for_timeout(500); turned(); until(lambda: content(node) != was); page.wait_for_timeout(800); rename('바꾼 이름.pdf', 'references.pdf')
         # (the page loaded again: it's the same file's still; its key isn't kept, so the vault's password is asked as it's saved)

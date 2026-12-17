@@ -13,13 +13,13 @@ import { KeyRound } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
 import { tIn, t, type Lang } from './i18n'
-import { driveNow } from './drive'
+import { driveNow, shelfOnly } from './drive'
 import { shelf } from './shelf'
 import { remove as removeSignature, useSignatures } from './signatures'
 
 /** pdfcat's own words over corecat's: what it locks (`sign`: the field in the signing dialog) */
 export const vaultWords = (lang: Lang, where?: 'sign'): VaultWords => ({
-  makeText: tIn(lang, 'vaultMakeText'),
+  makeText: tIn(lang, shelfOnly() ? 'vaultMakeTextShelf' : 'vaultMakeText'),
   openText: tIn(lang, 'vaultOpenText'),
   ...(where === 'sign' ? { here: tIn(lang, 'signVaultHere') } : {}),
 })
@@ -58,7 +58,7 @@ export function VaultForgotDialog({ onDeleteShelf }: { onDeleteShelf: (ids: stri
       <DialogContent id="vault-forgot" showCloseButton={false} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2.5"><KeyRound className="text-destructive size-5" /> {t('vaultForgotTitle')}</DialogTitle>
-          <DialogDescription className="leading-relaxed break-keep">{t('vaultForgotText')}</DialogDescription>
+          <DialogDescription className="leading-relaxed break-keep">{t(shelfOnly() ? 'vaultForgotTextShelf' : 'vaultForgotText')}</DialogDescription>
         </DialogHeader>
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (!busy) void go() }}>
           <PasswordInput text={{ show: t('passwordShow'), hide: t('passwordHide') }} id="vault-forgot-password" autoFocus autoComplete="current-password" aria-label={t('vaultForgotPassword')} placeholder={t('vaultForgotPassword')} value={password} onChange={(e) => { setPassword(e.target.value); setWrong('') }} />

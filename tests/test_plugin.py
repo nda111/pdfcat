@@ -3,6 +3,7 @@ as the server starts, as hubcat's is; known to the server with what it answers (
 synced (/api/pdfcat/sync); the bookshelf's files kept as sent, each account's apart, deleted; and pdfcat's pages, for a server's own site,
 once built. Run: uv run python tests/test_plugin.py"""
 import json, os, pathlib, tempfile
+from concurrent.futures import ThreadPoolExecutor
 for flag in ('CORECAT_NO_UPDATES', 'CORECAT_NO_DIALOG', 'CORECAT_NO_TAILSCALE', 'CORECAT_NO_MDNS'): os.environ.setdefault(flag, '1')
 from fastapi.testclient import TestClient
 from corecat import config as C
@@ -42,4 +43,36 @@ web = plugin._web(); assert web is None or (web / 'index.html').is_file(), web
 assert plugin.app.framed is True
 # (where its releases are: for the server's own command to tell of a newer one; corecat 1.5.0)
 assert plugin.app.repo == 'nda111/pdfcat', plugin.app.repo
+
+# what comes back is bytes to download, whatever it was said to be as it was sent: no page that could run at the server's own address
+f2 = 'd' * 32; page = b'<!doctype html><script>fetch("/api/core/admin/info")</script>'
+for said in ('text/html', 'Text/html', 'x/y, text/html', 'text/xml', 'image/svg+xml', 'application/pdf'):
+    assert c.put(f'/api/pdfcat/files/{f2}', content=page, headers={'content-type': said}).status_code == 200
+    for there in (True, False):  # (from the storage; and, the storage not started, the copy kept here)
+        kept, plugin._store = plugin._store, plugin._store if there else None; r = c.get(f'/api/pdfcat/files/{f2}'); plugin._store = kept; h = r.headers
+        assert r.content == page and h['content-type'] == 'application/octet-stream' and h['content-disposition'].startswith('attachment') and h['x-content-type-options'] == 'nosniff' and 'sandbox' in h['content-security-policy'] and "default-src 'none'" in h['content-security-policy'], (said, dict(h))
+c.delete(f'/api/pdfcat/files/{f2}')
+
+# no room: refused before a byte is kept, whether its length is said or not; what was there stays as it was
+MB, store = 1 << 20, plugin.app.core.store; uid = plugin.app.core.db.one("select id from users where username = 'cat'")['id']; folder = plugin.files_of(plugin.app.core.db, uid)
+def quota(n): plugin.app.core.db.run('update users set store_quota = ? where id = ?', n, uid)
+def here(): return sum(f.stat().st_size for f in folder.iterdir()) if folder.is_dir() else 0
+def put(id, data, chunked=False): return other.put(f'/api/pdfcat/files/{id}', content=iter([data[i:i + 65536] for i in range(0, len(data), 65536)]) if chunked else data)
+quota(3 * MB); g = [f'{i:032x}' for i in range(40)]; first = os.urandom(2 * MB)
+for chunked in (False, True): r = put(g[0], os.urandom(4 * MB), chunked); assert r.status_code == 507 and r.json()['detail'] and not here() and not store.used(uid), (r.status_code, r.text, here())
+assert put(g[0], first, True).status_code == 200 and put(g[1], os.urandom(2 * MB)).status_code == 507 and put(g[1], os.urandom(2 * MB), True).status_code == 507 and here() == 2 * MB
+assert put(g[0], os.urandom(2 * MB)).status_code == 507 and other.get(f'/api/pdfcat/files/{g[0]}').content == first  # (its earlier version would stay too)
+# (a file within the quota isn't counted twice for being kept here and in the storage)
+assert put(g[1], os.urandom(MB // 2)).status_code == 200
+# (the same content under many ids: once in the storage, but kept here each time)
+small = os.urandom(MB // 4); done = [put(i, small).status_code for i in g[2:]]; assert 507 in done and here() <= 3 * MB, (done, here())
+# (a name may still be given, not a big picture)
+assert other.put(f'/api/pdfcat/files/{g[0]}/about', json={'name': 'x.pdf'}).status_code == 200 and other.put(f'/api/pdfcat/files/{g[0]}/about', json={'name': 'x.pdf', 'thumb': 'A' * 400_000}).status_code == 507
+# (several at once don't each take the same room)
+for i in g: other.delete(f'/api/pdfcat/files/{i}')
+quota(store.used(uid) + 3 * MB)
+with ThreadPoolExecutor(6) as pool: codes = list(pool.map(lambda i: put(i, os.urandom(MB)).status_code, g[:6]))
+assert set(codes) == {200, 507} and codes.count(200) <= 3 and not list(folder.glob('*.part')) and not store._holding, (codes, store._holding)
+# (the disk nearly full: refused, whatever the quota)
+quota(-1); floor = store.setting('store_floor'); plugin.app.core.db.set_setting('store_floor', str(1 << 60)); assert put(g[9], b'%PDF-1.7 x').status_code == 507; plugin.app.core.db.set_setting('store_floor', str(floor)); assert put(g[9], b'%PDF-1.7 x').status_code == 200
 print('all passed')

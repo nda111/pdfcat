@@ -18,19 +18,25 @@ It carries pdfcat's pages too (web/, put in the wheel by hatch_build.py), for a 
   pdfcat 2.0 (`CCVAULT1`, sealed whole) goes in as it is, and what it was locked as (`file <id>`) is told, so every app opens it.
 - **A node may be another app's too** (a paper of bibcat's), so nothing here ever puts one in the trash: the 2.0 routes, kept for older
   pages and the extension, drop only pdfcat's own record of it as they delete, and save a new version of the same file.
-- pdfcat 2.1's page works with the storage itself (`@corecat/client/files`)."""
+- pdfcat 2.1's page works with the storage itself (`@corecat/client/files`).
+- What's sent the 2.0 way is held to the account's quota and the server's free disk too (`room`), asked before a byte is kept: over
+  them it's refused (507), and the page says it wasn't saved. What's given back is bytes only, never a page (corecat's `file_answer`)."""
 import json
 import re
 import secrets
 import shutil
+import threading
 import time
+from contextlib import nullcontext
 from importlib.metadata import PackageNotFoundError, version as _dist_version
 from pathlib import Path
 
 from fastapi import HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
 from corecat import App
+from corecat.served import file_answer
 from corecat.storage.store import StoreError, Who
 
 
@@ -56,7 +62,7 @@ MAX_FILE = 300 * 1024 * 1024        # (a PDF, as big as one may well be)
 
 # (framed: its pages at a server's own site may be shown in a frame anywhere, as at pdfcat.ghyeok.com: the extension puts its viewer
 # over a PDF's own tab, file:// ones too (corecat 1.2.2, 76). The viewer reads a PDF only from its extension, by the frame's name)
-app = App(name='pdfcat', version=_version(), caps=['open'], sync=True, corecat='>=1.6.0.dev0,<2', web=_web(), framed=True, repo='nda111/pdfcat', picks=True)
+app = App(name='pdfcat', version=_version(), caps=['open'], sync=True, corecat='>=1.6,<2', web=_web(), framed=True, repo='nda111/pdfcat', picks=True)
 
 
 app.schema('create table if not exists pdfcat_moved (account integer not null, file_id text not null, node text not null, '
@@ -131,29 +137,50 @@ def move_in(store):
     """As the server starts: every bookshelf file kept here the 2.0 way and not copied yet, put in the storage (each in turn; one
     failing is tried again at the next start; stopped halfway, it goes on from there)"""
     global _store
-    db = app.core.db
-    follow(store, db)
+    follow(store, app.core.db)
     _store = store
+    copy_all(store)
+
+
+_copying = threading.Lock()
+_short = False  # (stopped for want of disk: gone on with at the next start, or once there's room again: tidy)
+
+
+def copy_all(store):
+    """Each file kept here the 2.0 way and not in the storage yet, put in. The disk down to what the server keeps free: it stops there, the
+    rest read from here meanwhile, as 2.0 does"""
+    global _short
+    with _copying:
+        _short = _copy_all(store, app.core.db)
+
+
+def _copy_all(store, db) -> bool:
     root = Path(db.path).parent / 'pdfcat'
     if not root.is_dir():
-        return
+        return False
     accounts = {r['id'] for r in db.q('select id from users')}
-    moved = failed = 0
+    moved, failed, short = 0, 0, False
     for folder in sorted(root.iterdir()):
         if not folder.is_dir() or not folder.name.isdigit() or int(folder.name) not in accounts:
             continue
         for f in sorted(folder.iterdir()):
-            if not ID.match(f.name) or not f.is_file():
+            if short or not ID.match(f.name) or not f.is_file():
                 continue
             try:
                 if not node_of(db, int(folder.name), f.name):
                     copy_in(store, db, int(folder.name), f)
                     moved += 1
             except Exception as e:  # noqa: BLE001 (one file's trouble isn't the others')
+                if isinstance(e, StoreError) and e.status == 507:
+                    short = True
+                    continue
                 failed += 1
                 print(f'pdfcat: a bookshelf file not put in the storage ({folder.name}/{f.name}): {e}')
     if moved or failed:
         print(f'pdfcat: {moved} bookshelf files put in the storage' + (f', {failed} not (tried again at the next start)' if failed else ''))
+    if short:
+        print('pdfcat: the disk is too full to put the rest of the bookshelf in the storage: they stay where they are, and are tried again every hour')
+    return short
 
 
 def files_of(db, uid) -> Path:
@@ -161,6 +188,22 @@ def files_of(db, uid) -> Path:
 
 
 MAX_ABOUT = 512 * 1024  # (a name and a small picture, locked or not)
+SMALL_ABOUT = 4096      # (a name alone: taken with no room left too, so a file can still be called something else)
+
+
+def room(uid, folder: Path, more: int, but: Path | None = None):
+    """Room for `more` bytes of the account's here, held till the `with` ends (507: none). `but`: the file they're in place of.
+    What's kept here is in the storage as well, and counted there; but the same content sent under many ids is counted there once, and
+    kept here each time: so what this folder has beyond what the storage counts is counted too."""
+    here = sum(f.stat().st_size for f in folder.iterdir() if f != but and not f.name.endswith('.part')) if folder.is_dir() else 0
+    store = app.core.store
+    try:
+        return store.hold(int(uid), more, also=max(0, here - store.used(int(uid))))
+    except StoreError as e:
+        raise HTTPException(e.status, e.detail)
+
+
+_turns: dict[int, threading.Lock] = {}  # (account -> whose turn it is: its files go into the storage one after another)
 
 
 def _about(f: Path):
@@ -195,9 +238,10 @@ def put_about(id: str, user, body, db):
     if not ID.match(id) or not (f.is_file() or node_of(db, user['id'], id)):
         raise HTTPException(404, 'no such file')
     f.parent.mkdir(parents=True, exist_ok=True)
-    part = f.with_name(f'{id}.about.{secrets.token_hex(4)}.part')
-    part.write_text(json.dumps(body))
-    part.replace(f.with_name(f'{id}.about'))
+    part, at, text = f.with_name(f'{id}.about.{secrets.token_hex(4)}.part'), f.with_name(f'{id}.about'), json.dumps(body)
+    with room(user['id'], f.parent, len(text), at) if len(text) > max(SMALL_ABOUT, at.stat().st_size if at.is_file() else 0) else nullcontext():
+        part.write_text(text)
+        part.replace(at)
     # (a 2.0 page sends the file first, then its name: put in My files meanwhile, it's called by its number there. Called by its name now;
     # only that one, and only while it's pdfcat's alone (the store sees to that): one the person named stays as it is)
     nid = node_of(db, user['id'], id)
@@ -232,37 +276,55 @@ async def put_file(id: str, user, request, db):
     """A file, kept as it's sent (a newer one in its place: saved again from pdfcat), whole or not at all"""
     if not ID.match(id):
         raise HTTPException(400, 'a file is named by 32 hex digits')
-    folder = files_of(db, user['id'])
+    uid = int(user['id'])
+    folder = files_of(db, uid)
     folder.mkdir(parents=True, exist_ok=True)
     part, size = folder / f'{id}.{secrets.token_hex(4)}.part', 0
-    try:
-        with open(part, 'wb') as out:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > MAX_FILE:
-                    raise HTTPException(413, 'the file is too big')
-                out.write(chunk)
-        if not size:
-            raise HTTPException(400, 'an empty file')
-        part.replace(folder / id)
-    finally:
-        part.unlink(missing_ok=True)
-    # (sent the 2.0 way (an older page, the extension): a new version of the file it is in the storage, whoever else has it too; or, not
-    # there yet (or in the trash, or deleted), put in)
-    if _store is not None:
-        uid, f = int(user['id']), folder / id
-        before = node_of(db, uid, id)
+    said = request.headers.get('content-length', '')
+    with room(uid, folder, min(int(said), MAX_FILE) if said.isdigit() else 0, folder / id) as held:
         try:
-            if before and _live(_store, before):
-                locked = _locked(f)
-                _store.ingest(uid, 'pdfcat', f, _name_of(f), type='application/pdf', locked=locked, about=_tag(id) if locked else None, replace=before)
+            with open(part, 'wb') as out:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_FILE:
+                        raise HTTPException(413, 'the file is too big')
+                    try:
+                        held.upto(size)  # (its length not said, or not the true one: asked as it comes)
+                    except StoreError as e:
+                        raise HTTPException(e.status, e.detail)
+                    out.write(chunk)
+            if not size:
+                raise HTTPException(400, 'an empty file')
+            # (in a thread: cutting a big one takes seconds, and the server goes on answering meanwhile)
+            await run_in_threadpool(_keep, db, uid, id, part, folder / id)
+        finally:
+            part.unlink(missing_ok=True)
+    return {'id': id, 'bytes': size}
+
+
+def _keep(db, uid: int, id: str, part: Path, f: Path):
+    """A file that has come whole, in its place here, and in the storage"""
+    with _turns.setdefault(uid, threading.Lock()):
+        # (sent the 2.0 way (an older page, the extension): a new version of the file it is in the storage, whoever else has it too. In the
+        # storage first: that's what's read from then on, so not put there, it isn't saved, and what was here stays)
+        before = node_of(db, uid, id) if _store is not None else None
+        if before and _live(_store, before):
+            locked = _locked(part)
+            try:
+                _store.ingest(uid, 'pdfcat', part, _name_of(f), type='application/pdf', locked=locked, about=_tag(id) if locked else None, replace=before)
                 # (locked now: its earlier versions in the clear go (ingest sees to it); its name stays as 2.0 has it, readable: that's what 2.0
                 # keeps beside it anyway. Saved from 2.1, it's locked with the content)
-            else:
+            except StoreError as e:
+                raise HTTPException(e.status, e.detail)
+            part.replace(f)
+            return
+        # (not there yet, or in the trash, or deleted: put in; not taken, it's kept and read here all the same, and put in later: copy_all)
+        part.replace(f)
+        if _store is not None:
+            try:
                 copy_in(_store, db, uid, f)
-        except Exception as e:  # noqa: BLE001 (kept here all the same)
-            print(f'pdfcat: a bookshelf file not put in the storage ({id}): {e}')
-    return {'id': id, 'bytes': size}
+            except Exception as e:  # noqa: BLE001
+                print(f'pdfcat: a bookshelf file not put in the storage ({id}): {e}')
 
 
 @app.route.get('/files/{id}')
@@ -270,18 +332,20 @@ def get_file(id: str, user, db):
     f = files_of(db, user['id']) / id
     if not ID.match(id):
         raise HTTPException(404, 'no such file')
+    media_type, headers = file_answer(download=True)
+    headers = {**headers, 'Cache-Control': 'private, no-cache'}
     # (as it is in the storage: saved again by 2.1, or from another app, the copy kept here is of before; that one only if it isn't there
     # (in the trash, deleted, or the storage not started))
     nid = node_of(db, user['id'], id)
     if nid and _store is not None and _live(_store, nid):
         try:
             o = _store.object_of(_who(user), nid)
-            return StreamingResponse(_store.read(o), media_type='application/octet-stream', headers={'Cache-Control': 'private, no-cache', 'Content-Length': str(o['size'])})
+            return StreamingResponse(_store.read(o), media_type=media_type, headers={**headers, 'Content-Length': str(o['size'])})
         except StoreError:
             pass
     if not f.is_file():
         raise HTTPException(404, 'no such file')
-    return FileResponse(f, media_type='application/octet-stream', headers={'Cache-Control': 'private, no-cache'})
+    return FileResponse(f, media_type=media_type, headers=headers)
 
 
 @app.route.delete('/files/{id}')
@@ -311,3 +375,5 @@ def tidy():
             for part in folder.glob('*.part'):  # (not one being sent now: an hour old)
                 if part.stat().st_mtime < time.time() - 3600:
                     part.unlink(missing_ok=True)
+    if _short and _store is not None and not _copying.locked():  # (by itself: it may take long)
+        threading.Thread(target=copy_all, args=(_store,), daemon=True).start()

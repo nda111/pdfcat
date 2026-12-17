@@ -3,44 +3,57 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
-## 2.1.0 (not yet released)
+## 2.1.0 (2026-12-17)
+
+Your PDFs on your CSW Studio server are now files in dbcat, the family's new files app, in place of pdfcat's own bookshelf. Without a
+server, pdfcat works as it did, with the fixes below.
+
+**New, with a server that has dbcat** (hubcat 1.5 or later)
+
+- **Open from dbcat**: beside Open files, or Ctrl+Shift+O. All your files there, in folders, as a list you can sort or as pictures, with
+  search and what you used lately. From that window you can also put files in (drop them on it), rename them, or put them in the trash.
+  On a touch screen, Back goes back through the folders, then closes it.
+- **Save puts it back**: a document opened from dbcat, or saved there once, is saved to that same file by Save and Ctrl+S, as a new version.
+  Save shows dbcat's logo then.
+- **Save to dbcat, or download**: the arrow at the end of Save has both; on a touch screen, hold Save. You choose the folder, the name, and
+  whether to lock it. A document that isn't in dbcat is downloaded by Save, as before.
+- A paper's PDF opened from bibcat 2.1 is saved back to that paper.
+- If a file was changed elsewhere since you opened it, saving asks: over it (dbcat keeps the other version), or as a copy.
 
 **Changed**
 
-- **Your files in dbcat, in place of the bookshelf.** Connected to a server with storage (corecat 1.6), pdfcat opens and saves PDFs among
-  your files there, the same files dbcat and every other app have: folders, search, what you used lately. Saved, a document is a new
-  version of the same file, so a paper of bibcat's has your changes too. Files there can be renamed and put in the trash from pdfcat's window too; locking and sharing are done in dbcat.
-- What was on your bookshelf is among your files, in AppData/pdfcat (or the same file, if you had it there already). The server keeps
-  the 2.0 copies too, so going back to 2.0 loses nothing.
-- A file locked with your vault password is locked the same way in every app, its name too. Those locked by 2.0 open as before.
-- On a server without the storage, the bookshelf is as it was.
-- One sidebar, as in every CSW Studio app.
-
-**New**
-
-- **Save to dbcat from the Save button**: the arrow at its end (on a touch screen, the button held) has Save to dbcat and Download. In the
-  popup: the folder (the one saved to last, to begin with), the name, and whether to lock it. From then on Save puts the document back in
-  that same file, and says so; its icon is dbcat's logo then, in place of the disk. One that isn't in dbcat is downloaded by Save, as
-  before. **Save a copy to dbcat** is in the document's menu.
-- **Open from dbcat** at the end of the row that opens files, by the documents, or Ctrl+Shift+O.
-- A reference's PDF opened from bibcat (2.1) is saved back to that reference: a new version of the same file.
-- Saving a file that was changed elsewhere meanwhile asks: over it (that version stays in dbcat), or as a copy.
-- ←/→ in the page view go a page at a time, in the editor and the viewer; zoomed wider than the view, they move it
-  sideways, and Ctrl+←/→ goes by page.
-- Looking up a paper's BibTeX says so when it takes longer than a moment.
+- What was on your bookshelf is in dbcat, in the folder AppData/pdfcat. What you locked stays locked, with the same vault password.
+- In the page view, ←/→ go a page at a time. Zoomed in wider than the view they move it sideways, and Ctrl+←/→ go by page.
+- On a phone or a tablet, Back closes what's open or picked, one at a time, before it leaves pdfcat.
+- The sidebar is the same as in the other CSW Studio apps.
 
 **Fixed**
 
-- Switching accounts with changes not saved to a file on the server keeps them for the account they're of; a locked file's were lost.
-- On a phone or a tablet, Back closes what's open or picked, one at a time, before it leaves pdfcat: also the pages picked, the page view
-  gone to, Find, a reference's window, and what's written or picked with a tool. A tool with changes put away by Back has them done, not lost.
-- On a touch screen, a note low on the page tapped twice opens, and is no longer deleted by the same tap landing on its window's Delete.
-- On Android, Back swiped in from the screen's left edge no longer pulls the drawer out instead.
-- Drawing a box over pages or documents no longer flickers: until it's let go of, only the box and what it covers change; the page view, the
-  documents shown and the buttons follow once, then. Escape puts back what was picked before.
-- With your files in dbcat, opening pdfcat no longer fetches the old bookshelf's list with a picture of every file in it, which isn't shown.
-- On a phone: the page view and the page grid fade into each other, all the pages glide as the number in a row changes, and the keyboard
-  doesn't open by itself with a dialog.
+- Switching account no longer loses unsaved changes to locked files. They're kept for their account, as other files' were.
+- Save pressed before the server has answered waits for it. It used to download the file and take it as saved. If the server doesn't
+  answer, the file is downloaded, pdfcat says so, and it stays marked as not saved.
+- Drawing a box over pages or documents no longer flickers, and Escape puts back what was picked before.
+- On a touch screen, a note low on the page tapped twice opens; the same tap could delete it.
+- On Android, Back swiped in from the left edge no longer pulls the drawer out, and the keyboard doesn't open by itself with a dialog.
+- Looking up a paper's BibTeX says so when it takes longer than a moment.
+- An HTML file that takes its styles from another site can be made into a PDF; it used to fail.
+
+**Security**
+
+- Links in a PDF open only sites (http, https) and mail. Those to ftp: and tel: did too.
+- Scripts inside a PDF don't run when it's printed. The file you save keeps them as they were.
+- On a server, every file saved counts toward the account's storage, and isn't taken when that or the server's disk is full: pdfcat says it
+  couldn't save, and the document stays open, marked as not saved. A big file being saved no longer holds up others on the server.
+
+**Before you update a server**
+
+- The bookshelf's files are copied into dbcat as the server first starts, so they take room twice: the 2.0 copies stay. Going back to 2.0,
+  you have those copies, without what was saved since the update.
+  If the disk is too full for that, the rest stay as they are and are copied once there's room; until then they aren't in dbcat's list.
+- On a server not updated yet (hubcat 1.4 or earlier), pdfcat.ghyeok.com goes on with the bookshelf, as before.
+- A pdfcat page open while its server is updated goes on showing the bookshelf until it's loaded again. Saving works meanwhile.
+
+On corecat 1.6.0.
 
 ## 2.0.6 (2026-12-14)
 

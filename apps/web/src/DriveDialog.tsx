@@ -4,6 +4,7 @@
 import { appOrigin } from '@corecat/client'
 import { Button } from '@corecat/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
+import { ChangingWord } from '@corecat/ui/components/select'
 import { DriveTitle, DriveView, DriveWindow } from '@corecat/ui/drive'
 import { ExternalLink, FolderOpen } from 'lucide-react'
 import { useState } from 'react'
@@ -26,7 +27,7 @@ const seeInDbcat = () => { const tab = window.open('about:blank', '_blank'); voi
 export function DriveDialog({ open, onClose, onOpen }: { open: boolean; onClose: () => void; onOpen: (nodes: Node[]) => void }) {
   return (
     <Dialog open={open} onOpenChange={(on) => { if (!on) onClose() }}>
-      <DriveWindow id="drive" className="flex h-[min(720px,calc(100dvh-2rem))] flex-col gap-3 sm:max-w-[min(960px,92vw)]">
+      <DriveWindow id="drive" aria-describedby={undefined} className="flex h-[min(720px,calc(100dvh-2rem))] flex-col gap-3 sm:max-w-[min(960px,92vw)]">
         <Inside onClose={onClose} onOpen={onOpen} />
       </DriveWindow>
     </Dialog>
@@ -37,7 +38,7 @@ function Inside({ onClose, onOpen }: { onClose: () => void; onOpen: (nodes: Node
   const go = (nodes: Node[]) => { const some = nodes.filter((n) => n.kind === 'file'); if (some.length) { onClose(); onOpen(some) } }
   return (
     <>
-      <DialogHeader><DriveTitle>{t('drive')}</DriveTitle><DialogDescription className="leading-relaxed break-keep">{t('driveText')}</DialogDescription></DialogHeader>
+      <DialogHeader><DriveTitle>{t('drive')}</DriveTitle></DialogHeader>
       <DriveView
         files={files} lang={lang()} type="application/pdf" several className="min-h-0 flex-1" start={seen ?? undefined} nameOf={nameOf} sealName={sealedAs}
         onPick={setPicked} onOpen={(n) => go([n])} onPlace={(at) => { if (at.node && !at.rest.length) seen = at.node.id }}
@@ -46,7 +47,7 @@ function Inside({ onClose, onOpen }: { onClose: () => void; onOpen: (nodes: Node
       <DialogFooter>
         <Button variant="ghost" className="sm:mr-auto" onClick={seeInDbcat}><ExternalLink /> {t('driveSee')}</Button>
         <Button variant="outline" onClick={onClose}>{t('refClose')}</Button>
-        <Button id="drive-open" disabled={!pdfs.length} onClick={() => go(pdfs)}><FolderOpen /> {pdfs.length > 1 ? t('driveOpenMany', { n: String(pdfs.length) }) : t('driveOpen')}</Button>
+        <Button id="drive-open" disabled={!pdfs.length} onClick={() => go(pdfs)}><FolderOpen /> <ChangingWord text={pdfs.length > 1 ? t('driveOpenMany', { n: String(pdfs.length) }) : t('driveOpen')} /></Button>
       </DialogFooter>
     </>
   )
