@@ -1,0 +1,55 @@
+name: Feature idea
+description: Something new, or something pdfcat could do better
+title: '[Idea] '
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: Ideas are welcome, small ones too. Please write in English or Korean. / 영어나 한국어로 편하게 써 주세요.
+  - type: dropdown
+    id: part
+    attributes:
+      label: What is it about?
+      options:
+        - Opening or saving
+        - Viewing and reading
+        - Arranging pages (merge, split, rotate, crop)
+        - Mark-up, signing and forms
+        - Scans and text recognition (OCR)
+        - Converting and exporting
+        - References
+        - Protection and passwords
+        - Accounts and files on a server
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: What is hard or missing today? This matters more to us than the solution.
+      placeholder: e.g. I number the pages of every report by hand, skipping the cover.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: How you imagine it. A sketch or an example from another app is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you get by today?
+      description: Another app, or a way around it.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked through [the open and closed issues](https://github.com/nda111/pdfcat/issues?q=is%3Aissue) and didn't find this.
+          required: true

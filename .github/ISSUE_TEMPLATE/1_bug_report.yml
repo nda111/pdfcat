@@ -1,0 +1,121 @@
+name: Bug report
+description: Something doesn't work as it should
+title: '[Bug] '
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |-
+        Thank you for helping pdfcat get better. Please write in English or Korean. / 영어나 한국어로 편하게 써 주세요.
+
+        If it crashed, froze, or lost data, please use **Crash or lost data** instead.
+
+        Issues are public. Please leave out passwords, server addresses, e-mail addresses, and anything private in pictures or files.
+  - type: dropdown
+    id: part
+    attributes:
+      label: What is it about?
+      options:
+        - Opening or saving
+        - Viewing and reading
+        - Arranging pages (merge, split, rotate, crop)
+        - Mark-up, signing and forms
+        - Scans and text recognition (OCR)
+        - Converting and exporting
+        - References
+        - Protection and passwords
+        - Accounts and files on a server
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+      placeholder: e.g. After rotating page 3, the saved PDF has it upside down.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: Step by step, from opening it.
+      placeholder: |-
+        1. Open …
+        2. Press …
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: pdf
+    attributes:
+      label: About the PDF
+      description: 'If it happens with some PDFs only: its size, number of pages, what made it (a scanner, Word, LaTeX…), and whether it has a password. Attach it only if anyone may see it.'
+    validations:
+      required: false
+  - type: dropdown
+    id: place
+    attributes:
+      label: Where you use pdfcat
+      description: Pick all that show it.
+      multiple: true
+      options:
+        - The website, in a browser
+        - The website, installed as an app
+        - The browser extension
+        - My own server (hubcat)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Open *About* (정보) in pdfcat's menu.
+      placeholder: e.g. 2.0.5
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      description: The name and version of the browser, and the computer or phone.
+      placeholder: e.g. Chrome 145 on Windows 11, or Samsung Internet on a Galaxy S25
+    validations:
+      required: true
+  - type: dropdown
+    id: server
+    attributes:
+      label: Connected to a server?
+      options:
+        - Not connected
+        - Connected to my own server
+        - Connected to someone else's server
+        - I don't know
+    validations:
+      required: false
+  - type: textarea
+    id: shots
+    attributes:
+      label: Screenshots or a recording
+      description: Drag them in here. Please cover anything private.
+    validations:
+      required: false
+  - type: textarea
+    id: log
+    attributes:
+      label: Error messages
+      description: 'If you know how: press F12, open *Console*, and copy what''s in red. It''s shown as code, so no need for backticks.'
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked through [the open and closed issues](https://github.com/nda111/pdfcat/issues?q=is%3Aissue) and didn't find this.
+          required: true
+        - label: Nothing private is in what I wrote or attached.
+          required: true
