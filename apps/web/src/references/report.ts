@@ -3,7 +3,7 @@ import { LANGS, tIn, type Lang, type TextKey } from '../i18n'
 import { bibOf, namesIn, workOf, type Work } from './bibtex'
 import { authorsOf, outIn } from './compare'
 import { VERDICTS, type Checked, type Verdict } from './check'
-import { SOURCES } from './lookup'
+import { SOURCES, sourceNames } from './lookup'
 import { verdictOf, type Item, type Review } from './store'
 
 export type Row = {
@@ -25,8 +25,9 @@ export function remarksOn(r: Checked, t: ReportData['t']): string[] {
   if (r.wrongId) out.push(r.wrongId.title ? t('refWrongId', { id: r.wrongId.id, title: r.wrongId.title }) : t('refNoId', { id: r.wrongId.id }))
   if (r.verdict === 'retracted') out.push(t(r.found?.updates.some((u) => /concern/.test(u.type)) && !r.found.updates.some((u) => /retract|withdraw|remov/.test(u.type)) ? 'refConcern' : 'refRetracted'))
   if (r.edition) out.push(t('refEdition', { year: String(r.edition) }))
+  if (r.published) out.push(t('refPublished', { venue: r.published }))
   if (r.corrected && r.verdict !== 'retracted') out.push(t('refCorrected'))
-  if (r.why) out.push(t(r.why === 'failed' ? 'refWhyFailed' : r.why === 'language' ? 'refWhyLanguage' : r.why === 'untitled' ? 'refWhyUntitled' : 'refWhyKind', { names: r.asked.filter((a) => a.answer === 'failed').map((a) => SOURCES[a.source].name).join(', ') }))
+  if (r.why) out.push(t(r.why === 'failed' ? 'refWhyFailed' : r.why === 'web' ? 'refWhyWeb' : r.why === 'language' ? 'refWhyLanguage' : r.why === 'untitled' ? 'refWhyUntitled' : 'refWhyKind', { names: r.asked.filter((a) => a.answer === 'failed').map((a) => SOURCES[a.source].name).join(', ') }))
   return out
 }
 /** In the list of all: what's told of each besides, in short */
@@ -45,7 +46,7 @@ export function reportOf(review: Review, lang: Lang): ReportData {
     }
   })
   return {
-    lang, t, title: t('refReport'), name: review.name, version: __VERSION__, all, sources: Object.values(SOURCES).map((s) => s.name).join(', '), when: new Date(review.when ?? Date.now()).toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-US', { dateStyle: 'long', timeStyle: 'short' }),
+    lang, t, title: t('refReport'), name: review.name, version: __VERSION__, all, sources: sourceNames(), when: new Date(review.when ?? Date.now()).toLocaleString(lang === 'ko' ? 'ko-KR' : 'en-US', { dateStyle: 'long', timeStyle: 'short' }),
     counts: VERDICTS.map((verdict) => ({ verdict, n: all.filter((r) => r.verdict === verdict).length })), attention: VERDICTS.filter((v) => v !== 'confirmed').flatMap((v) => all.filter((r) => r.verdict === v)), limits: [t('refLimitMissing'), t('refLimitCited'), t('refLimitDate')],
   }
 }
@@ -72,8 +73,10 @@ export function bibFile(review: Review, items = review.items) {
 export function worksOf(items: Item[]) {
   return items.flatMap((i): Work[] => {
     const found = i.result?.found, verdict = i.own ?? i.result?.verdict
-    if (found && verdict !== 'missing') return [workOf(found, i.ref.arxiv)]
     const { ref } = i
+    // (Semantic Scholar has a paper's venue with its preprint's year: near the one cited, that's left as it is)
+    const near = found?.source === 'semantic' && !!found.year && !!ref.year && Math.abs(found.year - Number(ref.year)) < 3
+    if (found && verdict !== 'missing') return [{ ...workOf(found, ref.arxiv), ...(near && { year: ref.year }) }]
     return ref.title ? [{ kind: ref.kind, title: ref.title, authors: namesIn(ref.authors), year: ref.year, venue: ref.venue, doi: ref.doi, arxiv: ref.arxiv }] : []
   })
 }

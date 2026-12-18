@@ -1,5 +1,5 @@
 // A document's whole list of references, and what each entry says
-import { body, entriesOf, LABEL, partsOf, textOf, venueOf } from '../pdf/references'
+import { body, entriesOf, LABEL, partsOf, textOf, venueOf, writtenIn, type Written } from '../pdf/references'
 import type { Line } from '../pdf/layout'
 import type { TextPiece } from '../pdf/source'
 
@@ -28,7 +28,8 @@ const DATED = /(?:19|20)\d\d|\b10\.\d{4,9}\/|arxiv|https?:|in press|to appear|fo
 /** Which pages could have one isn't known before: those given are gone through from the first heading on. Empty: there's none. */
 export function referencesIn(pages: { pieces: TextPiece[]; height: number }[]): Reference[] {
   const found: { lines: Line[]; page: number; down: number }[] = []
-  let on = false, misses = 0
+  let on = false, misses = 0, words: Written | undefined
+  const written = () => (words ??= writtenIn(pages))
   pages.forEach(({ pieces, height }, page) => {
     let lines = body(pieces, height)
     const heading = lines.findIndex((l) => HEADING.test(l.text))
@@ -63,7 +64,7 @@ export function referencesIn(pages: { pieces: TextPiece[]; height: number }[]): 
     }
   })
   return found.flatMap(({ lines, page, down }) => {
-    const text = textOf(lines)
+    const text = textOf(lines, written)
     return text.length > 15 && text.length < 1500 && (DATED.test(text) || LABEL.test(text)) ? [readReference(text, { page, down }, brokenIn(lines))] : []
   })
 }

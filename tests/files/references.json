@@ -2999,5 +2999,642 @@
 "https://api.datacite.org/dois?query=titles.title%3A(%22%EB%94%A5%EB%9F%AC%EB%8B%9D%EC%9D%84%22%20AND%20%22%EC%9D%B4%EC%9A%A9%ED%95%9C%22%20AND%20%22%ED%99%94%ED%95%A9%EB%AC%BC%22%20AND%20%22%EB%8B%A8%EB%B0%B1%EC%A7%88%22%20AND%20%22%EC%83%81%ED%98%B8%EC%9E%91%EC%9A%A9%22)&page%5Bsize%5D=8": {
 "data": []
 },
-"https://api.semanticscholar.org/graph/v1/paper/search/match?query=%EB%94%A5%EB%9F%AC%EB%8B%9D%EC%9D%84%20%EC%9D%B4%EC%9A%A9%ED%95%9C%20%ED%99%94%ED%95%A9%EB%AC%BC%20%EB%8B%A8%EB%B0%B1%EC%A7%88%20%EC%83%81%ED%98%B8%EC%9E%91%EC%9A%A9%20%EC%98%88%EC%B8%A1&fields=title,year,venue,externalIds,authors,publicationTypes,publicationVenue,journal": null
+"https://api.semanticscholar.org/graph/v1/paper/search/match?query=%EB%94%A5%EB%9F%AC%EB%8B%9D%EC%9D%84%20%EC%9D%B4%EC%9A%A9%ED%95%9C%20%ED%99%94%ED%95%A9%EB%AC%BC%20%EB%8B%A8%EB%B0%B1%EC%A7%88%20%EC%83%81%ED%98%B8%EC%9E%91%EC%9A%A9%20%EC%98%88%EC%B8%A1&fields=title,year,venue,externalIds,authors,publicationTypes,publicationVenue,journal": null,
+"https://api.semanticscholar.org/graph/v1/paper/search?query=%EA%B7%B8%EB%9E%98%ED%94%84%20%EC%8B%A0%EA%B2%BD%EB%A7%9D%EC%9D%84%20%EC%9D%B4%EC%9A%A9%ED%95%9C%20%EC%A0%84%EB%A0%A5%20%EC%84%A4%EB%B9%84%20%EC%9D%B4%EC%83%81%20%EC%A7%95%ED%9B%84%20%EC%A1%B0%EA%B8%B0%20%ED%83%90%EC%A7%80%20%EA%B8%B0%EB%B2%95%20%EA%B9%80%EB%8F%84%ED%98%84&limit=5&fields=title,year,venue,externalIds,authors,publicationTypes,publicationVenue,journal": {
+"total": 0,
+"offset": 0,
+"data": []
+},
+"https://api.crossref.org/works?query.bibliographic=Deep%20Residual%20Learning%20for%20Image%20Recognition%20K.%20He&rows=8&select=DOI,title,subtitle,author,issued,published-print,published-online,container-title,type,updated-by": {
+"message": {
+"items": [
+{
+"DOI": "10.1109/cvpr.2016.90",
+"title": [
+"Deep Residual Learning for Image Recognition"
+],
+"author": [
+{
+"family": "He",
+"given": "Kaiming"
+},
+{
+"family": "Zhang",
+"given": "Xiangyu"
+},
+{
+"family": "Ren",
+"given": "Shaoqing"
+},
+{
+"family": "Sun",
+"given": "Jian"
+}
+],
+"issued": {
+"date-parts": [
+[
+2016,
+6
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2016,
+6
+]
+]
+},
+"container-title": [
+"2016 IEEE Conference on Computer Vision and Pattern Recognition (CVPR)"
+],
+"type": "proceedings-article"
+},
+{
+"DOI": "10.22541/au.170666177.72403547/v1",
+"title": [
+"Multiple butterflies recognition based on deep residual learning and image analyze"
+],
+"author": [
+{
+"family": "Xi",
+"given": "Tianyu"
+},
+{
+"family": "Wang",
+"given": "Jiangning"
+},
+{
+"family": "Han",
+"given": "Yan"
+},
+{
+"family": "Lin",
+"given": "Congtian"
+},
+{
+"family": "Ji",
+"given": "Liqiang"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024,
+1,
+31
+]
+]
+},
+"type": "posted-content"
+},
+{
+"DOI": "10.3390/app12188972",
+"title": [
+"Deep Residual Learning for Image Recognition: A Survey"
+],
+"author": [
+{
+"family": "Shafiq",
+"given": "Muhammad"
+},
+{
+"family": "Gu",
+"given": "Zhaoquan"
+}
+],
+"issued": {
+"date-parts": [
+[
+2022,
+9,
+7
+]
+]
+},
+"published-online": {
+"date-parts": [
+[
+2022,
+9,
+7
+]
+]
+},
+"container-title": [
+"Applied Sciences"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.5220/0011270400003277",
+"title": [
+"RRConvNet: Recursive-residual Network for Real-life Character Image Recognition"
+],
+"subtitle": [
+""
+],
+"author": [
+{
+"family": "Mengiste",
+"given": "Tadele"
+},
+{
+"family": "Belay",
+"given": "Birhanu"
+},
+{
+"family": "Tilahun",
+"given": "Bezawork"
+},
+{
+"family": "Worku",
+"given": "Tsiyon"
+},
+{
+"family": "Tegegne",
+"given": "Tesfa"
+}
+],
+"issued": {
+"date-parts": [
+[
+2022
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2022
+]
+]
+},
+"container-title": [
+"Proceedings of the 3rd International Conference on Deep Learning Theory and Applications"
+],
+"type": "proceedings-article"
+},
+{
+"DOI": "10.1109/cvidl58838.2023.10167244",
+"title": [
+"EEG-based Drowsiness and Alertness Recognition Using Feature Fusion and Deep Residual Networks"
+],
+"author": [
+{
+"family": "Lu",
+"given": "Wei"
+},
+{
+"family": "Liu",
+"given": "Wenjian"
+}
+],
+"issued": {
+"date-parts": [
+[
+2023,
+5,
+12
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2023,
+5,
+12
+]
+]
+},
+"container-title": [
+"2023 4th International Conference on Computer Vision, Image and Deep Learning (CVIDL)"
+],
+"type": "proceedings-article"
+},
+{
+"DOI": "10.1109/cvprw.2018.00116",
+"title": [
+"Recursive Deep Residual Learning for Single Image Dehazing"
+],
+"author": [
+{
+"family": "Du",
+"given": "Yixin"
+},
+{
+"family": "Li",
+"given": "Xin"
+}
+],
+"issued": {
+"date-parts": [
+[
+2018,
+6
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2018,
+6
+]
+]
+},
+"container-title": [
+"2018 IEEE/CVF Conference on Computer Vision and Pattern Recognition Workshops (CVPRW)"
+],
+"type": "proceedings-article"
+},
+{
+"DOI": "10.1016/c2024-0-02169-8",
+"title": [
+"Deep Learning for Image Recognition"
+],
+"issued": {
+"date-parts": [
+[
+2026
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2026
+]
+]
+},
+"type": "edited-book"
+},
+{
+"DOI": "10.1201/9781003366249-1",
+"title": [
+"Medical Image Detection and Recognition Using Machine Learning and Deep Learning"
+],
+"author": [
+{
+"family": "Arun Anoop",
+"given": "M."
+},
+{
+"family": "Karthikeyan",
+"given": "P."
+},
+{
+"family": "Poonkuntran",
+"given": "S."
+}
+],
+"issued": {
+"date-parts": [
+[
+2023,
+10,
+16
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2023,
+10,
+16
+]
+]
+},
+"container-title": [
+"Machine Learning and Deep Learning Techniques for Medical Image Recognition"
+],
+"type": "book-chapter"
+}
+]
+}
+},
+"https://api.crossref.org/works?query.bibliographic=Adam%3A%20A%20Method%20for%20Stochastic%20Optimization%20D.%20P.%20Kingma&rows=8&select=DOI,title,subtitle,author,issued,published-print,published-online,container-title,type,updated-by": {
+"message": {
+"items": [
+{
+"DOI": "10.32614/cran.package.madgrad",
+"title": [
+"madgrad: 'MADGRAD' Method for Stochastic Optimization"
+],
+"author": [
+{
+"family": "Falbel",
+"given": "Daniel"
+}
+],
+"issued": {
+"date-parts": [
+[
+2021,
+5,
+10
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2021,
+5,
+10
+]
+]
+},
+"container-title": [
+"CRAN: Contributed Packages"
+],
+"type": "dataset"
+},
+{
+"DOI": "10.1201/9781003240167-10",
+"title": [
+"Stochastic Trust Region Inexact Newton Method"
+],
+"author": [
+{
+"family": "Chauhan",
+"given": "Vinod Kumar"
+}
+],
+"issued": {
+"date-parts": [
+[
+2021,
+10,
+18
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2021,
+10,
+18
+]
+]
+},
+"container-title": [
+"Stochastic Optimization for Large-scale Machine Learning"
+],
+"type": "book-chapter"
+},
+{
+"DOI": "10.52202/079017-0346",
+"title": [
+"On Convergence of Adam for Stochastic Optimization under Relaxed Assumptions"
+],
+"author": [
+{
+"family": "Hong",
+"given": "Yusu"
+},
+{
+"family": "Lin",
+"given": "Junhong"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024
+]
+]
+},
+"published-print": {
+"date-parts": [
+[
+2024
+]
+]
+},
+"container-title": [
+"Advances in Neural Information Processing Systems 37"
+],
+"type": "proceedings-article"
+},
+{
+"DOI": "10.69829/oper-026-0301-ta03",
+"title": [
+"The stochastic projected gradient method for optimization problems on Hadamard manifolds"
+],
+"issued": {
+"date-parts": [
+[
+2026,
+4,
+1
+]
+]
+},
+"published-online": {
+"date-parts": [
+[
+2026,
+4,
+1
+]
+]
+},
+"container-title": [
+"Optimization Eruditorum"
+],
+"type": "journal-article"
+},
+{
+"DOI": "10.3386/t0309",
+"title": [
+"The Method of Endogenous Gridpoints for Solving Dynamic Stochastic Optimization Problems"
+],
+"author": [
+{
+"family": "Carroll",
+"given": "Christopher"
+}
+],
+"issued": {
+"date-parts": [
+[
+2005,
+6
+]
+]
+},
+"published-online": {
+"date-parts": [
+[
+2005,
+6
+]
+]
+},
+"type": "report"
+},
+{
+"DOI": "10.2139/ssrn.4949746",
+"title": [
+"Topology-Informed Derivative-Free Stochastic Optimization Method"
+],
+"author": [
+{
+"family": "Wen",
+"given": "Ching-Mei"
+},
+{
+"family": "Ierapetritou",
+"given": "Marianthi"
+}
+],
+"issued": {
+"date-parts": [
+[
+2024
+]
+]
+},
+"type": "posted-content"
+},
+{
+"published-print": {
+"date-parts": [
+[
+2021,
+1
+]
+]
+},
+"DOI": "10.1137/19m1263443",
+"type": "journal-article",
+"title": [
+"Convergence and Dynamical Behavior of the ADAM Algorithm for Nonconvex Stochastic Optimization"
+],
+"author": [
+{
+"family": "Barakat",
+"given": "Anas"
+},
+{
+"family": "Bianchi",
+"given": "Pascal"
+}
+],
+"published-online": {
+"date-parts": [
+[
+2021,
+1,
+13
+]
+]
+},
+"container-title": [
+"SIAM Journal on Optimization"
+],
+"issued": {
+"date-parts": [
+[
+2021,
+1
+]
+]
+}
+},
+{
+"published-print": {
+"date-parts": [
+[
+2014,
+6,
+3
+]
+]
+},
+"DOI": "10.1080/01630563.2013.837068",
+"type": "journal-article",
+"title": [
+"Stochastic Theta Method for a Reflected Stochastic Differential Equation"
+],
+"author": [
+{
+"family": "Zhang",
+"given": "Haisen"
+}
+],
+"published-online": {
+"date-parts": [
+[
+2014,
+4
+]
+]
+},
+"container-title": [
+"Numerical Functional Analysis and Optimization"
+],
+"issued": {
+"date-parts": [
+[
+2014,
+4
+]
+]
+}
+}
+]
+}
+},
+"https://api.semanticscholar.org/graph/v1/paper/search/match?query=Adam%20A%20Method%20for%20Stochastic%20Optimization&fields=title,year,venue,externalIds,authors,publicationTypes,publicationVenue,journal": {
+"data": [
+{
+"paperId": "cf5cf758f1b00214d70e34f8a57813557dc03e17",
+"externalIds": {
+"MAG": "1522301498",
+"DBLP": "journals/corr/KingmaB14",
+"ArXiv": "1412.6980",
+"DOI": "10.48550/arXiv.1412.6980",
+"CorpusId": 6628106
+},
+"publicationVenue": {
+"id": "939c6e1d-0d17-4d6e-8a82-66d960df0e40",
+"name": "International Conference on Learning Representations",
+"type": "conference",
+"alternate_names": [
+"Int Conf Learn Represent",
+"ICLR"
+],
+"url": "https://iclr.cc/"
+},
+"title": "Adam: A Method for Stochastic Optimization",
+"venue": "International Conference on Learning Representations",
+"year": 2014,
+"publicationTypes": [
+"JournalArticle"
+],
+"journal": {
+"name": "arXiv: Learning",
+"volume": ""
+},
+"authors": [
+{
+"authorId": "1726807",
+"name": "Diederik P. Kingma"
+},
+{
+"authorId": "2503659",
+"name": "Jimmy Ba"
+}
+],
+"matchScore": 134.71715
+}
+]
+}
 }

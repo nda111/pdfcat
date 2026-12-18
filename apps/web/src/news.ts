@@ -1,5 +1,5 @@
 // pdfcat's news, for "What's new" in the sidebar's foot (corecat's SideFoot, 1.7.0): the newest version's as pages, each with its
-// picture (public/news/, from public papers only), the earlier ones as lines on the last page. From CHANGELOG.md, in fewer words.
+// picture (public/news/, of made-up papers only: tests/news_pictures.py), the earlier ones as lines on the last page. From CHANGELOG.md, in fewer words.
 
 import type { News } from '@corecat/ui/components/whats-new'
 
@@ -7,22 +7,39 @@ const at = (name: string) => `${import.meta.env.BASE_URL}news/${name}`
 
 export const NEWS: News[] = [
   {
-    version: '2.2.0', date: '2026-12-17', // (the release's day, set as it's released)
+    version: '2.3.0', date: '2026-12-18', // (the release's day, set as it's released)
+    items: [
+      {
+        en: { title: 'Add to bibcat, where you want it', text: 'Choose the library, your collections or a new one. The paper’s PDF goes along, as you last saved it.' },
+        ko: { title: 'bibcat에 추가할 곳 고르기', text: '라이브러리나 원하는 컬렉션, 새 컬렉션을 골라 추가합니다. 마지막으로 저장한 논문 PDF도 함께 첨부됩니다.' },
+        picture: at('where.webp'),
+      },
+      {
+        en: { title: 'Where a preprint came out', text: 'When a reference is cited as its arXiv preprint, the reference check looks for the conference or journal it came out in.' },
+        ko: { title: '프리프린트가 실린 곳 찾기', text: '참고문헌이 arXiv 프리프린트로 적혀 있으면, 레퍼런스 검증이 그 논문이 실린 학회나 저널을 찾아 알려 줍니다.' },
+        picture: at('published.webp'),
+      },
+      {
+        en: { title: 'Cited at the wrong venue', text: 'The check says so when a paper came out somewhere else, such as a workshop cited as the conference itself.' },
+        ko: { title: '게재처가 다르면 표시', text: '워크숍 논문을 본 학회 논문으로 적은 것처럼 실제로 실린 곳이 다르면, 레퍼런스 검증이 알려 줍니다.' },
+        picture: at('venue.webp'),
+      },
+    ],
+  },
+  {
+    version: '2.2.0', date: '2026-12-17',
     items: [
       {
         en: { title: 'Related works, in bibcat', text: 'Choose Related works in a paper’s menu: bibcat shows what it cites and what cites it, without adding it to your library.' },
         ko: { title: 'bibcat에서 관련 논문 보기', text: '논문의 메뉴에서 관련 논문을 고르면 bibcat이 이 논문이 인용한 논문과 이 논문을 인용한 논문을 보여 줍니다. 라이브러리에 추가하지는 않습니다.' },
-        picture: at('related.webp'),
       },
       {
         en: { title: 'Papers keep their own titles', text: 'Added to bibcat or cited as BibTeX, a paper is named by its title, however short, and never by arXiv’s stamp in its margin.' },
         ko: { title: '논문 제목을 그대로', text: 'bibcat에 추가하거나 BibTeX로 인용할 때 짧은 제목도 논문 제목 그대로 쓰고, 여백에 찍힌 arXiv 표시를 제목으로 잡지 않습니다.' },
-        picture: at('title.webp'),
       },
       {
         en: { title: 'Found by its number', text: 'pdfcat reads the DOI and the arXiv number a PDF carries, so bibcat finds the paper’s record, with all its authors.' },
         ko: { title: '번호로 찾기', text: 'PDF에 담긴 DOI와 arXiv 번호를 읽어 넘기므로, bibcat이 논문의 서지 정보를 저자까지 빠짐없이 찾습니다.' },
-        picture: at('number.webp'),
       },
     ],
   },

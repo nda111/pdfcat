@@ -9,6 +9,8 @@
   A file locked in the browser comes locked (pdfcat's vault.ts): the server keeps bytes it can't open. Deleting needs no key.
 - `open` on the bus ({url, mode}: a PDF at an address opened in pdfcat), answered by a pdfcat page of the account's (through the hub)
   or its extension; the server only passes it on.
+- OpenReview asked for a title, for the reference check (/api/pdfcat/openreview): OpenReview answers only its own site's pages, so a
+  signed-in account's page asks through its server. Only the title is sent there, by the server (as bibcat's plugin does).
 It carries pdfcat's pages too (web/, put in the wheel by hatch_build.py), for a server's own site (corecat's site.py).
 
 2.1 (pdfcat's 80, 85): the files are the person's own, in My files (corecat's storage; dbcat shows them), and pdfcat only points at them:
@@ -22,6 +24,7 @@ It carries pdfcat's pages too (web/, put in the wheel by hatch_build.py), for a 
 - What's sent the 2.0 way is held to the account's quota and the server's free disk too (`room`), asked before a byte is kept: over
   them it's refused (507), and the page says it wasn't saved. What's given back is bytes only, never a page (corecat's `file_answer`)."""
 import json
+import os
 import re
 import secrets
 import shutil
@@ -382,3 +385,96 @@ def tidy():
                     part.unlink(missing_ok=True)
     if _short and _store is not None and not _copying.locked():  # (by itself: it may take long)
         threading.Thread(target=copy_all, args=(_store,), daemon=True).start()
+
+
+# ---- OpenReview, for the reference check (a page can't ask it itself: it answers only openreview.net's pages)
+# It has two: the newer has what came since about 2023 (and older works put in since), the older one the conferences before (ICLR 2013 to 2023)
+_OR_TEST = os.environ.get('PDFCAT_OPENREVIEW_URL')  # (another address for both, only for tests)
+OPENREVIEW = _OR_TEST or 'https://api2.openreview.net/notes/search'
+OPENREVIEW_OLDER = _OR_TEST or 'https://api.openreview.net/notes/search'
+_OR_MINUTE = {'newer': 20, 'older': 5}  # (questions a minute, as each allows)
+_OR_KEPT, _OR_SINCE = 24 * 3600, 2024  # (answers kept a day; from this year on, nothing new is in the older one)
+_or_lock, _or_asked, _or_known = threading.Lock(), {'newer': [], 'older': []}, {}  # (when each was asked; (which, title) -> when, works)
+
+
+def _or_get(which: str, params: dict) -> tuple[int, dict]:
+    """OpenReview's search asked (the standard library's: nothing more installed); its status and its answer"""
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    q = urllib.request.Request(f'{OPENREVIEW if which == "newer" else OPENREVIEW_OLDER}?{urllib.parse.urlencode(params)}', headers={'User-Agent': 'pdfcat-server', 'Accept': 'application/json'})
+    try:
+        with urllib.request.urlopen(q, timeout=10) as r:
+            return r.status, json.loads(r.read() or b'{}')
+    except urllib.error.HTTPError as e:
+        return e.code, {}
+
+
+def _value(c: dict, key: str):
+    v = c.get(key)
+    return v.get('value') if isinstance(v, dict) else v
+
+
+def _or_work(n: dict) -> dict | None:
+    """One of its notes as the check reads a work: title, people, year, venue, and where it is"""
+    c = n.get('content') or {}
+    title = _value(c, 'title')
+    if not isinstance(title, str) or not title.strip():
+        return None
+    venue = _value(c, 'venue') or ''
+    years = re.findall(r'\b(?:19|20)\d\d\b', venue)
+    when = n.get('pdate') or n.get('odate') or n.get('cdate')
+    year = int(years[-1]) if years else (time.gmtime(when / 1000).tm_year if isinstance(when, (int, float)) else None)
+    html = _value(c, 'html') or ''
+    doi = re.sub(r'^https?://(?:dx\.)?doi\.org/', '', html) if re.match(r'^https?://(?:dx\.)?doi\.org/10\.', html or '') else ''
+    authors = [a for a in (_value(c, 'authors') or []) if isinstance(a, str)]
+    return {'id': n.get('forum') or n.get('id'), 'title': title.strip(), 'authors': authors, 'year': year, 'venue': venue, 'venueid': _value(c, 'venueid') or '', 'doi': doi}
+
+
+def _or_turn(which: str):
+    """One more question to it, if it allows one now; else 429 with how many seconds until it does (`wait`: the page asks again then, as
+    the hub waits only so long for an answer)"""
+    with _or_lock:
+        now, asked = time.monotonic(), _or_asked[which]
+        asked[:] = [t for t in asked if now - t < 61]
+        if len(asked) >= _OR_MINUTE[which]:
+            raise HTTPException(429, {'wait': int(asked[0] + 61 - now) + 1})
+        asked.append(now)
+
+
+def _or_works(which: str, title: str) -> list[dict]:
+    key = (which, title.lower())
+    had = _or_known.get(key)
+    if had and time.time() - had[0] < _OR_KEPT:
+        return had[1]
+    _or_turn(which)
+    try:
+        status, said = _or_get(which, {'term': title, 'type': 'terms', 'content': 'title', 'source': 'forum', 'limit': 8})
+    except (OSError, ValueError):
+        raise HTTPException(502, 'openreview')
+    if status != 200:
+        raise HTTPException(429 if status == 429 else 502, 'openreview')
+    works = [w for w in (_or_work(n) for n in (said.get('notes') or [])) if w]
+    if len(_or_known) > 2000:
+        _or_known.clear()
+    _or_known[key] = (time.time(), works)
+    return works
+
+
+@app.route.get('/openreview')
+async def openreview(user, title: str = '', year: int = 0):
+    """Works OpenReview has of a title, as the check reads them: at most 8 of each of its two. The older one is asked only if the newer has
+    none called so, and the work (cited as of `year`, if known; it isn't sent there) may be old enough. 502: it didn't answer; 429: too many"""
+    title = re.sub(r'\s+', ' ', title).strip()[:300]
+    if len(title) < 4:
+        raise HTTPException(400, 'title')
+
+    def same(a: str):
+        return re.sub(r'[\W_]+', '', a.lower())
+
+    def asked():
+        newer = _or_works('newer', title)
+        if year >= _OR_SINCE or any(same(w['title']) == same(title) for w in newer):
+            return newer
+        return _or_works('older', title) + newer
+    return {'works': await run_in_threadpool(asked)}

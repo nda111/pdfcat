@@ -3,6 +3,43 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
+## 2.3.0 (2026-12-18)
+
+**New**
+
+- The reference check looks at OpenReview too, for papers the others don't have (often conference papers without a DOI). Connected to
+  your server only: OpenReview answers only its own site's pages, so your server asks it, sending the title alone.
+- Add to bibcat asks where: the library alone, any of your collections, or a new one made there (with bibcat 2.3.0 open and connected;
+  else bibcat's page opens and asks there).
+- Adding the paper you have open to bibcat attaches its PDF, as you last saved it. One that isn't in your files yet is saved in bibcat's
+  folder in dbcat, and the document is that file from then on: its cloud and the Save button say so, and it's saved there. Without a server, bibcat keeps it in this browser. A locked PDF isn't attached.
+
+**Changed**
+
+- The reference check is faster: a catalog that doesn't answer is given up on sooner (8 seconds, not 20, and fewer tries), and web
+  pages and software without a DOI aren't looked for at all (no catalog has them): it says so instead.
+- A reference whose title couldn't be read is still found by its DOI. Books without a DOI are said to be seldom in the catalogs
+  instead of missing.
+- Semantic Scholar is asked again with the first author's name when its best match for a title is someone else's (a short title).
+- Menus a button opens (the viewer's +, a form's choices, which file to compare, a lock's algorithm) open as a finger is let go of, not as it goes
+  down, so starting to scroll on one opens nothing. Such a button pressed again while its menu fades opens it again. (corecat 1.8.0)
+
+**Fixed**
+
+- Add to bibcat added everything once for each bibcat page open (50 papers as 150 with three open). They're added once now, however many
+  are open, those still showing an older bibcat included (with bibcat 2.3.0).
+- A reference with an arXiv number was only found as its preprint (ResNet as arXiv 2015). Where it came out, at a conference or in a
+  journal, is looked for too (CVPR 2016), and said when it's cited as its preprint.
+- A paper in a book of a series was said to be out in the series ("Lecture Notes in Computer Science"). The book is given now
+  ("Computer Vision – ECCV 2022"), in the reference check, the BibTeX and what Add to bibcat sends.
+- A word broken at a line's end lost its own hyphen ("mobilefriendly"). It's kept where the document writes the word so elsewhere, where the
+  word has another hyphen ("one-step-ahead"), or where the title found has it.
+- Family names of more than one word are kept whole ("Van Horn", not "Horn"), for works found at Semantic Scholar and OpenReview too.
+- The reference check says so when a paper came out at another venue than the one cited (a CVPR workshop, cited as CVPR). What OpenReview
+  adds to a venue ("ICLR 2022 Oral", "Accepted by TMLR") is left out.
+- Markdown made into a PDF: bold, italic and struck-out words beside Korean letters (`**'안정감'**을`) are drawn so, instead of showing their asterisks.
+- A reference whose title starts with a small letter ("k-means++: …") is read with that title, not with the venue as its title.
+
 ## 2.2.0 (2026-12-17)
 
 **New**

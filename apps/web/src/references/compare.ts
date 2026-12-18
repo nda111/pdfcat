@@ -1,14 +1,15 @@
 // Whether what was found is what's cited. A search's first answer is only its best guess: titles, names and years are compared here.
 import type { Cited, Kind, Reference } from './list'
+import { otherVenue } from './venues'
 
-export type SourceId = 'crossref' | 'datacite' | 'semantic'
+export type SourceId = 'crossref' | 'datacite' | 'semantic' | 'openreview'
 /** A work as one of them has it */
 export type Found = {
   source: SourceId; title: string; subtitle?: string; authors: { family: string; name: string }[]; year: number | null; /** other years it has (online first, say) */ years?: number[]; venue: string; kind: Kind; doi: string; url: string
   /** what came of it later: 'retraction', 'expression_of_concern', 'correction' and the like */
   updates: { type: string; doi: string }[]
 }
-export type Difference = { field: 'title' | 'authors' | 'year' | 'doi'; cited: string; found: string }
+export type Difference = { field: 'title' | 'authors' | 'year' | 'venue' | 'doi'; cited: string; found: string }
 
 const PLAIN: Record<string, string> = { ø: 'o', ł: 'l', ß: 'ss', æ: 'ae', œ: 'oe', ı: 'i', đ: 'd', ð: 'd', þ: 'th' }
 const bare = (text: string) => text.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&[a-z]+;/g, ' ').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[øłßæœıđðþ]/g, (c) => PLAIN[c]!)
@@ -87,6 +88,8 @@ export function differences(ref: Cited, found: Found, f: Fit): Difference[] {
   if (f.title === 'near') out.push({ field: 'title', cited: ref.title, found: found.title })
   if (f.first === false || f.authors === false) out.push({ field: 'authors', cited: ref.authors, found: authorsOf(found) })
   if (f.year === false) out.push({ field: 'year', cited: ref.year, found: String(found.year ?? '') })
+  // (a preprint says nothing of where it came out)
+  if (found.kind !== 'arxiv' && found.kind !== 'preprint' && otherVenue(ref.venue, found.venue)) out.push({ field: 'venue', cited: ref.venue, found: found.venue })
   return out
 }
 

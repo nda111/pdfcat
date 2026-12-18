@@ -4,12 +4,15 @@ built by corecat's test-hub/build.mjs for http://hub.csw.localhost:<port>; it ta
 hub's address in localStorage 'pdfcat:hub' (src/hub.ts: only on localhost).
 - no hub: no Account button ("web only")
 - the Account button, its dialog, connecting (the hub's /connect → the server's sign-in → yes → back), who's connected and where
-- a paper to bibcat through the server (its plugin answers `add`), no tab of bibcat's opened
+- a paper to bibcat through the server (its plugin answers `add-once`), where it goes asked first (`collections`), no tab of bibcat's opened; works
+  to collections, one made in place, sent once with a key; no answer in time, or a refusal: the same key again; an older bibcat, or one gone
+  meanwhile: its page
 - the account's data: this browser's pipelines taken to an account that has none; a signature kept on it locked with the vault (made then,
   its password asked twice): the server has it only locked
 - the bookshelf: a document put on it (its row marked, its file on the server), renamed and locked there (the server's file then
   locked: corecat's block lock, in the storage), taken out of the list (the server's file stays), opened from it again, saved back, deleted from the server
 - switching account (the server's page asks which), and disconnecting (asked once more, in place)
+- the reference check asking OpenReview through the server (stood in for here): not there at first asked, at its older one it is
 - the first connect to an account that has data, this browser having its own: asked what to do with it (import: in the account)
 Build first (npm run build), then: uv run python tests/test_hub.py"""
 import re, sqlite3
@@ -36,6 +39,15 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 hub_srv = http.server.ThreadingHTTPServer(('127.0.0.1', HUB_PORT), functools.partial(Quiet, directory=str(hub_out)))
 threading.Thread(target=hub_srv.serve_forever, daemon=True).start()
 
+# OpenReview, stood in for: its newer one (asked first of a title) has nothing, its older one the paper
+or_asked = []
+class OpenReview(Quiet):
+    def do_GET(self):
+        term = __import__('urllib.parse').parse.parse_qs(self.path.split('?')[1])['term'][0]; older = term in or_asked; or_asked.append(term)
+        said = json.dumps({'notes': [{'id': 'n1', 'forum': 'whiskers', 'content': {'title': 'k-whiskers++: the advantages of careful counting', 'authors': ['Ilse Marrow', 'Dev Kol'], 'venue': 'ICLR 2019 Poster', 'venueid': 'ICLR.cc/2019/Conference'}}] if older else []}).encode()
+        self.send_response(200); self.send_header('content-type', 'application/json'); self.send_header('content-length', str(len(said))); self.end_headers(); self.wfile.write(said)
+or_srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), OpenReview); threading.Thread(target=or_srv.serve_forever, daemon=True).start()
+
 # the server: pdfcat's plugin, and bibcat's stood in for (it answers `add`, and keeps what it was given, for the test to see)
 data = tempfile.mkdtemp(prefix='pdfcat-srv-')
 SERVE = f"""
@@ -44,9 +56,26 @@ from corecat import App, config as C
 from corecat.server import create_app
 import pdfcat_server.plugin as pdfcat
 import uvicorn
-bibcat = App(name='bibcat', version='2.0.0', caps=['add'])
-@bibcat.answer('add')
+bibcat = App(name='bibcat', version='2.3.0', caps=['add', 'add-once', 'collections'])
+mode, asks = [''], []
+@bibcat.route.get('/mode')
+async def set_mode(user, to: str = ''):
+    mode[0] = to; asks.clear(); bibcat.caps = ['add', 'collections'] if to == 'older' else ['add', 'add-once', 'collections']
+    return {{}}
+@bibcat.route.get('/asks')
+async def see_asks(user): return asks
+@bibcat.answer('collections')
+def collections(user, body):
+    if mode[0] == 'gone': raise ValueError('none open')
+    return {{'collections': [{{'id': 'c-cats', 'name': 'Cats', 'parent': None, 'shared': 3}}, {{'id': 'c-purr', 'name': 'Purring', 'parent': 'c-cats'}}, {{'id': 'c-dogs', 'name': 'Dogs', 'parent': None}}]}}
+@bibcat.answer('add')  # (what a page from before an update answers too: never to be asked)
+def old_add(user, body):
+    asks.append({{'old': True}})
+    return {{'ok': True, 'added': 0}}
+@bibcat.answer('add-once')
 def add(user, body):
+    asks.append(body)
+    if mode[0] == 'broken': raise ValueError('not now')
     works = (body or {{}}).get('works') or []
     # (those it has already, by title, aren't added again: it says how many were new)
     there = pathlib.Path({data!r}, 'added.json'); had = json.loads(there.read_text()) if there.exists() else []
@@ -57,7 +86,7 @@ import corecat.core; corecat.core.API_PER_MINUTE = 5000  # (the test asks far mo
 cfg = C.load({data!r}, port={SERVER}, hub_origins={HUB!r})
 uvicorn.run(create_app(cfg, apps=[pdfcat.app, bibcat]), host='127.0.0.1', port={SERVER}, log_level='warning')
 """
-server = subprocess.Popen([str(ROOT / '.venv/bin/python'), '-c', SERVE], cwd=str(ROOT), env={**os.environ, 'CORECAT_NO_UPDATES': '1', 'CORECAT_NO_MDNS': '1', 'CORECAT_NO_TAILSCALE': '1', 'CORECAT_NO_DIALOG': '1'})
+server = subprocess.Popen([str(ROOT / '.venv/bin/python'), '-c', SERVE], cwd=str(ROOT), env={**os.environ, 'PDFCAT_OPENREVIEW_URL': f'http://127.0.0.1:{or_srv.server_port}/notes/search', 'CORECAT_NO_UPDATES': '1', 'CORECAT_NO_MDNS': '1', 'CORECAT_NO_TAILSCALE': '1', 'CORECAT_NO_DIALOG': '1'})
 try:
     for _ in range(150):
         try:
@@ -101,11 +130,15 @@ try:
         # a paper to bibcat: through the server (its plugin answers), no bibcat page opened
         picker.set_input_files(str(ROOT / 'tests/files/references.pdf')); expect(page.locator('[data-page]').first).to_be_visible(timeout=15_000)
         opened = []; ctx.on('page', lambda p: opened.append(p.url))
-        ed.tab('references.pdf').click(button='right'); page.get_by_role('menuitem', name='논문', exact=True).click(); page.get_by_role('menuitem', name='bibcat에 추가').click()
+        place = page.locator('[data-add-to]'); asks = lambda: boss.get('/api/bibcat/asks').json()
+        def to_bibcat(): ed.tab('references.pdf').click(button='right'); page.get_by_role('menuitem', name='논문', exact=True).click(); page.get_by_role('menuitem', name='bibcat에 추가').click()
+        to_bibcat(); expect(place.locator('[data-to-row]')).to_have_count(4); expect(place.locator('[data-to-row=""]')).to_have_attribute('aria-checked', 'true'); assert not (pathlib.Path(data) / 'added.json').exists()
+        page.keyboard.press('Escape'); expect(place).to_have_count(0); assert not (pathlib.Path(data) / 'added.json').exists()  # (let go of: nothing's sent)
+        to_bibcat(); expect(place.locator('[data-to-row=""]')).to_be_focused(); page.keyboard.press('Enter')
         expect(page.get_by_text('bibcat에 1건 추가됨')).to_be_visible(timeout=15_000)
         added = json.loads((pathlib.Path(data) / 'added.json').read_text()); assert len(added) == 1 and added[0].get('title'), added
         # (again: bibcat has it already, which isn't a failure)
-        ed.tab('references.pdf').click(button='right'); page.get_by_role('menuitem', name='논문', exact=True).click(); page.get_by_role('menuitem', name='bibcat에 추가').click()
+        to_bibcat(); place.locator('[data-to-ok]').click(); expect(place).to_have_count(0)
         expect(page.get_by_text('이미 bibcat에 있습니다')).to_be_visible(timeout=15_000)
         assert not opened, opened
         boss = httpx.Client(base_url=SRV); boss.post('/api/core/login', json={'username': 'boss', 'password': PASSWORD}).raise_for_status()
@@ -358,9 +391,125 @@ try:
         for i in old: until(lambda: content(i) != old[i][0], 'changes lost by a switch in another tab')
         assert content(locked_id)[:8] in (b'CCVAULT1', b'CCBLK001') and boss.get(f'/api/pdfcat/store/{locked_id}').json()['name_locked']
         tab2.close(); app2.shutdown()
+
+        # the reference check, connected: what the catalogs don't have is asked of OpenReview through the server (told to wait its turn, it
+        # waits), its title alone; found there, it's confirmed
+        from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+        w = PdfWriter(); pg = w.add_blank_page(600, 760); c = DecodedStreamObject()
+        c.set_data(b'BT /F1 9 Tf 40 700 Td (References) Tj 0 -24 Td ([1] Ilse Marrow and Dev Kol. k-whiskers++: the advantages of careful counting. In ICLR, 2019.) Tj 0 -24 Td ([2] S. Park and O. Vale. Nowhere to be found at all. In ICLR, 2025.) Tj 0 -24 Td ([3] A. Pell and T. Moor. Absent from every catalog. In ICLR, 2025.) Tj ET')
+        pg[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject('/F1'): DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject('/Helvetica')})})}); pg[NameObject('/Contents')] = w._add_object(c)
+        made = pathlib.Path(data) / 'whiskers.pdf'; w.write(made)
+        cors = {'access-control-allow-origin': '*'}; waited = []
+        ctx.route(re.compile(r'https://api\.(crossref|datacite|semanticscholar)\.org/'), lambda r: r.fulfill(status=404, headers=cors, content_type='application/json', body='{}'))
+        def turn(r):
+            if r.request.method != 'GET' or waited: return r.continue_()
+            waited.append(1); r.fulfill(status=429, headers={'access-control-allow-origin': HUB}, content_type='application/json', body='{"detail": {"wait": 1}}')
+        ctx.route(re.compile(r'/api/pdfcat/openreview'), turn)
+        lose = []  # (an answer to `add` lost on its way, when there's something in it)
+        def bus(ws):
+            server_side = ws.connect_to_server()
+            def back(m):
+                if lose and '"answer"' in m and '"added"' in m: lose.pop(); return
+                ws.send(m)
+            server_side.on_message(back)
+        ctx.route_web_socket(re.compile(r'/api/core/bus'), bus)
+        check = ctx.new_page(); check.goto(home.split('#')[0]); expect(check.locator('#btn-account')).to_have_attribute('aria-label', 'boss', timeout=15_000)
+        check.locator('input[type=file]').first.set_input_files(made); expect(check.get_by_text('whiskers.pdf').first).to_be_visible(); check.wait_for_timeout(500)
+        check.keyboard.press('r'); refs = check.get_by_role('dialog').first; expect(refs.locator("[data-ref]")).to_have_count(3); expect(refs).to_contain_text('내 서버를 거쳐 제목만')
+        refs.get_by_role('button', name='3개 검증').click()
+        expect(refs.locator('[data-verdict-of]')).to_have_count(3, timeout=60_000)
+        assert [r.get_attribute('data-verdict-of') for r in refs.locator('[data-verdict-of]').all()] == ['confirmed', 'missing', 'missing'], refs.inner_text()
+        expect(refs.locator('[data-ref]').first).to_contain_text('OpenReview'); assert waited
+        assert sorted(or_asked) == ['Absent from every catalog', 'Nowhere to be found at all'] + ['k-whiskers++: the advantages of careful counting'] * 2, or_asked
+
+        # those checked to bibcat, 3 of them: to a collection of its and to one made here; sent once, with a key
+        place, go = check.locator('[data-add-to]'), refs.get_by_role('button', name='bibcat에 추가')
+        mode = lambda to: boss.get('/api/bibcat/mode', params={'to': to}).raise_for_status()
+        asks = lambda: boss.get('/api/bibcat/asks').json()
+        mode(''); go.click(); place.locator('[data-to-row="c-purr"]').click(); expect(place.locator('[data-to-row="c-cats"] [data-to-shared]')).to_have_text('3')
+        place.locator('[data-to-new]').click(); check.keyboard.type('Whiskers'); check.keyboard.press('Escape'); expect(place.locator('[data-to-name]')).to_have_count(0); expect(place).to_be_visible()
+        place.locator('[data-to-new]').click(); check.keyboard.type('Whiskers'); check.keyboard.press('Enter'); expect(place.locator('[data-to-ok]')).to_contain_text('컬렉션 2곳에 3편 추가')
+        os.environ.get('PLACE_SHOT') and check.screenshot(path=os.environ['PLACE_SHOT']); place.locator('[data-to-ok]').dblclick(); expect(place).to_have_count(0); expect(check.get_by_text('bibcat에 3건 추가됨')).to_be_visible()
+        (sent,) = asks(); (new,) = sent['made']; assert len(sent['works']) == 3 and len(sent['key']) == 36 and new == {'id': new['id'], 'name': 'Whiskers', 'parent': None} and sorted(sent['into']) == sorted(['c-purr', new['id']]), sent
+        # (the next time, those chosen last are ticked: the one bibcat still has)
+        # no answer in time: the same again, by itself; the button can't be pressed meanwhile
+        mode(''); lose.append(1); go.click(); expect(place.locator('[data-to-row="c-purr"]')).to_have_attribute('aria-checked', 'true'); place.locator('[data-to-ok]').click(); expect(place.locator('[data-to-ok]')).to_be_disabled()
+        expect(place).to_have_count(0, timeout=30_000); first, again = asks(); assert not lose and first == again and first['key'] != sent['key'] and first['into'] == ['c-purr'] and first['made'] == [], (first, again)
+        expect(check.get_by_text('이미 있던 것도 선택한 컬렉션에 넣었습니다')).to_be_visible()
+        # nothing answers, though it was passed on (only pages from before an update are open): said so, no other way tried; again, the same key
+        mode(''); lose[:] = [1, 1]; go.click(); place.locator('[data-to-ok]').click(); expect(place.locator('[data-to-said=failed]')).to_contain_text('업데이트 전 화면', timeout=40_000)
+        first, again = asks(); assert not lose and first == again; place.locator('[data-to-again]').click(); expect(place).to_have_count(0); assert asks() == [first] * 3, asks()
+        # refused: said so, and left to the person; again, with the same key, to the same place
+        mode('broken'); go.click(); place.locator('[data-to-row="c-dogs"]').click(); place.locator('[data-to-ok]').click(); expect(place.locator('[data-to-said=failed]')).to_be_visible(); expect(place.locator('[data-to-row="c-cats"]')).to_be_disabled()
+        (first,) = asks(); mode(''); place.locator('[data-to-again]').click(); expect(place).to_have_count(0); assert asks() == [first], (first, asks())
+        # the paper open here, to bibcat: its PDF goes with it. In none of the person's files yet, it's put in bibcat's folder first
+        import hashlib
+        tab = lambda name: check.locator('[data-tab]').filter(has_text=name).first
+        def paper_to_bibcat(name): tab(name).click(button='right'); check.get_by_role('menuitem', name='논문', exact=True).click(); check.get_by_role('menuitem', name='bibcat에 추가').click()
+        check.keyboard.press('Escape'); expect(refs).to_have_count(0); mode(''); digest = hashlib.sha256(made.read_bytes()).hexdigest()
+        paper_to_bibcat('whiskers.pdf'); expect(place.locator('[data-to-pdf=with]')).to_contain_text('whiskers.pdf'); expect(tab('whiskers.pdf').locator('[data-on-shelf]')).to_have_count(0)
+        # (it's that file from then on: its cloud, and dbcat's logo on Save, both fading in)
+        check.evaluate('''() => { const seen = window.faded = { cloud: [], logo: [] }, save = [...document.querySelectorAll('button[data-morphs]')].find((b) => b.textContent.includes('저장')), logo = save.querySelector('span[aria-hidden] > :nth-child(2)')
+            seen.before = +getComputedStyle(logo).opacity
+            const look = () => { const c = [...document.querySelectorAll('[data-tab]')].find((x) => x.textContent.includes('whiskers.pdf'))?.querySelector('[data-on-shelf]'); if (c) seen.cloud.push(+getComputedStyle(c).opacity); seen.logo.push(+getComputedStyle(logo).opacity); if (!seen.stop) requestAnimationFrame(look) }; look() }''')
+        place.locator('[data-to-ok]').click(); expect(place).to_have_count(0, timeout=15_000)
+        expect(tab('whiskers.pdf').locator('[data-on-shelf]')).to_have_css('opacity', '1'); check.wait_for_function('() => window.faded.logo.at(-1) === 1'); faded = check.evaluate('() => { window.faded.stop = true; return window.faded }')
+        assert faded['before'] == 0 and faded['cloud'][0] < 0.5 and all(any(0 < o < 1 for o in faded[k]) and faded[k][-1] == 1 for k in ('cloud', 'logo')), {k: v if k == 'before' else v[-30:] for k, v in faded.items() if k != 'stop'}
+        (sent,) = asks(); (file,) = sent['files']; assert {k: file[k] for k in ('work', 'hash', 'name', 'size')} == {'work': 0, 'hash': digest, 'name': 'whiskers.pdf', 'size': len(made.read_bytes())}, sent
+        kept = there('AppData', 'bibcat', 'PDFs'); assert list(kept) == ['whiskers.pdf'] and kept['whiskers.pdf']['id'] == file['node'] and content(file['node']) == made.read_bytes(), kept
+        # (changed since: as it was last saved, so the same file, not put there twice)
+        tab('whiskers.pdf').click(); check.locator('[data-page]').first.click(); check.keyboard.press(']'); expect(tab('whiskers.pdf').get_by_label('저장 안 됨')).to_be_visible()
+        mode(''); paper_to_bibcat('whiskers.pdf'); expect(place.locator('[data-to-pdf=last]')).to_be_visible(); place.locator('[data-to-ok]').click(); expect(place).to_have_count(0, timeout=15_000)
+        assert asks()[0]['files'] == [file] and len(there('AppData', 'bibcat', 'PDFs')) == 1, asks()
+        check.keyboard.press('Control+z'); expect(tab('whiskers.pdf').get_by_label('저장 안 됨')).to_have_count(0)  # (upright again, for its list to be read further down)
+        # (no room for it: the paper without it, and that's said)
+        w2 = PdfWriter(); w2.append(str(made)); w2.add_metadata({'/Title': 'Another tale of whiskers'}); other_pdf = pathlib.Path(data) / 'another.pdf'; w2.write(other_pdf)
+        check.locator('input[type=file]').first.set_input_files(other_pdf); tab('another.pdf').wait_for(); check.wait_for_timeout(500)
+        FULL = re.compile(r'/api/pdfcat/store/uploads$'); ctx.route(FULL, lambda r: r.continue_() if r.request.method == 'OPTIONS' else r.fulfill(status=507, content_type='application/json', body='{"detail": "full"}', headers={'access-control-allow-origin': HUB}))
+        mode(''); paper_to_bibcat('another.pdf'); place.locator('[data-to-ok]').click(); expect(check.get_by_text('PDF는 첨부하지 못했습니다')).to_be_visible(timeout=15_000)
+        assert len(asks()) == 1 and 'files' not in asks()[0] and asks()[0]['works'][0]['title'] == 'Another tale of whiskers', asks(); ctx.unroute(FULL)
+        # (bibcat's page instead: told there's a PDF, not given it till it asks, from bibcat's address alone)
+        ctx.route('https://bibcat.ghyeok.com/**', lambda r: r.fulfill(status=200, content_type='text/html', body='<title>bibcat</title>'))
+        mode('gone')
+        paper_to_bibcat('another.pdf')
+        with check.expect_popup() as pop: place.locator('[data-to-page]').click()
+        offered = json.loads(__import__('urllib.parse').parse.unquote(pop.value.url.split('#add=')[1])); assert offered['custom']['file'] == {'name': 'another.pdf', 'size': other_pdf.stat().st_size}, offered
+        got = pop.value.evaluate('''() => new Promise((done) => { addEventListener('message', async (e) => { if (e.data?.type === 'file') done([e.data.source, e.data.work, e.data.name, [...new Uint8Array(await crypto.subtle.digest('SHA-256', await e.data.data.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('')]) })
+            opener.postMessage({ source: 'bibcat', type: 'want-file', work: 0 }, '*'); setTimeout(() => done(null), 8000) })''')
+        assert got == ['pdfcat', 0, 'another.pdf', hashlib.sha256(other_pdf.read_bytes()).hexdigest()], got; pop.value.close()
+        # (closed and opened again, it's a file of this computer's, as far as is known: found there, and that file again)
+        expect(tab('another.pdf').locator('[data-on-shelf]')).to_have_count(0); nodes = []
+        for _ in range(2):
+            mode(''); paper_to_bibcat('another.pdf'); place.locator('[data-to-ok]').click(); expect(place).to_have_count(0, timeout=15_000); nodes.append(asks()[0]['files'][0]['node']); expect(tab('another.pdf').locator('[data-on-shelf]')).to_have_count(1)
+            if len(nodes) < 2: tab('another.pdf').click(button='right'); check.get_by_role('menuitem', name=re.compile(r' D$')).click(); expect(check.locator('[data-tab]').filter(has_text='another.pdf')).to_have_count(0); check.locator('input[type=file]').first.set_input_files(other_pdf); tab('another.pdf').wait_for(); check.wait_for_timeout(500); expect(tab('another.pdf').locator('[data-on-shelf]')).to_have_count(0)
+        assert nodes[0] == nodes[1] and sorted(there('AppData', 'bibcat', 'PDFs')) == ['another.pdf', 'whiskers.pdf'], nodes
+        # (a locked one's details alone)
+        w3 = PdfWriter(); w3.append(str(other_pdf)); w3.add_metadata({'/Title': 'A secret tale of whiskers'}); w3.encrypt('cat'); secret = pathlib.Path(data) / 'secret.pdf'; w3.write(secret)
+        check.locator('input[type=file]').first.set_input_files(secret); check.get_by_label('암호', exact=True).fill('cat'); check.get_by_role('button', name='열기').last.click(); tab('secret.pdf').wait_for(); check.wait_for_timeout(500)
+        mode(''); paper_to_bibcat('secret.pdf'); expect(place.locator('[data-to-pdf=locked]')).to_be_visible(); place.locator('[data-to-ok]').click(); expect(place).to_have_count(0); assert 'files' not in asks()[0], asks()
+        # (the list's works, again: no PDF of theirs here)
+        tab('whiskers.pdf').click(); check.wait_for_timeout(300); check.keyboard.press('r'); expect(refs.locator('[data-verdict-of]')).to_have_count(3)
+        # gone since it was last asked: its page, from a click of its own, which asks there; nothing's sent
+        mode(''); go.click(); expect(place.locator('[data-to-pdf]')).to_have_count(0); expect(place.locator('[data-to-row]')).to_have_count(4); check.keyboard.press('Escape'); expect(place).to_have_count(0)
+        mode('gone'); go.click(); expect(place.locator('[data-to-said=gone]')).to_be_visible()
+        with check.expect_popup() as pop: place.locator('[data-to-page]').click()
+        assert pop.value.url.startswith('https://bibcat.ghyeok.com/#add=') and not asks(), (pop.value.url, asks()); pop.value.close(); expect(place).to_have_count(0)
+        # not there when asked: its page, at once
+        with check.expect_popup() as pop: go.click()
+        assert pop.value.url.startswith('https://bibcat.ghyeok.com/#add='); pop.value.close(); expect(place).to_have_count(0)
+        # an older bibcat, which would add them once in each of its pages: never asked; its page
+        mode('older'); check.reload(); expect(check.locator('#btn-account')).to_have_attribute('aria-label', 'boss', timeout=15_000); check.locator('[data-tab]').filter(has_text='whiskers.pdf').first.click(); check.wait_for_timeout(500)
+        check.keyboard.press('r'); expect(refs.locator('[data-ref]')).to_have_count(3)
+        with check.expect_popup() as pop: go.click()
+        assert pop.value.url.startswith('https://bibcat.ghyeok.com/#add=') and not asks(), (pop.value.url, asks()); pop.value.close()
+        check.close()
         # (with My files, through all of that (reloads, signing out and in, accounts switched), the old bookshelf's list never asked for)
         assert not listed, listed
         # (the hub's iframe and the server's pages ask for what a test hub and server haven't: their 404s, in the console, aren't pdfcat's)
         ed.problems[:] = [m for m in ed.problems if not m.startswith('Failed to load resource: the server responded with a status of 404')]
+        # (the two papers added while the server had no storage: no place there for their PDFs)
+        none = [m for m in ed.problems if m.startswith('its PDF was not put there: Error: no files on this server')]; assert len(none) == 2, none
+        ed.problems[:] = [m for m in ed.problems if m not in none]
 finally:
-    server.terminate(); server.wait(10); hub_srv.shutdown()
+    server.terminate(); server.wait(10); hub_srv.shutdown(); or_srv.shutdown()

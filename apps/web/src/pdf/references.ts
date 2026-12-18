@@ -52,14 +52,30 @@ export const body = (pieces: TextPiece[], height: number) => {
 }
 
 const ACCENTS: Record<string, string> = { '´': '\u0301', '`': '\u0300', '¨': '\u0308', 'ˆ': '\u0302', '˜': '\u0303', 'ˇ': '\u030c' }
-export const textOf = (lines: Line[]) => lines.map((l) => l.text.trim()).join(' ')
+/** A document's words with a hyphen in them ("mobile-friendly", each two that one joins) and those without: which a word broken at a line's end is */
+export type Written = { hyphened: ReadonlySet<string>; whole: ReadonlySet<string> }
+export function writtenIn(pages: { pieces: TextPiece[] }[]): Written {
+  const hyphened = new Set<string>(), whole = new Set<string>()
+  for (const { pieces } of pages) for (const { text } of linesOf(pieces)) for (const [word] of text.toLowerCase().matchAll(/\p{L}+(?:-\p{L}+)*(?!\p{L}|-\s*$)/gu)) {
+    const parts = word.split('-')
+    parts.forEach((p, i) => { whole.add(p); if (i) hyphened.add(`${parts[i - 1]}-${p}`) })
+  }
+  return { hyphened, whole }
+}
+/** Words broken at a line's end put together: with the hyphen where the document has the word so elsewhere, or where it has another one ("one-step-" "ahead") and isn't known without */
+const mended = (text: string, written?: () => Written) => text.replace(/([\p{L}-]*\p{Ll})- (?!(?:and|or)\s)(?=(\p{Ll}[\p{L}-]*))/gu, (_, before: string, after: string) => {
+  const a = before.split('-').at(-1)!.toLowerCase(), b = after.split('-')[0]!.toLowerCase(), known = written?.()
+  return known?.hyphened.has(`${a}-${b}`) || (!known?.whole.has(a + b) && /-/.test(before + after)) ? `${before}-` : before
+}).replace(/(\p{Ll})- (?=\p{Lu}\p{L})/gu, '$1-')
+/** `written`: the words of the document it's in, asked for only where one is broken */
+export const textOf = (lines: Line[], written?: () => Written) => mended(lines.map((l) => l.text.trim()).join(' ')
   // (an accent written before its letter, as LaTeX's older fonts have it)
   .replace(/([´`¨ˆ˜ˇ])\s?(\p{L})/gu, (_, accent: string, letter: string) => (letter + ACCENTS[accent]).normalize('NFC')).replace(/(\p{Ll}) (?=[áàäâãčéèëêíìïîñóòöôõúùüûšž]\p{Ll})/gu, '$1')
-  .replace(/([a-z])- ([a-z])/g, '$1$2').replace(/\s+/g, ' ').replace(/\s+([.,;:)])/g, '$1').trim()
+  , written).replace(/\s+/g, ' ').replace(/\s+([.,;:)])/g, '$1').trim()
 
 /** The entry a place is in (pt from the top left), if that's in a list of them */
 export function referenceAround(page: { pieces: TextPiece[]; height: number }, x: number, y: number): string | null {
-  const entry = entriesOf(body(page.pieces, page.height)).find((e) => e.lines.some((l) => y > l.y - l.size * 1.1 && y < l.y + l.size * 0.4 && x > l.x - 3 && x < l.right + 3)), text = entry && textOf(entry.lines)
+  const entry = entriesOf(body(page.pieces, page.height)).find((e) => e.lines.some((l) => y > l.y - l.size * 1.1 && y < l.y + l.size * 0.4 && x > l.x - 3 && x < l.right + 3)), text = entry && textOf(entry.lines, () => writtenIn([page]))
   return text && text.length < 900 && LABEL.test(text) && /\b(19|20)\d\d\b/.test(text) ? text : null
 }
 
@@ -88,10 +104,11 @@ export function entryAt(page: { pieces: TextPiece[]; height: number }, x: number
 export function referenceAt(page: { pieces: TextPiece[]; height: number }, next: { pieces: TextPiece[]; height: number } | null, x: number | null, y: number, sure: boolean): string | null {
   const { best, entries } = entryAt(page, x, y)
   if (!best) return null
-  let text = textOf(best.lines)
+  const written = () => writtenIn(next ? [page, next] : [page])
+  let text = textOf(best.lines, written)
   if (best === entries.at(-1) && next && !/[.\d/)]$/.test(text)) {
     const { size } = best.lines.at(-1)!, rest = entriesOf(body(next.pieces, next.height))[0]
-    if (rest && !LABEL.test(rest.lines[0]!.text) && rest.lines.slice(0, 4).every((l) => Math.abs(l.size - size) < 0.8)) text = textOf([...best.lines, ...rest.lines.slice(0, 4)])
+    if (rest && !LABEL.test(rest.lines[0]!.text) && rest.lines.slice(0, 4).every((l) => Math.abs(l.size - size) < 0.8)) text = textOf([...best.lines, ...rest.lines.slice(0, 4)], written)
   }
   text = text.slice(0, 900)
   return sure || (LABEL.test(text) && /\b(19|20)\d\d\b/.test(text)) ? text : null
@@ -116,8 +133,10 @@ const VENUES: [RegExp, string][] = [
 function sentences(text: string): string[] {
   const parts: string[] = []
   let from = 0
-  for (const { index } of text.matchAll(/[.?!]["”’]?\s+(?=[\p{Lu}\p{N}“"([가-힣])/gu)) {
+  for (const { index } of text.matchAll(/[.?!]["”’]?\s+(?=[\p{Lu}\p{Ll}\p{N}“"([가-힣])/gu)) {
     const before = text.slice(from, index)
+    // (a title may start small, "k-means++: …": only right after the names, a list of them ending in a surname or "et al.")
+    if (/^\p{Ll}/u.test(text.slice(index).replace(/^[.?!]["”’]?\s+/, '')) && !(from === 0 && (/\bet al$/.test(before) || (/,|\band\b|&/.test(before) && /\p{Lu}[\p{Ll}'’-]{2,}$/u.test(before))))) continue
     const named = from === 0 && /\bet al$/.test(before) // ("and others": the names end here)
     if (!named && text[index] === '.' && /(^|[\s.\-(,])(\p{Lu}|[A-Z][a-z]?\.-?[A-Z]|al|Jr|Sr|St|vs|eds?|Eds?|Proc|Conf|Int|Trans|J|Vol|No|pp|Univ|Dept|Adv|Symp|Comput|Neural Inf|Mach|Learn)$/u.test(before)) {
       // (an initial: the end of the names only if what follows isn't another name)
@@ -177,7 +196,8 @@ export function partsOf(entry: string): { title: string; authors: string; rest: 
 /** Where it came out, as that's known */
 export function venueOf(rest: string, year: string): string {
   const known = VENUES.find(([pattern]) => pattern.test(rest))?.[1]
-  const venue = known ?? rest.replace(/^\s*[.,]*\s*(?:in\s*:?\s+)?(?:(?:the\s+)?proc(?:eedings|\.)?\s+(?:of\s+)?(?:the\s+)?)?/i, '').split(/[,.(]|\s\d/)[0]!.trim().replace(/^\d+$/, '')
+  // (a workshop there is another venue than the conference)
+  const venue = known ? (known !== 'arXiv' && /\bworkshops?\b|\b(?:cvpr|iccv|eccv|wacv)w\b/i.test(rest) ? `${known} Workshop` : known) : rest.replace(/^\s*[.,]*\s*(?:in\s*:?\s+)?(?:(?:the\s+)?proc(?:eedings|\.)?\s+(?:of\s+)?(?:the\s+)?)?/i, '').split(/[,.(]|\s\d/)[0]!.trim().replace(/^\d+$/, '')
   return venue === year ? '' : venue
 }
 

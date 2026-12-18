@@ -5,6 +5,7 @@ import { isAbort, job } from '../jobs'
 import { textOfPage } from '../pdf/save'
 import { getSource } from '../pdf/source'
 import { check, recall, remember, type Checked, type Verdict } from './check'
+import { mendedBy } from './lookup'
 import { referencesIn, type Cited, type Reference } from './list'
 
 export type Item = {
@@ -46,7 +47,8 @@ export async function readList(doc: OpenDocument, again = false): Promise<Review
   for (const page of doc.pages) pages.push({ pieces: await textOfPage(page), height: getSource(page.sourceId)!.sizes[page.index]![page.rotation % 180 ? 'width' : 'height'] })
   const items = referencesIn(pages).map((ref): Item => {
     const page = doc.pages[ref.at.page]!, { top, height } = page.crop && page.rotation % 360 === 0 ? page.crop : { top: 0, height: 1 }
-    return { ref, pageId: page.id, down: Math.max(0, Math.min(1, (ref.at.down - top) / height)), on: true, result: recall(ref.text) }
+    const result = recall(ref.text)
+    return { ref: mendedBy(ref, result?.found), pageId: page.id, down: Math.max(0, Math.min(1, (ref.at.down - top) / height)), on: true, result }
   })
   const written = pages.reduce((n, p) => n + p.pieces.reduce((m, piece) => m + piece.text.trim().length, 0), 0)
   const review: Review = { docId: doc.id, name: doc.name, items, step: 'list', ...(items.length < 2 ? { none: written < 40 * doc.pages.length ? 'noText' : 'noList' } : {}) }
@@ -68,7 +70,7 @@ export async function start(docId: string) {
       await Promise.all(todo.map(async ({ ref }) => {
         const result = await check(ref, signal)
         remember(ref.text, result)
-        setItem(docId, ref.id, { result })
+        setItem(docId, ref.id, { result, ref: mendedBy(ref, result.found) })
         progress(++done / todo.length)
       }))
     })

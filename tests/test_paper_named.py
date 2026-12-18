@@ -58,14 +58,14 @@ with editor() as ed:
         said = read(pop.value.url); pop.value.close(); return said
     for name, (data, title, guess, more) in CASES.items():
         said = handed(name, data)
-        assert said['title'] == title, (name, said); assert (said.get('custom') == {'guessed': ['title']}) == guess, (name, said)
+        assert said['title'] == title, (name, said); assert (said['custom'].get('guessed') == ['title']) == guess, (name, said); assert said['custom']['file']['name'] == f'{name}.pdf' and said['custom']['file']['size'] > 0, (name, said)  # (and that its PDF can be had)
         assert {k: said.get(k) for k in ('DOI', 'number')} == {k: more.get(k) for k in ('DOI', 'number')}, (name, said)
         if name == 'short': assert said['author'] == [{'family': 'Doe', 'given': 'Jane Q.'}, {'family': 'van Beethoven', 'given': 'Ludwig'}, {'literal': 'OpenAI'}, {'literal': 'Example Research Team'}], said
         if name == 'published': assert said['author'] == [{'family': 'Doe', 'given': 'Jane'}, {'family': 'Smith', 'given': 'A. B.'}], said
     # as BibTeX: the same, and to bibcat from there too, its guess still said to be one
     ed.tab('stamped.pdf').click(); page.keyboard.press('Shift+R'); dialog = page.get_by_role('dialog'); expect(dialog.locator('[data-bib]')).to_have_value(__import__('re').compile('Things Seen From Above: A Longer Look'))
     with page.expect_popup() as pop: dialog.get_by_role('button', name='bibcat에 추가').click()
-    assert read(pop.value.url)['custom'] == {'guessed': ['title']}; pop.value.close(); page.keyboard.press('Escape'); expect(dialog).to_have_count(0)
+    assert read(pop.value.url)['custom']['guessed'] == ['title'] and read(pop.value.url)['custom']['file']['size'] > 0; pop.value.close(); page.keyboard.press('Escape'); expect(dialog).to_have_count(0)
     # only a number: it goes with that alone; nothing at all (a scan not read): said so, nothing opened
     said = handed('bare', paper(STAMP)); assert said['number'] == 'arXiv:2508.10104' and not said['title'], said
     picker.set_input_files([file('empty.pdf', paper())]); ed.tab('empty.pdf').click(button='right'); page.get_by_role('menuitem', name='논문', exact=True).click(); page.get_by_role('menuitem', name='bibcat에 추가').click(); expect(page.get_by_text('추가할 정보가 없습니다')).to_be_visible()

@@ -145,7 +145,9 @@ def editor(device=None, args=()):
         srv = http.server.ThreadingHTTPServer(('localhost', 0), functools.partial(Quiet, directory=f'{tmp}/site'))
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         ctx = p.chromium.launch_persistent_context(
-            f'{tmp}/profile', channel='chromium', headless=True, locale='ko-KR', args=list(args), **(device or {'viewport': {'width': 1500, 'height': 800}}), permissions=['clipboard-read', 'clipboard-write'])
+            # (its own language, whatever the shell's: the extension's pages and the fonts a canvas falls back on go by it)
+            f'{tmp}/profile', channel='chromium', headless=True, locale='ko-KR', args=list(args), **(device or {'viewport': {'width': 1500, 'height': 800}}), permissions=['clipboard-read', 'clipboard-write'],
+            env={**os.environ, 'LANG': 'en_US.UTF-8', 'LANGUAGE': '', 'LC_ALL': 'en_US.UTF-8'})
         # (the system's dialogs can't be driven: files come through an input, and saving downloads; the preview as wide as the checks count on)
         ctx.add_init_script(SAY_YES)
         ctx.add_init_script("delete window.showSaveFilePicker; delete window.showOpenFilePicker; try { localStorage['pdfcat:side:preview'] ??= '{\"width\":340,\"open\":true}' } catch {}")

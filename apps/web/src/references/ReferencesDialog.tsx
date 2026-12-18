@@ -20,9 +20,9 @@ import { isAbort, jobStore } from '../jobs'
 import { recall, VERDICTS, type Verdict } from './check'
 import { authorsOf, outIn } from './compare'
 import type { Cited } from './list'
-import { SOURCES } from './lookup'
+import { openReviewHere, SOURCES, sourceNames } from './lookup'
 import { bibFile, remarksOn, worksOf, writeReport } from './report'
-import { BibcatButton } from '../bibcat'
+import { askPlaces, BibcatButton } from '../bibcat'
 import { saveBib } from './bibtex'
 import { NO_EXTENSIONS } from '../compact'
 import { ReportMenu } from './ReportMenu'
@@ -37,7 +37,6 @@ type Props = {
   /** a report written as a PDF, to be looked at here */
   onOpen: (file: File) => void
 }
-const NAMES = Object.values(SOURCES).map((s) => s.name).join(', ')
 
 /** A document's references: those read in it, then what came of looking them up */
 export function ReferencesDialog({ doc, ...props }: Props) {
@@ -45,7 +44,7 @@ export function ReferencesDialog({ doc, ...props }: Props) {
   if (doc && doc.id !== last?.id) { setLast(doc); setAnyway(false) }
   const review = useReview(which?.id ?? null)
   useEffect(() => {
-    if (doc) readList(doc).catch((e) => { console.error(e); props.onClose() })
+    if (doc) { readList(doc).catch((e) => { console.error(e); props.onClose() }); void askPlaces() } // (bibcat's collections, there by the time they're added to)
   }, [doc?.id])
   if (!which) return null
   const web = review?.step === 'list' && !review.none && mostlyElse(review.items) && !anyway, small = !review || !!review.none || web
@@ -157,7 +156,7 @@ function List({ review, doc, onClose, onLink }: { review: Review; doc: OpenDocum
         </ul>
       </ScrollArea>
       <div className="bg-muted/50 flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 border-t px-6 py-4">
-        <p className="text-muted-foreground min-w-60 flex-1 text-xs leading-relaxed break-keep">{t('refSends', { names: NAMES })}</p>
+        <p className="text-muted-foreground min-w-60 flex-1 text-xs leading-relaxed break-keep">{t('refSends', { names: sourceNames() })}{openReviewHere() && <> {t('refSendsOpenReview')}</>}</p>
         <div className="flex gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-[auto_1fr]">
           {/* (those taken in, as they're written: as found where they were looked up, for those checked) */}
           <Button variant="outline" disabled={!on} title={t('bibRefsText')} onClick={() => void bibFile(review, review.items.filter((i) => i.on)).text().then((text) => saveBib(text, `${review.name} references`, doc)).then((saved) => { if (saved && !NO_EXTENSIONS) toast.success(t('bibSaved')) }, (e) => { console.error(e); toast.error(t('refReportFailed')) })}><BookText /> BibTeX</Button>
@@ -223,8 +222,8 @@ function Results({ review, doc, onClose, onShow, onLink, onOpen }: { review: Rev
 function Result({ docId, item, number, onShow, onLink }: { docId: string; item: Item; number: string; onShow: () => void; onLink: (url: string) => void }) {
   // (on a phone, what it says and what was found are under it, opened when asked for)
   const { ref, result: r, own } = item, verdict = verdictOf(item), [noting, setNoting] = useState(false), [open, setOpen] = useState(false), field = 'grid grid-cols-[4rem_1fr_1fr] gap-x-4 text-xs'
-  const differs = (name: 'title' | 'authors' | 'year') => r?.differences.some((d) => d.field === name)
-  const row = (name: 'title' | 'authors' | 'year', cited: string, found: string) => {
+  const differs = (name: 'title' | 'authors' | 'year' | 'venue') => r?.differences.some((d) => d.field === name)
+  const row = (name: 'title' | 'authors' | 'year' | 'venue', cited: string, found: string) => {
     const off = differs(name)
     return (
       <div key={name} data-field={name} data-differs={off || undefined} className={cn(field, 'py-1')}>
@@ -257,7 +256,7 @@ function Result({ docId, item, number, onShow, onLink }: { docId: string; item: 
             <div className="bg-muted/60 rounded-md px-3 py-2 select-text">
               <div className={cn(field, 'text-muted-foreground border-b pb-1.5 font-medium')}><span /><span>{t('refCitedAs')}</span><span>{t('refFoundAs')}</span></div>
               {row('title', ref.title, r.found.title)}{row('authors', ref.authors, authorsOf(r.found))}{row('year', ref.year, String(r.found.year ?? ''))}
-              <div className={cn(field, 'py-1')}><span className="text-muted-foreground">{t('refVenue')}</span><span className="break-words">{ref.venue || '–'}</span><span className="break-words">{r.found.venue || '–'}</span></div>
+              {row('venue', ref.venue, r.found.venue)}
             </div>
           ))}
           <div className="text-muted-foreground -ml-2 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs">

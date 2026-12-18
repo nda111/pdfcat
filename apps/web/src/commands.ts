@@ -89,7 +89,7 @@ export const paperMenu = (actions: Actions) => sub('menuPaper', ScrollText, rows
 export const moreTools = (ids: CommandId[], actions: Actions) => sub('menuMoreTools', Wrench, rows(ids, actions))
 /** The page grid's menu */
 export const gridMenu = (actions: Actions): MenuItem[][] => [
-  [...rows(['rotateRight', 'rotateLeft', 'markup', 'crop'], actions), moreTools(['tilt', 'watermark', 'numbering', 'ocr', 'scan'], actions), paperMenu(actions)],
+  [...rows(['rotateRight', 'rotateLeft', 'markup', 'crop'], actions), paperMenu(actions), moreTools(['tilt', 'watermark', 'numbering', 'ocr', 'scan'], actions)],
   rows(['copyImage', 'saveAsFile', 'exportAs', 'extract'], actions),
   rows(['split', 'selectAll'], actions),
   rows(['remove'], actions),

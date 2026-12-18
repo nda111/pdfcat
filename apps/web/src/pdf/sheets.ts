@@ -27,6 +27,13 @@ const EDGE = 68 // (18 mm)
 /** Nothing in the file is run, and nothing it refers to elsewhere is fetched */
 const SEALED = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:">`
 
+/** Markdown as a page. Emphasis as Korean is written, as askcat reads it too: CommonMark takes no mark for its end between a sign and a letter, and particles
+ *  come with no space (**'안정감'**을 stayed as it was typed) */
+async function markdown(text: string) {
+  const [{ Marked }, { default: cjk }] = await Promise.all([import('marked'), import('marked-cjk-friendly')])
+  return new Marked(cjk()).parse(text)
+}
+
 export async function fileToPdf(file: File, progress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
   const frame = document.createElement('iframe')
   frame.setAttribute('sandbox', 'allow-same-origin') // (no scripts)
@@ -41,7 +48,7 @@ export async function fileToPdf(file: File, progress: (done: number) => void, si
   else {
     const text = await file.text()
     frame.srcdoc = /\.html?$/i.test(file.name) || file.type === 'text/html'
-      ? `<!doctype html>${SEALED}${text}` : `<!doctype html><meta charset="utf-8">${SEALED}<style>${PAPER}</style>${await (await import('marked')).marked.parse(text)}`
+      ? `<!doctype html>${SEALED}${text}` : `<!doctype html><meta charset="utf-8">${SEALED}<style>${PAPER}</style>${await markdown(text)}`
   }
   try {
     await new Promise((loaded) => {

@@ -11,12 +11,12 @@ import { toast } from 'sonner'
 import { NO_EXTENSIONS } from './compact'
 import type { OpenDocument } from './documents'
 import { t } from './i18n'
-import { BibcatButton } from './bibcat'
+import { askPlaces, BibcatButton } from './bibcat'
 import { entryOf, saveBib, type Work } from './references/bibtex'
 import { SOURCES } from './references/lookup'
 import { foundFor, seenIn, type Seen } from './references/paper'
 
-const NAMES = Object.values(SOURCES).map((s) => s.name).join(', ')
+const NAMES = Object.entries(SOURCES).filter(([id]) => id !== 'openreview').map(([, s]) => s.name).join(', ') // (OpenReview: the reference check's only)
 
 /**
  * The paper as BibTeX, to cite it: made at once of what's written in it, and better once it's looked for where such things are kept (asked
@@ -37,6 +37,7 @@ function Bib({ doc, onClose }: { doc: OpenDocument; onClose: () => void }) {
   const stop = useRef<AbortController>(null)
   useEffect(() => {
     let gone = false
+    void askPlaces() // (bibcat's collections, there by the time it's added to)
     void seenIn(doc).then((s) => { if (!gone) { setSeen(s); setWork(s); setText(entryOf(s)) } }, (e) => { console.error(e); if (!gone) setText('') })
     return () => { gone = true; stop.current?.abort() }
   }, [doc])
@@ -85,7 +86,7 @@ function Bib({ doc, onClose }: { doc: OpenDocument; onClose: () => void }) {
       <DialogFooter className="gap-2 sm:flex-col-reverse md:flex-row md:justify-start">
         <FindButton finding={state === 'finding'} disabled={!seen || !!nothing || state === 'found'} onFind={() => void find()} />
         <div className="flex flex-1 flex-wrap gap-2">
-          <BibcatButton works={() => (work ? [work] : [])} />
+          <BibcatButton works={() => (work ? [work] : [])} of={doc} />
           <Button variant="outline" disabled={!text.trim()} onClick={copy}><Copy /> {t('bibCopy')}</Button>
           <Button variant="outline" disabled={!text.trim()} onClick={save}><Download /> {t('bibSave')}</Button>
           <Button className="md:ml-auto" onClick={onClose}>{t('refClose')}</Button>

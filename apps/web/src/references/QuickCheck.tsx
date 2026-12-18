@@ -9,7 +9,7 @@ import { useKept } from '../kept'
 import { check, recall, remember, type Checked } from './check'
 import { authorsOf, outIn, type Found } from './compare'
 import { readReference } from './list'
-import { byDoi, SOURCES } from './lookup'
+import { byDoi, SOURCES, sourceNames } from './lookup'
 import { remarksOn } from './report'
 import { LOOKS } from './verdicts'
 import { Copy } from 'lucide-react'
@@ -30,7 +30,7 @@ export function QuickCheck({ text }: { text: string }) {
     }, (e) => { if (!stop.signal.aborted) console.error(e) })
     return () => stop.abort()
   }, [go, text])
-  const look = result && LOOKS[result.verdict], names = Object.values(SOURCES).map((s) => s.name).join(', ')
+  const look = result && LOOKS[result.verdict], names = sourceNames()
   return (
     <div data-quick-check aria-live="polite" className="text-xs">
       <AnimatePresence mode="wait" initial={false}>

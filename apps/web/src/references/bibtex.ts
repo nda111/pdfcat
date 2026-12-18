@@ -2,6 +2,7 @@
 // such things are kept (see lookup.ts) or else what's written in the PDF; nothing is made up, and what isn't known is left out.
 import type { Found } from './compare'
 import type { Kind } from './list'
+import { familyOf } from './names'
 
 /** What an entry is made of: as found, or as written (authors as they're written there, "Family, Given" or "Given Family") */
 export type Work = { kind: Kind; title: string; authors: string[]; year: string; venue: string; doi: string; arxiv: string; url?: string; publisher?: string; /** its title is only what's written biggest on its first page */ guessed?: boolean }
@@ -40,7 +41,7 @@ const ascii = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').re
 const SMALL = /^(?:a|an|the|on|of|in|for|and|to|with|from|by|at|via|towards?)$/i
 /** Its key: the first author's family name, the year, the first word of the title that says something (as letters BibTeX takes) */
 export function keyOf(work: Work) {
-  const first = work.authors[0] ?? '', family = first.includes(',') ? first.split(',')[0]! : first.split(/\s+/).at(-1) ?? ''
+  const first = work.authors[0] ?? '', family = first.includes(',') ? first.split(',')[0]! : familyOf(first)
   const word = work.title.split(/[^\p{L}\p{N}]+/u).find((w) => w.length > 2 && !SMALL.test(w)) ?? ''
   return `${ascii(family).toLowerCase() || 'anon'}${work.year}${ascii(word).toLowerCase()}` || 'ref'
 }

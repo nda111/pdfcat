@@ -114,6 +114,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     # ---- files made into PDFs: each a new document, shown, its text there and nothing in it run or fetched
     asked = []; page.on('request', lambda q: asked.append(q.url) if 'example.com' in q.url else None)
     note = '# 제목\n\n- 하나\n- 둘\n\n[링크](https://example.com/there)\n\n<script>parent.hacked = 1</script>\n\n' + '\n\n'.join(f'## 부분 {i}\n\n' + '고양이는 잠을 많이 잔다. ' * 40 for i in range(9))
+    # (emphasis beside Korean: no space between its mark and a particle. What isn't emphasis stays as it's typed)
+    note = note.replace('- 하나', "는**'심리적 안정감'**을 ~~(지운 말)~~은 *「기운 말」*이\n\n셈 2 * 3 * 4 와 **kwargs 와 `**'코드'**을`\n\n- 하나", 1)
     (pathlib.Path(tmp) / '메모.md').write_text(note)
     for path, has, pages_, size in ((pathlib.Path(tmp) / '메모.md', ['제목', '하나', '부분 8'], None, (596, 842)), (ROOT / 'tests/files/word.docx', ['고양이 보고서', '머리글 Header', '2-3'], 2, (596, 842)),
                                     (ROOT / 'tests/files/slides.pptx', ['고양이 수면 연구', '둥근 사각형', '3행 3열'], 3, (960, 540)), (ROOT / 'tests/files/table.xlsx', ['2026-01-01', '1,250.50', '91.5%', '옆의 빈 칸으로'], 3, (596, 842)),
@@ -123,7 +125,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         # (real text, once: in fonts that are in the file, none of it laid unseen over a picture)
         fonts = {f['/BaseFont']: f for q in r_.pages for f in (v.get_object() for v in q['/Resources'].get('/Font', {}).values())}; assert fonts and not any('GlyphLess' in f for f in fonts), (name, list(fonts))
         assert all('/FontFile2' in f['/DescendantFonts'][0].get_object()['/FontDescriptor'] for f in fonts.values()), (name, fonts); assert got.count(has[0]) == 1, (name, got.count(has[0]))
-        if path.suffix == '.md': assert len(r_.pages) > 1 and [str(q.get_object()['/A']['/URI']) for q in r_.pages[0]['/Annots']] == ['https://example.com/there']
+        if path.suffix == '.md':
+            flat = got.replace(' ', '').replace('\n', ''); assert "는'심리적안정감'을(지운말)은「기운말」이" in flat and "셈2*3*4와**kwargs와**'코드'**을" in flat, flat[:300]
+            assert len(r_.pages) > 1 and [str(q.get_object()['/A']['/URI']) for q in r_.pages[0]['/Annots']] == ['https://example.com/there']
     assert page.evaluate('window.hacked') is None and not asked, asked; shot('from-excel')
     problems[:] = [q for q in problems if 'sandboxed' not in q and 'Content Security Policy' not in q]  # (the browser saying it didn't run that)
     page.locator('[data-name]', has_text='논문.pdf').click(); page.wait_for_timeout(700)

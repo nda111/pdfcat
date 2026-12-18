@@ -47,8 +47,10 @@ import { isWhole, isWrapped, mended, signaturesIn, unlocked, write } from './pdf
 import { fileId, keepPlace, onSight, recallPlace, sightNow, type Paper, type Place, type Spread } from './reading'
 import { PageNumber, ReadingFoot, ReadingHead } from './ReadingBars'
 import { ReferencesDialog } from './references/ReferencesDialog'
+import { BibcatPlace } from './BibcatPlace'
 import { BibDialog } from './BibDialog'
 import { paperToBibcat, relatedInBibcat } from './bibcat'
+import { whenInMyFiles } from './paper-pdf'
 import { family } from '@corecat/client'
 import { accountKey, startHub } from './hub'
 import { accountDoc, dataKey, onSignedOut, onSigningOut, startAccount, useAccount } from './account'
@@ -553,6 +555,15 @@ export function App() {
     setAsking({ what: has ? 'drive' : 'shelf' })
   }
   // (one open here renamed in the window: its tab's called that too)
+  // (its PDF put in My files as it was added to bibcat: it's that file from now on. Not if it was saved or put elsewhere meanwhile, or
+  // another open here is that file already)
+  useEffect(() => whenInMyFiles((was, node) => {
+    const all = store.get().docs, doc = all.find((d) => d.id === was.id)
+    if (!doc || doc.shelf !== was.shelf || doc.saved !== was.saved || doc.savedInfo !== was.savedInfo || all.some((d) => d.id !== doc.id && d.shelf === node.id)) return
+    nowOf(node)
+    dispatch({ type: 'shelve', id: doc.id, shelf: node.id })
+    if (fileName(doc.name) !== node.name) dispatch({ type: 'rename', id: doc.id, name: node.name })
+  }), [])
   useEffect(() => onRenamed((id, name) => { for (const d of store.get().docs) if (d.shelf === id && d.name !== name) dispatch({ type: 'rename', id: d.id, name }) }), [])
   /** Opened from My files (the vault opened first for those locked), each among the documents, saved back there */
   async function openNodes(nodes: Node[]) {
@@ -1362,6 +1373,7 @@ export function App() {
       />
       <CompareDialog onOpen={(file) => { setAsking(null); void openFiles([{ file }]) }} docs={[...(other.current ? [other.current] : []), ...docs.filter((d) => !d.missing)]} first={asking?.what === 'compare' ? asking.ids : null} onClose={() => setAsking(null)} />
       <BibDialog doc={(asking?.what === 'bibtex' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} />
+      <BibcatPlace />
       <ReferencesDialog doc={(asking?.what === 'references' && docs.find((d) => d.id === asking.id)) || null} onClose={() => setAsking(null)} onShow={async (pageId, down) => {
         const page = docs.flatMap((d) => d.pages).find((p) => p.id === pageId), source = page && getSource(page.sourceId)
         goTo(pageId || null, down, false, page && source ? await entryParts(source, page.index, down).catch(() => []) : undefined)

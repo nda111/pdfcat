@@ -22,6 +22,34 @@ apps = {a['name']: a for a in c.get('/api/core/admin/info').json()['apps']}; ass
 assert c.get('/api/pdfcat/anything').status_code == 404
 # the account's data, synced by the server's engine
 assert c.get('/api/pdfcat/sync/state').status_code == 200
+# OpenReview asked for a title, for the reference check: only the title sent, its notes as the check reads them, kept a while; a signed-in
+# account only; nothing real asked (the answer is the test's)
+sent = []
+NOTE = {'id': 'n1', 'forum': 'f1', 'pdate': 1700000000000, 'content': {'title': {'value': 'Counting Whiskers at Scale'}, 'authors': {'value': ['Ilse Marrow', 'Dev Kol']}, 'venue': {'value': 'ICLR 2024 poster'}, 'venueid': {'value': 'ICLR.cc/2024/Conference'}}}
+OLD = {'id': 'n2', 'forum': 'f2', 'content': {'title': 'Purring at Night', 'authors': ['Ana Vale'], 'venue': 'ICLR 2019 Poster', 'venueid': 'ICLR.cc/2019/Conference'}}  # (as the older one writes them)
+real = plugin._or_get
+def said_by(which, params): sent.append((which, dict(params))); return 200, {'notes': [NOTE, {'content': {}}] if which == 'newer' else [OLD]}
+plugin._or_get = said_by
+def openreview(title, **more): return c.get('/api/pdfcat/openreview', params={'title': title, **more})
+try:
+    got = openreview('Counting  Whiskers at Scale').json()
+    assert got == {'works': [{'id': 'f1', 'title': 'Counting Whiskers at Scale', 'authors': ['Ilse Marrow', 'Dev Kol'], 'year': 2024, 'venue': 'ICLR 2024 poster', 'venueid': 'ICLR.cc/2024/Conference', 'doi': ''}]}, got
+    assert [w for w, _ in sent] == ['newer'] and sent[0][1]['term'] == 'Counting Whiskers at Scale' and set(sent[0][1]) == {'term', 'type', 'content', 'source', 'limit'}, sent
+    assert openreview('counting whiskers at scale').json() == got and len(sent) == 1  # (kept)
+    assert openreview('ab').status_code == 400
+    # (the older of its two asked when the newer has none called so; not for what's too new to be there; the year isn't sent)
+    sent.clear(); got = openreview('Purring at night', year=2019).json()['works']
+    assert [w for w, _ in sent] == ['newer', 'older'] and 'year' not in sent[1][1] and (got[0]['title'], got[0]['year'], got[0]['authors'], got[0]['id']) == ('Purring at Night', 2019, ['Ana Vale'], 'f2'), (sent, got)
+    sent.clear(); openreview('Something of late', year=2025); assert [w for w, _ in sent] == ['newer'], sent
+    # (no more than it allows a minute: told how long to wait, at once; nothing sent; asked again then, only what's left is)
+    plugin._or_asked['older'][:] = [plugin.time.monotonic() - 40] * plugin._OR_MINUTE['older']; sent.clear()
+    r = openreview('Asleep in the sun', year=2018); assert r.status_code == 429 and 15 <= r.json()['detail']['wait'] <= 22 and [w for w, _ in sent] == ['newer'], (r.text, sent)
+    plugin._or_asked['older'].clear(); sent.clear(); assert openreview('Asleep in the sun', year=2018).status_code == 200 and [w for w, _ in sent] == ['older'], sent
+    plugin._or_get = lambda which, params: (503, {})
+    assert openreview('Another paper entirely').status_code == 502
+    nobody = TestClient(c.app, follow_redirects=False, client=('127.0.0.1', 50009)); assert nobody.get('/api/pdfcat/openreview', params={'title': 'Counting Whiskers at Scale'}).status_code == 401
+finally:
+    plugin._or_get = real; plugin._or_asked['newer'].clear(); plugin._or_asked['older'].clear(); plugin._or_known.clear()
 # the bookshelf's files: kept as they're sent (locked ones too: bytes the server can't open), listed, replaced, deleted; no one else's
 f1, locked = 'a' * 32, b'CCVAULT1' + os.urandom(64)
 assert c.put(f'/api/pdfcat/files/{f1}', content=b'%PDF-1.7 one').json() == {'id': f1, 'bytes': 12}

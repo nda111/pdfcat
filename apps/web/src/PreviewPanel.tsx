@@ -244,7 +244,7 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
     [
       ...(text ? [sub('markup', Highlighter, (['highlight', 'underline', 'strike'] as const).map((kind) => ({ label: t(`markup_${kind}`), icon: { highlight: Highlighter, underline: Underline, strike: Strikethrough }[kind], run: () => up.onSelection(kind) })))] : []),
       ...(page && !text ? commandItems(['rotateRight', 'rotateLeft'], actions) : []),
-      ...(page ? [moreTools(['tilt', 'markup', 'crop', 'watermark', 'numbering', 'ocr'], actions), paperMenu(actions)] : []),
+      ...(page ? [paperMenu(actions), moreTools(['tilt', 'markup', 'crop', 'watermark', 'numbering', 'ocr'], actions)] : []),
     ],
     [
       // (with text selected, Ctrl+C is for that)

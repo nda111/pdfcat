@@ -54,6 +54,8 @@ with sync_playwright() as p:
     items.nth(5).get_by_role('checkbox').click(); items.nth(7).get_by_role('checkbox').click(modifiers=['Shift']); assert on() == [2, 3, 5, 6, 7], on(); items.nth(5).get_by_role('checkbox').click(); items.nth(7).get_by_role('checkbox').click(modifiers=['Shift']); assert on() == [2, 3], on()
     assert not asked, asked; dialog.get_by_role('button', name='2개 검증').click(); export = dialog.get_by_role('button', name='보고서 내보내기'); expect(export).to_be_enabled(timeout=30_000)
     results = [r.get_attribute('data-verdict-of') for r in dialog.locator('[data-verdict-of]').all()]; assert results == ['missing', 'confirmed'], results
+    # (known by its arXiv number, and still found where it came out, not only as its preprint)
+    out = dialog.locator('[data-verdict-of]').nth(1); expect(out).to_contain_text('Computer Vision and Pattern Recognition'); expect(out).to_contain_text('2016')
 
     # the report, as a Word document
     export.click(); menu = page.get_by_role('dialog', name='보고서 내보내기')
@@ -63,7 +65,7 @@ with sync_playwright() as p:
     # as BibTeX: those checked, as they were found (the one found with its DOI), the other as it's written
     export.click(); menu.get_by_role('radio', name='BibTeX').click(); expect(menu.get_by_text('보고서 언어')).to_be_hidden()
     with page.expect_download() as d: menu.get_by_role('button', name='내보내기', exact=True).click()
-    bib = pathlib.Path(d.value.path()).read_text(); assert d.value.suggested_filename.endswith('.bib') and bib.count('\n@') + bib.startswith('@') == 2 and 'doi = {' in bib, bib
+    bib = pathlib.Path(d.value.path()).read_text(); assert d.value.suggested_filename.endswith('.bib') and bib.count('\n@') + bib.startswith('@') == 2 and 'doi = {10.1109/cvpr.2016.90}' in bib.lower() and 'year = {2016}' in bib, bib
     # those of a kind chosen above alone, as BibTeX; and to bibcat, by its address (what's handed after the #)
     chip = dialog.get_by_role('radio').filter(has_text='확인됨'); chip.click()
     with page.expect_download() as d: dialog.get_by_role('button', name='BibTeX', exact=True).click()
@@ -124,6 +126,54 @@ with sync_playwright() as p:
     first = page.locator('[data-preview]').first; made_links = first.locator('[data-link]:not([data-url])'); expect(made_links).to_have_count(2, timeout=15_000)
     made_links.nth(0).click(); expect(page.locator('[data-reference]')).to_contain_text('A second thing we found'); page.keyboard.press('Escape'); expect(page.locator('[data-reference]')).to_have_count(0)
     made_links.nth(1).click(); expect(page.locator('[data-preview]').nth(1)).to_be_in_viewport()
+
+    # a title that starts small is still the title, after the names or "et al." (not the venue, with the title among the names)
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+    w = PdfWriter(); pg = w.add_blank_page(600, 760); c = DecodedStreamObject()
+    small = ['References', '[1] Ilse Marrow and Dev Kol. k-whiskers++: the advantages of careful counting. In Proceedings of Cats, 2007.', '[2] A. Vale, B. Marrow, et al. purr2vec for quiet rooms. In Proceedings of Cats, 2020.', '[3] S. Park and O. Vale. Whiskers at scale. In Proceedings of Cats, 2021.']
+    c.set_data(('BT /F1 9 Tf 40 700 Td ' + ' '.join(f'({l}) Tj 0 -24 Td' for l in small) + ' ET').encode())
+    pg[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject('/F1'): DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject('/Helvetica')})})}); pg[NameObject('/Contents')] = w._add_object(c)
+    made = pathlib.Path(FILES.parent / 'tmp-small.pdf'); w.write(made); small_page = start(made); made.unlink()
+    small_page.keyboard.press('r'); rows = small_page.get_by_role('dialog').first.locator('[data-ref]'); expect(rows).to_have_count(3)
+    for i, title in enumerate(('k-whiskers++: the advantages of careful counting', 'purr2vec for quiet rooms', 'Whiskers at scale')): expect(rows.nth(i).get_by_text(title, exact=True)).to_be_visible()
+    small_page.close()
+
+    # words broken at a line's end: the hyphen is kept where the document has the word so, where the word has another (but for one it has without), and where the
+    # title found has it; else it's only the line's. A workshop isn't the conference it's cited as; a family name of two words stays whole
+    w = PdfWriter(); pg = w.add_blank_page(600, 760); c = DecodedStreamObject()
+    lines = ['A mobile-friendly bowl is a supervised bowl.', 'References', '[1] G. Van Marrow and D. Kol. The mobile-', 'friendly bowl for counting cats. In CVPR, 2024.', '[2] G. Van Marrow and D. Kol. A one-step-', 'ahead guess at a cat. In CVPR, 2024.', '[3] G. Van Marrow and D. Kol. Some self-super-',
+        'vised ways of resting. In CVPR Workshops, 2024.', '[4] G. Van Marrow and D. Kol. Finding a quiet-', 'room by careful listening. In CVPR, 2024.', '[5] G. Van Marrow and D. Kol. Careful count-', 'ing of whiskers in the dark. In CVPR, 2024.']
+    c.set_data(('BT /F1 9 Tf 40 700 Td ' + ' '.join(f'({l}) Tj 0 -{24 if n + 1 < len(lines) and lines[n + 1][0] in "[R" else 11} Td' for n, l in enumerate(lines)) + ' ET').encode())
+    pg[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject('/F1'): DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject('/Helvetica')})})}); pg[NameObject('/Contents')] = w._add_object(c)
+    made = pathlib.Path(FILES.parent / 'tmp-hyphens.pdf'); w.write(made); hyphens = start(made); made.unlink()
+    WORKSHOP, MAIN = '2024 IEEE/CVF Conference on Computer Vision and Pattern Recognition Workshops (CVPRW)', '2024 IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)'
+    there = [('The mobile-friendly bowl for counting cats', WORKSHOP), ('A one-step-ahead guess at a cat', MAIN), ('Some self-supervised ways of resting', WORKSHOP), ('Finding a quiet-room by careful listening', MAIN)]
+    people = [{'given': 'Grant', 'family': 'Van Marrow'}, {'given': 'Dev', 'family': 'Kol'}]
+    def told(r):
+        url = r.request.url; body = {}
+        if 'crossref' in url: body = {'message': {'items': [{'DOI': f'10.1234/cats.{n}', 'title': [title], 'author': people, 'issued': {'date-parts': [[2024]]}, 'container-title': [venue], 'type': 'proceedings-article'} for n, (title, venue) in enumerate(there)]}}
+        elif 'datacite' in url: body = {'data': []}
+        elif 'semanticscholar' in url: body = {'data': [{'paperId': 'x', 'title': 'Careful counting of whiskers in the dark', 'year': 2024, 'venue': 'Computer Vision and Pattern Recognition', 'authors': [{'name': 'Grant Van Marrow'}, {'name': 'Dev Kol'}]}]}
+        r.fulfill(status=200, headers={'access-control-allow-origin': '*', 'content-type': 'application/json'}, body=json.dumps(body))
+    hyphens.route(re.compile(r'https://api\..*'), told)
+    hyphens.keyboard.press('r'); dialog = hyphens.get_by_role('dialog').first; rows = dialog.locator('[data-ref]'); expect(rows).to_have_count(5)
+    for i, title in enumerate(('The mobile-friendly bowl for counting cats', 'A one-step-ahead guess at a cat', 'Some self-supervised ways of resting', 'Finding a quietroom by careful listening', 'Careful counting of whiskers in the dark')): expect(rows.nth(i).get_by_text(title, exact=True)).to_be_visible()
+    dialog.get_by_role('button', name='5개 검증').click(); export = dialog.get_by_role('button', name='보고서 내보내기'); expect(export).to_be_enabled(timeout=40_000)
+    results = [r.get_attribute('data-verdict-of') for r in dialog.locator('[data-verdict-of]').all()]; assert sorted(results) == ['confirmed'] * 4 + ['differs'], results
+    expect(dialog.locator('[data-verdict-of="differs"]')).to_contain_text('mobile-friendly'); expect(dialog.locator('[data-field=venue][data-differs]')).to_contain_text('Workshops (CVPRW)'); expect(dialog.get_by_text('Finding a quiet-room by careful listening').first).to_be_visible()
+    export.click(); menu = hyphens.get_by_role('dialog', name='보고서 내보내기'); menu.get_by_role('radio', name='BibTeX').click()
+    with hyphens.expect_download() as d: menu.get_by_role('button', name='내보내기', exact=True).click()
+    bib = pathlib.Path(d.value.path()).read_text(); assert bib.count('author = {Van Marrow, Grant and Kol, Dev}') == 5, bib
+    hyphens.close()
+
+    # a chapter of a book in a series: where it came out is the book, not the series, whichever Crossref names first; the series where that's all there is
+    for names, where in ((['Lecture Notes in Computer Science', 'Computer Vision – ECCV 2022'], 'Computer Vision – ECCV 2022'), (['Computer Vision – ECCV 2022', 'Lecture Notes in Computer Science'], 'Computer Vision – ECCV 2022'), (['Lecture Notes in Computer Science'], 'Lecture Notes in Computer Science')):
+        made = with_doi(); chapter_page = start(made); made.unlink()
+        chapter = json.dumps({'message': {**work, 'container-title': names, 'type': 'book-chapter'}})
+        chapter_page.route('https://api.crossref.org/works/10.1234%2Flearning.2024.07', lambda r: r.fulfill(status=200, headers={'access-control-allow-origin': '*', 'content-type': 'application/json'}, body=chapter))
+        chapter_page.keyboard.press('Shift+R'); chapter_page.get_by_role('dialog').get_by_role('button', name='온라인에서 찾기').click()
+        expect(chapter_page.get_by_role('dialog').locator('[data-bib]')).to_have_value(re.compile(r'booktitle = \{' + re.escape(where) + r'\}')); chapter_page.close()
 
     # opened by another site's page (bibcat, with a reference's PDF): the viewer asks it for the file it was opened for, and shows that
     pdf = (FILES / 'references.pdf').read_bytes()

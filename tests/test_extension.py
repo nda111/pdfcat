@@ -1,7 +1,7 @@
 """The extension with the built editor, in Chromium: the PDF being looked at opens in the editor, signed in as its page is; a
 link to one; a file on this computer; what can't be read is said. To be read, or to be changed. Build first (npm run build, and npm run build:test -w
 @pdfcat/extension), then: uv run python tests/test_extension.py"""
-import base64, json, functools, http.server, io, pathlib, shutil, sys, tempfile, threading
+import base64, json, functools, http.server, io, os, pathlib, shutil, sys, tempfile, threading
 from playwright.sync_api import expect, sync_playwright
 from pypdf import PdfReader, PdfWriter
 
@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
     w = PdfWriter(clone_from=io.BytesIO(make_pdf(2))); w.add_metadata({'/Title': 'A Paper With Its Own Title'}); w.write(pathlib.Path(tmp, '내 문서.pdf'))
     srv = http.server.ThreadingHTTPServer(('localhost', PORT), functools.partial(Site, directory=f'{tmp}/site'))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    ctx = p.chromium.launch_persistent_context(f'{tmp}/profile', channel='chromium', headless=True, locale='ko-KR', viewport={'width': 1400, 'height': 800},
+    ctx = p.chromium.launch_persistent_context(f'{tmp}/profile', env={**os.environ, 'LANG': 'en_US.UTF-8', 'LANGUAGE': '', 'LC_ALL': 'en_US.UTF-8'}, channel='chromium', headless=True, locale='ko-KR', viewport={'width': 1400, 'height': 800},
                                                args=[f'--disable-extensions-except={EXT}', f'--load-extension={EXT}'])
     # what pdfcat's site asks to be read by its address is read only once it's confirmed in the extension's own window, each time: here, yes
     confirmed = []
