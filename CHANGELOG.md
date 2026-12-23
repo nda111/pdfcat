@@ -18,6 +18,24 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
   it sees that part as a picture, with its words. A change it wants to make is always asked about first, and the chat goes on in
   askcat. An answer can be kept as a note beside the PDF in your files (Paper.pdf: Paper.notes.md), and the tool shows the notes
   found there. Locked PDFs aren't sent.
+- An askcat panel in the viewer, beside the pages: one chat for each PDF, kept with it and gone on with when it's opened again,
+  with Continue in askcat. Quick asks about the whole document (summary, method, limitations, contributions, a summary by section
+  following its outline) have askcat read a PDF in your files page by page through pdfcat's tools, never pasted whole. "My
+  highlights and notes" gathers yours into a summary. Pages an answer names ("p. 7", "7쪽") go to that page when clicked.
+- Translate with askcat: a selection, or a whole page, into English or Korean, from the pages' menu or the Ask askcat tool. A
+  selection's translation shows by it, a page's in a panel beside it. Nothing is written into the PDF; copy it, or keep it as a note.
+- In Ask askcat, a box drawn on a page also offers Table (the table in it as a table, to copy as Markdown or CSV, or download) and
+  Read text (its text read from its picture, for handwriting, maths and mixed scripts). Recognize text (OCR) still makes a scan
+  searchable.
+- askcat can change the open PDF when you tell it in words ("delete pages 3–5 and rotate 7"), each change asked first; pdfcat takes
+  in the new version at once, or asks if you have unsaved changes. Suggest highlights: askcat proposes highlights on a paper's
+  claims, results and limits, shown on the pages; keep all, some or none, as your own highlights in one step.
+- A citation clicked in a PDF tells whether it's in your bibcat library (Open in bibcat), or offers Add to bibcat, showing what will
+  be added and adding it only when you say yes. Citations by name and year without a link, such as "(Marrow et al., 2019)", now
+  lead to their entry in the reference list, as "[12]" did.
+- Search your PDFs by what they're about: a field in the dbcat window finds passages with their page, and opens the PDF there; by
+  their words, and by meaning once your server has an embedding model set up. askcat can do it too (find_passages). Locked PDFs are
+  never indexed, sent to askcat, or kept notes of.
 - The page view's scrollbar comes gradually as the pointer nears the right edge, and goes as gradually as it moves away. In the viewer, the small pages at the right come as soon as the pointer reaches where their left edge will be, not only at the very edge.
 
 **Changed**
