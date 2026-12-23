@@ -167,6 +167,8 @@ running.join(30); assert not running.is_alive()
 assert waited < 0.4, f'a chat waited {waited:.2f} s for the index'
 assert all(k <= index.EMBED_BATCH for _, k in calls) and len(calls) >= 2, calls
 during = [b for b, _ in calls if asked_at + 0.3 < b < chat_end]; assert not during, ('begun while a chat was going', during)
+busy[0] = 1; n = len(calls); got = call(boss, query='zorbl'); assert got['by'] == 'words' and len(calls) == n, got  # (askcat busy: the search by words, at once)
+busy[0] = 0
 n = len(calls); call(boss, query='zorbl'); index.run(store, seconds=60)  # (the rest, at the next run: each batch, then a pause)
 batches = [b for b, k in calls[n:] if k > 1]; gaps = [b2 - b1 for b1, b2 in zip(batches, batches[1:])]
 assert len(batches) >= 3 and all(g >= 0.25 + 0.14 for g in gaps), (gaps, calls[n:])

@@ -428,7 +428,13 @@ def _without_vectors(c, e: Embedder, objects: list[str]) -> bool:
 
 
 def _by_meaning(c, e: Embedder, q: str, objects: list[str], most: int) -> list[sqlite3.Row] | None:
-    """The passages nearest the question (cosine), or None if it can't be asked"""
+    """The passages nearest the question (cosine), or None if it can't be asked (or askcat is busy with a chat: its turn would keep
+    the person's search waiting, up to minutes, so by words this time)"""
+    try:
+        if isinstance(e, AskcatEmbedder) and AskcatEmbedder.checks and AskcatEmbedder._busy(e.user):
+            return None
+    except Exception:  # noqa: BLE001  (an askcat that can't say: asked as it is)
+        pass
     try:
         qv = e.embed([q])[0]
     except (OSError, ValueError, KeyError, TypeError, IndexError, urllib.error.URLError):
