@@ -34,7 +34,8 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
   be added and adding it only when you say yes. Citations by name and year without a link, such as "(Marrow et al., 2019)", now
   lead to their entry in the reference list, as "[12]" did.
 - Search your PDFs by what they're about: a field in the dbcat window finds passages with their page, and opens the PDF there; by
-  their words, and by meaning once your server has an embedding model set up. askcat can do it too (find_passages). Locked PDFs are
+  their words, and by meaning too when askcat on your server has an embedding model (or one on the server's own computer is set up for pdfcat).
+  askcat can do it too (find_passages). A citation's Open in bibcat goes to that reference itself. Locked PDFs are
   never indexed, sent to askcat, or kept notes of.
 - The page view's scrollbar comes gradually as the pointer nears the right edge, and goes as gradually as it moves away. In the viewer, the small pages at the right come as soon as the pointer reaches where their left edge will be, not only at the very edge.
 

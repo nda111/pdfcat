@@ -33,7 +33,15 @@ def text_pdf(pages: list[list[str]], password=None) -> bytes:
     b = io.BytesIO(); w.write(b); return b.getvalue()
 
 
-c = TestClient(create_app(C.load(tempfile.mkdtemp())), follow_redirects=False, client=('127.0.0.1', 50000))
+# (askcat stood in for on the app bus: its 'embed' answer, with no embedding model to begin with, as askcat off or not set up)
+from corecat import App
+askcat = App(name='askcat', version='1.0.0', caps=['embed'])
+askcat_embed = [None]
+@askcat.answer('embed')
+def _embed(user, body):
+    if askcat_embed[0] is None: raise RuntimeError('no embedding model on this server (at most 256 texts, 1000000 characters)')
+    return askcat_embed[0](user, body)
+c = TestClient(create_app(C.load(tempfile.mkdtemp()), apps=[plugin.app, askcat]), follow_redirects=False, client=('127.0.0.1', 50000))
 c.post('/api/core/setup', json={'username': 'boss', 'password': 'correct horse'})
 assert c.post('/api/core/admin/users', json={'username': 'cat', 'password': 'correct horse'}).status_code == 200
 core = plugin.app.core; db, store, tools = core.db, core.store, core.tools
@@ -117,6 +125,17 @@ assert call(boss, query='a vessel')['passages'][0]['file'] == boats['id']
 srv.shutdown(); srv.server_close()
 got = call(boss, query='kittens'); assert got['by'] == 'words' and files(got)[0] == 'cats.pdf', got
 for k in ('URL', 'MODEL'): os.environ.pop(f'PDFCAT_EMBED_{k}')
+# ---- askcat's embeddings (its 'embed' answer, as the account), when none is set up here; and by words while it has none
+index._askcat_seen.clear(); assert call(boss, query='felines')['by'] == 'words'
+by_askcat = []
+def answer(user, body):
+    by_askcat.append((int(user['id']), len(body['texts'])))
+    return {'model': 'bge-m3', 'dims': 3, 'limits': {'texts': 256, 'chars': 1000000},
+            'vectors': [[sum(w in idea for w in re.findall(r'\w+', t.lower())) + 0.01 for idea in IDEAS] for t in body['texts']]}
+askcat_embed[0] = answer; index._askcat_seen.clear()
+got = call(boss, query='felines'); assert got['by'] == 'meaning and words' and got['passages'][0]['file'] == cats['id'], got
+assert index.embedder(boss).model == 'askcat:bge-m3' and all(u == int(boss['id']) for u, _ in by_askcat) and sum(n for _, n in by_askcat) >= 5, by_askcat
+askcat_embed[0] = None; index._askcat_seen.clear(); assert call(boss, query='kittens')['by'] == 'words'
 
 # ---- kept current: a new version read again from the change feed (by the run), the earlier one dropped
 before = boats['object']

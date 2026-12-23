@@ -222,6 +222,59 @@ class Embedder:
         return [_unit(v) for v in got]
 
 
+class AskcatEmbedder(Embedder):
+    """askcat's embeddings (askcat 1.x dev.36: its 'embed' answer on corecat's app bus), as the account: the server's own embedding model,
+    the admin's default or else its first. Its name is learnt as it's first asked, and kept a while (ASKCAT_KEPT): a default changed
+    meanwhile makes vectors of another model, never mixed with these. Not there (no askcat, off, no embedding model): None from of()"""
+    def __init__(self, user, model: str, limits: dict):
+        self.user, self.model_name, self.kind, self.key, self.url = user, model, 'askcat', '', ''
+        self.model = f'askcat:{model}'
+        self.most = max(1, min(EMBED_BATCH, int(limits.get('texts') or EMBED_BATCH)))
+
+    @staticmethod
+    def _ask(user, texts: list[str]) -> dict:
+        core = getattr(_plugin().app, 'core', None)
+        if core is None:
+            raise RuntimeError('the server is not running')
+        said = core.plugins.ask('askcat', 'embed', user, {'texts': texts}, 'pdfcat')
+        if not (isinstance(said, dict) and isinstance(said.get('vectors'), list) and said.get('model')):
+            raise ValueError('askcat gave no vectors')
+        return said
+
+    @classmethod
+    def of(cls, user) -> 'AskcatEmbedder | None':
+        uid = int(user['id'])
+        at, made = _askcat_seen.get(uid, (0.0, None))
+        if time.monotonic() - at < ASKCAT_KEPT:
+            return made
+        try:
+            said = cls._ask(user, ['pdfcat'])
+            made = cls(user, str(said['model']), said.get('limits') or {})
+        except Exception:  # noqa: BLE001  (askcat not there, off for the account or with no embedding model: words only)
+            made = None
+        _askcat_seen[uid] = (time.monotonic(), made)
+        return made
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        out: list[list[float]] = []
+        for i in range(0, len(texts), self.most):
+            try:
+                said = self._ask(self.user, texts[i:i + self.most])
+            except (LookupError, RuntimeError) as e:
+                raise ValueError(str(e)) from None
+            if str(said['model']) != self.model_name:
+                _askcat_seen.pop(int(self.user['id']), None)  # (another model now: learnt again next time)
+                raise ValueError(f"askcat's embedding model is {said['model']} now")
+            if len(said['vectors']) != len(texts[i:i + self.most]):
+                raise ValueError('not one vector each')
+            out += [_unit(v) for v in said['vectors']]
+        return out
+
+
+ASKCAT_KEPT = 300  # (seconds what askcat said of its embeddings is kept: whether it's there, and its model)
+_askcat_seen: dict[int, tuple[float, 'AskcatEmbedder | None']] = {}
+
+
 def _unit(v) -> list[float]:
     n = math.sqrt(sum(x * x for x in v)) or 1.0
     return [x / n for x in v]
@@ -230,7 +283,7 @@ def _unit(v) -> list[float]:
 _given: list = []  # (one set here, in place of the configured: tests, or a source another app gives later)
 
 
-def embedder() -> Embedder | None:
+def embedder(user=None) -> Embedder | None:
     """The source of embeddings, if the installer has set one: PDFCAT_EMBED_URL and PDFCAT_EMBED_MODEL (and PDFCAT_EMBED_KIND: ollama, the
     default, or openai; PDFCAT_EMBED_KEY), else config.toml's [pdfcat] embed_url, embed_model, embed_kind, embed_key. Read afresh each
     time. None: words only. The passages' text is sent there: the installer's to choose (a local Ollama keeps it on the computer)"""
@@ -244,9 +297,9 @@ def embedder() -> Embedder | None:
                 t = tomllib.load(f).get('pdfcat') or {}
             said = {k: t.get(f'embed_{k}') for k in ('url', 'model', 'kind', 'key', 'remote')}
         except (OSError, tomllib.TOMLDecodeError, AttributeError):
-            return None
+            said = {'url': None, 'model': None}
     if not (isinstance(said['url'], str) and re.match(r'^https?://', said['url']) and isinstance(said['model'], str) and said['model']):
-        return None
+        return AskcatEmbedder.of(user) if user is not None else None  # (none set up: askcat's, if it gives any)
     # (the passages' text goes there: this computer's own by default; another only if the installer says so, PDFCAT_EMBED_REMOTE=1 or
     # [pdfcat] embed_remote = true)
     if not _loopback(said['url']) and not (os.environ.get('PDFCAT_EMBED_REMOTE') == '1' or said.get('remote') is True):
@@ -374,7 +427,7 @@ def find(store, user, query: str, limit: int = 8, wait: float = 10) -> dict:
     ok = {r['object'] for r in c.execute(f'select object from objects where state = ? and object in ({",".join("?" * len(objects))})',
                                          ('ok', *[o['id'] for o in objects]))} if objects else set()
     ids = [o['id'] for o in objects if o['id'] in ok]
-    e, by = embedder(), 'words'
+    e, by = embedder(user), 'words'
     words = _by_words(c, query, ids, limit * 8)
     meant = None
     if e and ids:
@@ -482,7 +535,7 @@ def run(store, seconds: float = RUN_SECONDS):
         if user:
             objects = _objects(store, shelf(store, user))
             read(store, _unread(c, objects), until)
-            if (e := embedder()) is not None:
+            if (e := embedder(user)) is not None:
                 embed(store, e, [o['id'] for o in objects], until)
             if _unread(c, objects):
                 _asked.add(uid)
