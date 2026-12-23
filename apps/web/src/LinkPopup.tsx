@@ -112,7 +112,7 @@ export function LinkPopup({ target, open, onClose }: { target: Target | null; op
     return (
       <motion.div
         key={text} ref={box} role="dialog" aria-label={t('reference')} data-reference variants={pop} initial="hidden" animate="shown" exit="gone"
-        className="bg-popover fixed z-40 flex flex-col gap-3 rounded-lg border p-4 shadow-xl" style={placed(Math.min(400, innerWidth - 2 * EDGE), 320)}
+        className="bg-popover fixed z-40 flex flex-col gap-3 rounded-lg border p-4 shadow-xl" style={placed(Math.min(400, innerWidth - 2 * EDGE), 360)}
       >
         {cited ? (
           <div className="flex flex-col gap-1 select-text">
