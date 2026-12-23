@@ -497,6 +497,11 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
   // With a page wider than the panel among them, the others are in the middle of that: what's in sight stays the middle of
   // the whole when its width changes (a page turned on its side, say), and the page at the top stays there
   const aside = useRef(fitTo === 'free' ? keptAside : 0), list = useRef<GlideListHandle>(null)
+  // (scrolled to keep a place where it was as the pages are laid out anew, a zoom's step: what's in sight there is put in the page before
+  // it's painted (told only by the scroll event, a frame later, the pages coming into sight were missing for that frame); and as a jump,
+  // so one that was out of sight a moment (on its way out still) doesn't glide in from where it was before the zoom)
+  const [rezoomed, setRezoomed] = useState(0)
+  const settled = () => queueMicrotask(() => { list.current?.look(); setRezoomed((n) => n + 1) })
   // (shown again, or come back to: where it was sideways, from the middle; else the middle, not its left end)
   useLayoutEffect(() => {
     const { element } = area.current!
@@ -528,6 +533,7 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
       const from = element.scrollTop
       element.scrollTop += now.y - top.y
       list.current?.shift(element.scrollTop - from) // (and go on from where they're seen to be)
+      settled() // (and what's in sight there, before it's painted)
     }
   })
 
@@ -562,7 +568,12 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
   useLayoutEffect(() => {
     const s = spot.current, item = s && items.find((i) => i.key === s.key)
     spot.current = null
-    if (s && item) area.current!.element.scrollTo({ left: item.x + s.across * item.width - s.x, top: item.y + s.down * tall(item) - s.y, behavior: 'instant' })
+    if (s && item) {
+      area.current!.element.scrollTo({ left: item.x + s.across * item.width - s.x, top: item.y + s.down * tall(item) - s.y, behavior: 'instant' })
+      // (what's in sight there, in the page before it's painted: told only by the scroll event, a frame later, the pages coming into
+      // sight would be missing for that frame, at each step of a zoom. Once this layout is the list's last, so they're there at once)
+      settled()
+    }
   }, [zoom, fitTo])
 
   // Dragged from its text, that's selected
@@ -689,7 +700,7 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
             <GlideList
               key={about.split(' ')[0]} // (another file isn't what this one turns into: it's there at once)
               ref={list} glide={crops !== cropped.current ? CROPS : undefined}
-              items={items} width={width} height={height} jump={`${about} ${panelWidth} ${viewHeight} ${fitTo} ${fitTo === 'free' ? zoom : ''}`}
+              items={items} width={width} height={height} jump={`${about} ${panelWidth} ${viewHeight} ${fitTo} ${fitTo === 'free' ? zoom : ''} ${rezoomed}`}
               item={({ page }) => (page ? { 'data-preview': page.id } : {})}
             >
               {({ heading, page, number, counted, fitted }) => {

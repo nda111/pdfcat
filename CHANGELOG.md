@@ -46,6 +46,8 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
 
 **Fixed**
 
+- Zooming (Ctrl and the wheel, or a trackpad's pinch): pages no longer go missing for a moment at each step, nor glide in afterwards
+  from where they were before; the place under the pointer stays put.
 - Your server: a deleted account's bookshelf files were shown to the next account made, if it was given the same number before the
   hourly tidy. Each folder now says whose it is; one that's another's is put aside for a week, then deleted.
 
