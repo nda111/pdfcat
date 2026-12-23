@@ -11,7 +11,7 @@ import { Spinner } from '@corecat/ui/components/spinner'
 import { fade } from '@corecat/ui/motion'
 import { Check, NotebookPen, NotebookText, X } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { ask, heard } from './askcat'
 import { shownSize } from './crop'
@@ -76,7 +76,7 @@ export async function partText(page: Page, part: Part): Promise<string> {
 type Asked = { /** where what's asked about is now (it moves as the pages do) */ anchor: () => Anchor | null; context: AskPart[]; about: string; doc?: OpenDocument; key: number }
 type Notes = { node: Node; text: string; name: string }
 
-export function useAsking({ on, docs, onEnd }: { on: boolean; docs: OpenDocument[]; onEnd: () => void }) {
+export function useAsking({ on, docs, onEnd, more }: { on: boolean; docs: OpenDocument[]; onEnd: () => void; /** other things askcat does, in the bar */ more?: ReactNode }) {
   const [asked, setAsked] = useState<Asked | null>(null), [making, setMaking] = useState(false), [notes, setNotes] = useState<Notes | null>(null)
   const [showNotes, setShowNotes] = useState(false), lang = (useLang(), currentLang()), count = useRef(0), stop = useRef<AbortController | null>(null)
   const docOf = (page: Page) => docs.find((d) => d.pages.some((p) => p.id === page.id))
@@ -133,6 +133,7 @@ export function useAsking({ on, docs, onEnd }: { on: boolean; docs: OpenDocument
       <div key="ask" data-ask-bar role="group" aria-label={t('ask')} className="bg-card flex h-11 shrink-0 items-center gap-2 overflow-hidden border-y px-3 text-sm">
         {making && <Spinner className="size-4" />}
         <span title={t('askHint')} className="text-muted-foreground min-w-0 flex-1 truncate">{t('askHint')}</span>
+        {more}
         {notes && <Button variant="outline" size="sm" data-ask-notes onClick={() => setShowNotes(true)}><NotebookText /> {t('askNotes')}</Button>}
         <Button size="sm" onClick={onEnd}><Check /> {t('done')}</Button>
       </div>

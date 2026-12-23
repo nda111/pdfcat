@@ -54,6 +54,7 @@ import { isCompact, useCompact, useHeld } from './compact'
 import { nearBar } from './near-bar'
 import { usePicking } from './Picking'
 import { useAsking } from './Asking'
+import { useTranslating } from './Translating'
 
 const PREVIEW_ZOOM = { min: 10, max: 400 }
 /** How far from the middle the pages were moved sideways, the last time: where they are when they're shown again */
@@ -209,7 +210,8 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
   const { bar, loupe, frame: cropFrame, leave: leaveCrop } = useCropping({ on: cropping, pages: here, onApply: onCrop, onEnd: onToolEnd })
   const { bar: markBar, marked, surface: markSurface, leave: leaveMark } = useMarking({ kind: tool === 'watermark' || tool === 'numbering' ? tool : null, pages: here, onApply: onMark, onEnd: onToolEnd })
   const pick = usePicking({ on: tool === 'images', docs, onEnd: onToolEnd })
-  const asking = useAsking({ on: tool === 'ask', docs, onEnd: onToolEnd })
+  const translating = useTranslating({ docs })
+  const asking = useAsking({ on: tool === 'ask', docs, onEnd: onToolEnd, more: translating.button })
   const up = useMarkingUp({ on: tool === 'markup', signing, pages: docs.flatMap((d) => d.pages), here, onChange: onMarkup, onClear: onClearMarks, onEnd: onToolEnd })
   useEffect(() => { leave.current = () => leaveCrop() || leaveMark() || up.leave() })
   const [shelf, setShelf] = useState(0)
@@ -243,6 +245,7 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
     [
       ...(under.url ? [{ label: t('openLinkItem'), icon: ExternalLink, run: () => onLink(under.url!) }] : []),
       ...(text ? [{ label: t('searchText'), icon: Search, run: () => onLink(`https://www.google.com/search?q=${encodeURIComponent(under.text.replace(/\s+/g, ' ').slice(0, 300))}`) }] : []),
+      ...[translating.item(under)].filter((i) => !!i),
       ...commandItems(['toView', 'toEdit'], actions),
       ...(docUnder ? [{ label: t('properties'), icon: Info, shortcut: 'I', key: { key: 'i' }, run: () => onProperties(docUnder) }] : []),
     ],
@@ -300,6 +303,7 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
             {review.menu}
             {pick.dialog}
             {asking.box}
+            {translating.view}
             <CrossFade of={reading?.about.split(' ')[0] ?? ''} without="[data-text]" ready={drawnIn} className="relative flex min-h-0 flex-1 flex-col">
               <Pages alone={layout === 'view'} review={review.layer} groups={seen} named={docs.length > 1} panelWidth={width} fitTo={fitTo} spread={reading?.spread ?? 'one'} about={reading?.about ?? ''} zoom={zoom} reveal={reveal} spots={spots} onSpotGone={onSpotGone} onZoom={setZoom} onFitted={setFitted} links={links} cropping={cropping} shelf={shelf} up={up} filling={!tool} onFill={onFill} finding={finding} frame={(page) => cropFrame(page) || markSurface(page) || up.surface(page) || pick.surface(page) || asking.surface(page)} menu={(pages) => <><ActionMenu groups={items}><div ref={frame} className="min-w-0 flex-1" onContextMenuCapture={menu} onDoubleClick={compact ? () => setFitTo('width') : undefined}>{pages}</div></ActionMenu>{finding.bar}</>} />
             </CrossFade>
