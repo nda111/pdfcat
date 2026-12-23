@@ -78,3 +78,6 @@ html, body { overscroll-behavior: none; }
    AccountButton) fade as it goes, as its group titles do) */
 aside [data-rail-label] { white-space: nowrap; transition: opacity 200ms ease-out; }
 aside[data-folded] [data-rail-label] { opacity: 0; }
+
+/* Pages askcat's answers name ("p. 7"), marked over the words where they are (page-refs.ts): askcat's ink, underlined, to be clicked */
+::highlight(pdfcat-page) { color: light-dark(#4a72d8, #8fb0f3); text-decoration: underline; text-decoration-color: light-dark(#4a72d8, #8fb0f3); }
