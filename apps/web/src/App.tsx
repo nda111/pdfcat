@@ -86,6 +86,7 @@ import { PropertiesDialog } from './Properties'
 import { turnedOn } from './markup'
 import { entryParts } from './pdf/cited'
 import { PreviewPanel, type Reveal } from './PreviewPanel'
+import { useAskChanges } from './AskChanges'
 import type { Spot } from './page-layers'
 import { dropSource, keepSource } from './session'
 import { start, store, writing } from './store'
@@ -163,6 +164,8 @@ export function App() {
     setKept(false)
     toast.warning(t('notKept'), { duration: 10_000 })
   }
+  // (askcat's changes to a file open here, followed: AskChanges.tsx)
+  const askChanged = useAskChanges({ kept, notKept })
   // What's open in another tab, or was on the last visit (see store.ts)
   useEffect(() => {
     let gone = false
@@ -1407,6 +1410,7 @@ export function App() {
       <ConfirmHost lang={currentLang() === 'ko' ? 'ko' : 'en'} />
       <FirstConnectHost />
       <ShelfDeleteDialog ids={offShelfAsk} onCancel={() => setOffShelfAsk(null)} onDelete={() => { const ids = offShelfAsk ?? []; setOffShelfAsk(null); void offShelf(ids) }} />
+      {askChanged}
       <DriveDialog open={asking?.what === 'drive'} onClose={() => setAsking(null)} onOpen={(nodes) => void openNodes(nodes)} />
       <ClashDialog
         clash={clashes[0] ?? null} onCancel={() => setClashes((all) => all.slice(1))}

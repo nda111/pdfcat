@@ -154,10 +154,14 @@ export class NotInPlace extends Error { constructor(public why: 'changed' | 'gon
 
 /** Saved: a new version of the file it's of, locked as it was. `over`: though another was saved meanwhile (that one stays among its
  *  earlier versions) */
+/** Being saved from here now (a new version that's this page's own, not one from elsewhere) */
+const saving = new Set<string>()
+export const beingSaved = (id: string) => saving.has(id)
 export async function saveNode(id: string, blob: Blob, over = false) {
   const n = known.get(id), key = docKeys.get(id)
   if (!n) throw new Error('not a file of the drive open here')
   if (n.locked && !key) throw new VaultError('no key: open it again')
+  saving.add(id)
   try {
     // (a locked one's name is locked again with it, as it is now: renamed meanwhile, here or in dbcat, it isn't called as before again)
     const name = n.locked ? await plainName(await files.get(id).catch(() => n), key) : undefined
@@ -172,7 +176,7 @@ export async function saveNode(id: string, blob: Blob, over = false) {
     if (e instanceof FilesError && e.status === 409) throw new NotInPlace('changed')
     if (e instanceof FilesError && (e.status === 404 || e.status === 403 || e.status === 410)) throw new NotInPlace('gone')
     throw e
-  } finally { done(id) }
+  } finally { done(id); saving.delete(id) }
 }
 
 /** Put in it, where it was said (pickFolder's `upload`): a new file there, or a new version of the one of that name. `key`: locked */

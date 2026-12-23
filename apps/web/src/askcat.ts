@@ -4,9 +4,11 @@
 import { createAsk, type AskRun, type AskState } from '@corecat/client'
 import { useSyncExternalStore } from 'react'
 import { accountDoc, onAccount } from './account'
+import { watched } from './ask-watch'
 import { accountKey } from './hub'
 
-export const ask = createAsk('pdfcat')
+// (each run watched: a change allowed in any of askcat's boxes here is followed by the open document, AskChanges.tsx)
+export const ask = watched(createAsk('pdfcat'))
 
 let shown = false, whose: string | null = null
 const listeners = new Set<() => void>()
