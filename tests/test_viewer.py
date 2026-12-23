@@ -26,8 +26,15 @@ with editor() as ed:
     a.sections.nth(6).click(); a.at(7); expect(v.locator('[data-outline][aria-current=true]')).to_contain_text('mark-H'); a.go(3); v.evaluate('document.activeElement.blur()'); v.keyboard.press('ArrowRight'); a.at(4)
     v.get_by_role('radio', name='페이지', exact=True).click(); expect(v.locator('[data-small="4"][aria-current=true]')).to_be_visible(); v.locator('[data-small="5"]').click(); a.at(5); v.get_by_role('radio', name='목차').click()
 
-    # the pages, small, only while the pointer is at that edge
-    small = v.locator('[data-minimap]'); expect(small).to_have_count(0); p = v.viewport_size; v.mouse.move(p['width'] - 5, 400); expect(small.locator('canvas').first).to_be_visible(); v.mouse.move(p['width'] - 400, 400); expect(small).to_have_count(0)
+    # the scrollbar, as the pointer nears it: none far off, some of the way, then all of it; and going again as it goes away
+    bar = v.locator('[data-preview]').first.locator('xpath=ancestor::*[@data-scroller]/..').locator(':scope > [data-scroll-thumb]:not([data-axis])'); r = bar.locator('xpath=..').bounding_box(); seen = lambda d: (v.mouse.move(r['x'] + r['width'] - d, 400, steps=3), v.wait_for_timeout(500), bar.evaluate('t => +getComputedStyle(t).opacity'))[2]
+    v.wait_for_timeout(1000); went = [seen(d) for d in (300, 60, 30, 20)]; assert went[0] == 0 and 0.1 < went[1] < went[2] < went[3] <= 1, went; assert seen(300) == 0
+    # (all there as soon as the pointer is at the x of the opened bar's left edge, not only at the view's very edge)
+    seen(2); edge = r['x'] + r['width'] - bar.evaluate('t => t.firstElementChild.getBoundingClientRect().left'); assert 8 <= edge <= 10, edge; seen(300)
+    assert seen(edge + 3) < 1 and seen(edge) == 1 and bar.evaluate('t => t.firstElementChild.getBoundingClientRect().width') == 6; assert seen(300) == 0
+    # the pages, small, only while the pointer is at that edge: from where their left edge will be (76 px in), not only at the very edge
+    small = v.locator('[data-minimap]'); expect(small).to_have_count(0); p = v.viewport_size; v.mouse.move(p['width'] - 90, 400); v.wait_for_timeout(500); expect(small).to_have_count(0)
+    v.mouse.move(p['width'] - 72, 400); expect(small.locator('canvas').first).to_be_visible(); v.wait_for_timeout(600); assert abs(small.bounding_box()['x'] - (p['width'] - 76)) < 2, (p, small.bounding_box()); v.mouse.move(p['width'] - 40, 400); v.wait_for_timeout(500); expect(small).to_have_count(1); v.mouse.move(p['width'] - 400, 400); expect(small).to_have_count(0)
 
     # two beside each other, the first alone; dark; turned, with the document as it was
     v.get_by_role('radio', name='두 쪽 (첫 쪽은 표지)').click(); a.go(1); boxes = [a.preview.nth(i).bounding_box() for i in range(3)]; assert boxes[1]['y'] == boxes[2]['y'] > boxes[0]['y'] and boxes[0]['x'] > boxes[1]['x'], boxes
@@ -46,7 +53,10 @@ with editor() as ed:
 
     # a viewer with nothing in it, without the editor or the extension; other files there are tabs
     e = Viewer(ctx.new_page()); e.v.goto(f'{home}#view'); expect(e.v.get_by_role('heading', name='읽을 PDF를 여세요')).to_be_visible(); expect(e.v.get_by_text('먼저 내려받아 여세요')).to_be_visible(); shot(e.v, 'viewer-empty')
-    e.picker.set_input_files([file('이름.pdf', make_pdf(9))]); e.at(1); e.go(6); e.v.wait_for_timeout(800); tabs = e.v.get_by_role('tab'); assert tabs.count() == 0; e.picker.set_input_files([file('또.pdf', make_pdf(2))]); expect(tabs).to_have_count(2)
+    # (opening it, how far that is: a ring and the per cent, only ever up)
+    e.v.evaluate("() => { window.went = []; const look = () => { const b = document.querySelector('[role=progressbar]'); if (b) went.push(+b.getAttribute('aria-valuenow')); if (went.length < 2000 && !document.querySelector('[data-preview]')) requestAnimationFrame(look) }; look() }")
+    e.picker.set_input_files([file('이름.pdf', make_pdf(9))]); e.at(1); went = e.v.evaluate('went'); assert went and all(x <= y for x, y in zip(went, went[1:])) and max(went) >= 80, went
+    e.go(6); e.v.wait_for_timeout(800); tabs = e.v.get_by_role('tab'); assert tabs.count() == 0; e.picker.set_input_files([file('또.pdf', make_pdf(2))]); expect(tabs).to_have_count(2)
     # each where it was read, with its own sections; the editor has nothing of it
     expect(e.v).to_have_title('또.pdf'); e.at(1); shot(e.v, 'viewer-tabs'); tabs.first.click(); expect(e.v).to_have_title('이름.pdf'); e.at(6); expect(e.sections).to_have_count(9); e.v.evaluate('document.activeElement.blur()'); e.v.keyboard.press('Shift+ArrowRight'); expect(e.v).to_have_title('또.pdf'); assert len(names()) == 3
     # turned to, it's where it was at once: no page of it is seen anywhere else, or coming

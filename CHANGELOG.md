@@ -3,6 +3,33 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
+## 2.4.0 (not released yet)
+
+**New**
+
+- Extract images: point at a picture on a page (a photo, or a figure drawn in lines) to take it out, see it on its own, cut it down
+  and save it as a PNG or copy it; or save every image in the document at once, in a ZIP, each as it is in the file.
+- Opening a PDF in the viewer shows how far that's got, as a ring filling and a per cent (corecat 1.10).
+- askcat can work with your pdfcat bookshelf, on your server: list the PDFs opened in pdfcat, read up to 10 pages at a time,
+  search their text, see a PDF's outline, details and highlights, look at pages (or a part of one) as pictures; and, as you allow it, highlight words or add a note, turn,
+  delete or reorder pages (each saved as a new version, so it's undone in dbcat), or make a new PDF of some pages or of several
+  PDFs. Locked files stay unread.
+- Ask askcat (on your server, if it has askcat): draw a box on a page, or select text, and ask about it in askcat's box beside it;
+  it sees that part as a picture, with its words. A change it wants to make is always asked about first, and the chat goes on in
+  askcat. An answer can be kept as a note beside the PDF in your files (Paper.pdf: Paper.notes.md), and the tool shows the notes
+  found there. Locked PDFs aren't sent.
+- The page view's scrollbar comes gradually as the pointer nears the right edge, and goes as gradually as it moves away. In the viewer, the small pages at the right come as soon as the pointer reaches where their left edge will be, not only at the very edge.
+
+**Changed**
+
+- Less memory with several documents open in one tab: fewer of those not looked at are kept ready (about 15% less with four).
+- The arrow beside Save opens its menu as a finger or pen lets go, not as it goes down.
+
+**Fixed**
+
+- Your server: a deleted account's bookshelf files were shown to the next account made, if it was given the same number before the
+  hourly tidy. Each folder now says whose it is; one that's another's is put aside for a week, then deleted.
+
 ## 2.3.0 (2026-12-18)
 
 **New**

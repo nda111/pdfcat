@@ -23,14 +23,19 @@ It carries pdfcat's pages too (web/, put in the wheel by hatch_build.py), for a 
 - pdfcat 2.1's page works with the storage itself (`@corecat/client/files`).
 - What's sent the 2.0 way is held to the account's quota and the server's free disk too (`room`), asked before a byte is kept: over
   them it's refused (507), and the page says it wasn't saved. What's given back is bytes only, never a page (corecat's `file_answer`)."""
+import hashlib
 import json
 import os
 import re
+import resource
 import secrets
 import shutil
+import subprocess
+import sys
+import tempfile
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from importlib.metadata import PackageNotFoundError, version as _dist_version
 from pathlib import Path
 
@@ -38,8 +43,9 @@ from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
-from corecat import App
+from corecat import App, File, Picture, Result, ToolError
 from corecat.served import file_answer
+from corecat.storage.chunk import blocks as _cut
 from corecat.storage.store import StoreError, Who
 
 
@@ -65,11 +71,12 @@ MAX_FILE = 300 * 1024 * 1024        # (a PDF, as big as one may well be)
 
 # (framed: its pages at a server's own site may be shown in a frame anywhere, as at pdfcat.ghyeok.com: the extension puts its viewer
 # over a PDF's own tab, file:// ones too (corecat 1.2.2, 76). The viewer reads a PDF only from its extension, by the frame's name)
-app = App(name='pdfcat', version=_version(), caps=['open'], sync=True, corecat='>=1.6,<2', web=_web(), framed=True, repo='nda111/pdfcat', picks=True)
+app = App(name='pdfcat', version=_version(), caps=['open'], sync=True, corecat='>=1.11.0.dev0,<2', web=_web(), framed=True, repo='nda111/pdfcat', picks=True)
 
 
 app.schema('create table if not exists pdfcat_moved (account integer not null, file_id text not null, node text not null, '
            'at real not null, primary key (account, file_id))')
+
 
 _store = None  # (the storage, once the server has started it: store_ready)
 
@@ -83,8 +90,18 @@ def _tag(id: str) -> str:
     return f'file {id}'
 
 
+# A record is the account's only if it's younger than the account: one older is of an account that had the number before (SQLite gave
+# it again until corecat 1.8.1, and a backup put back may hold it). Such rows are never read, and are deleted (`_forget`)
+OURS = 'at >= (select u.created_at from users u where u.id = pdfcat_moved.account)'
+
+
+def _forget(db):
+    """The records of accounts there no longer are, or of one that had the number before"""
+    db.run(f'delete from pdfcat_moved where not ({OURS} is 1)')
+
+
 def node_of(db, uid, id: str):
-    r = db.one('select node from pdfcat_moved where account = ? and file_id = ?', int(uid), id)
+    r = db.one(f'select node from pdfcat_moved where account = ? and file_id = ? and {OURS}', int(uid), id)
     return r['node'] if r else None
 
 
@@ -123,6 +140,7 @@ def copy_in(store, db, uid: int, f: Path):
 def follow(store, db):
     """The nodes known here, as they are now: one merged into another (the same content: one file) is that one's; and what pdfcat's
     locked ones were locked as, told (files from before that was kept with them)"""
+    _forget(db)
     for r in db.q('select account, file_id, node from pdfcat_moved'):
         try:
             n = store.node(r['node'])
@@ -164,9 +182,19 @@ def _copy_all(store, db) -> bool:
     accounts = {r['id'] for r in db.q('select id from users')}
     moved, failed, short = 0, 0, False
     for folder in sorted(root.iterdir()):
-        if not folder.is_dir() or not folder.name.isdigit() or int(folder.name) not in accounts:
+        if not folder.is_dir() or not folder.name.isdigit():
             continue
-        for f in sorted(folder.iterdir()):
+        if int(folder.name) not in accounts:  # (left by one deleted before 2.3.1, not marked: out of the way before its number's given again)
+            if accounts:
+                with _owning:
+                    if not db.one('select 1 from users where id = ?', int(folder.name)):
+                        _aside(folder)
+            continue
+        try:
+            folder = files_of(db, folder.name)  # (one of an account before it: put aside; one of before 2.3.1: marked)
+        except HTTPException:
+            continue
+        for f in sorted(folder.iterdir()) if folder.is_dir() else ():
             if short or not ID.match(f.name) or not f.is_file():
                 continue
             try:
@@ -186,8 +214,57 @@ def _copy_all(store, db) -> bool:
     return short
 
 
-def files_of(db, uid) -> Path:
-    return Path(db.path).parent / 'pdfcat' / str(int(uid))
+# Whose a folder here is: it's called by the account's number, which SQLite gave again once the newest account was deleted (until corecat
+# 1.8.1), and a backup put back may have it as another's. So each folder says whose it is (OWNER: the account's own random key, users.space,
+# which no other account has), and one that isn't the account's that has the number now is put aside, never read, and deleted a week later
+OWNER = '.owner'
+KEPT_ASIDE = 7 * 86400  # (a backup put back may bring its account back: until then an admin can put it back by hand)
+_owning = threading.Lock()
+
+
+def _aside(folder: Path):
+    """A folder here that's nobody's, out of every account's way in one move, with when in its name: `<number>.<when>.<hex>.gone`"""
+    if folder.is_dir():
+        folder.rename(folder.with_name(f'{folder.name}.{int(time.time())}.{secrets.token_hex(4)}.gone'))
+
+
+def _mark(folder: Path, key: str):
+    part = folder / f'{OWNER}.{secrets.token_hex(4)}.part'  # (stopped halfway: an hour later, gone with the other parts: tidy)
+    part.write_text(key)
+    part.replace(folder / OWNER)
+
+
+def _key(db, uid: int):
+    """The account's own key (random): another's, once the number is another's; none, once it's deleted"""
+    r = db.one('select space from users where id = ?', uid)
+    return r['space'] if r else None
+
+
+def files_of(db, uid, make: bool = False) -> Path:
+    """The account's folder here, its own only: one of an account that had the number before, put aside first; one from before 2.3.1 (not
+    marked), the account's that has the number now. `make`: made if it isn't there. 503: it can't be told or put aside, so nothing's read"""
+    uid = int(uid)
+    folder = Path(db.path).parent / 'pdfcat' / str(uid)
+    key = _key(db, uid)
+    if not key:
+        raise HTTPException(503, "the account's folder can't be told apart")
+    with _owning:
+        try:
+            if folder.is_dir():
+                o = folder / OWNER
+                was = o.read_text().strip() if o.is_file() else None
+                if was is None:
+                    _mark(folder, key)
+                elif was != key:
+                    _aside(folder)
+                    _forget(db)
+            if make and not folder.is_dir():
+                folder.mkdir(parents=True)
+                _mark(folder, key)
+        except OSError as e:
+            print(f"pdfcat: an account's folder could not be told apart or put aside ({uid}): {e}")
+            raise HTTPException(503, "the account's folder can't be told apart")
+    return folder
 
 
 MAX_ABOUT = 512 * 1024  # (a name and a small picture, locked or not)
@@ -198,7 +275,7 @@ def room(uid, folder: Path, more: int, but: Path | None = None):
     """Room for `more` bytes of the account's here, held till the `with` ends (507: none). `but`: the file they're in place of.
     What's kept here is in the storage as well, and counted there; but the same content sent under many ids is counted there once, and
     kept here each time: so what this folder has beyond what the storage counts is counted too."""
-    here = sum(f.stat().st_size for f in folder.iterdir() if f != but and not f.name.endswith('.part')) if folder.is_dir() else 0
+    here = sum(f.stat().st_size for f in folder.iterdir() if f != but and f.name != OWNER and not f.name.endswith('.part')) if folder.is_dir() else 0
     store = app.core.store
     try:
         return store.hold(int(uid), more, also=max(0, here - store.used(int(uid))))
@@ -233,7 +310,7 @@ def list_files(user, db):
                 seen.add(f.name)
                 out.append({'id': f.name, 'bytes': size, 'about': _about(f), 'node': node_of(db, user['id'], f.name)})
     # (those 2.1 put in the storage only: their about here, their bytes there)
-    for r in db.q('select file_id, node from pdfcat_moved where account = ?', int(user['id'])):
+    for r in db.q(f'select file_id, node from pdfcat_moved where account = ? and {OURS}', int(user['id'])):
         if r['file_id'] not in seen and (_store is None or _live(_store, r['node'])):
             out.append({'id': r['file_id'], 'bytes': None, 'about': _about(folder / r['file_id']), 'node': r['node']})
     return {'files': out}
@@ -245,7 +322,7 @@ def put_about(id: str, user, body, db):
     f = files_of(db, user['id']) / id
     if not ID.match(id) or not (f.is_file() or node_of(db, user['id'], id)):
         raise HTTPException(404, 'no such file')
-    f.parent.mkdir(parents=True, exist_ok=True)
+    files_of(db, user['id'], make=True)
     part, at, text = f.with_name(f'{id}.about.{secrets.token_hex(4)}.part'), f.with_name(f'{id}.about'), json.dumps(body)
     with room(user['id'], f.parent, len(text), at) if len(text) > max(SMALL_ABOUT, at.stat().st_size if at.is_file() else 0) else nullcontext():
         part.write_text(text)
@@ -285,8 +362,7 @@ async def put_file(id: str, user, request, db):
     if not ID.match(id):
         raise HTTPException(400, 'a file is named by 32 hex digits')
     uid = int(user['id'])
-    folder = files_of(db, uid)
-    folder.mkdir(parents=True, exist_ok=True)
+    key, folder = _key(db, uid), files_of(db, uid, make=True)
     part, size = folder / f'{id}.{secrets.token_hex(4)}.part', 0
     said = request.headers.get('content-length', '')
     with room(uid, folder, min(int(said), MAX_FILE) if said.isdigit() else 0, folder / id) as held:
@@ -304,15 +380,17 @@ async def put_file(id: str, user, request, db):
             if not size:
                 raise HTTPException(400, 'an empty file')
             # (in a thread: cutting a big one takes seconds, and the server goes on answering meanwhile)
-            await run_in_threadpool(_keep, db, uid, id, part, folder / id)
+            await run_in_threadpool(_keep, db, uid, id, part, folder / id, key)
         finally:
             part.unlink(missing_ok=True)
     return {'id': id, 'bytes': size}
 
 
-def _keep(db, uid: int, id: str, part: Path, f: Path):
+def _keep(db, uid: int, id: str, part: Path, f: Path, key):
     """A file that has come whole, in its place here, and in the storage"""
     with _turns.setdefault(uid, threading.Lock()):
+        if not key or _key(db, uid) != key:  # (its account deleted as it came: not kept, nor the next one's of that number)
+            raise HTTPException(410, 'the account is gone')
         # (sent the 2.0 way (an older page, the extension): a new version of the file it is in the storage, whoever else has it too. In the
         # storage first: that's what's read from then on, so not put there, it isn't saved, and what was here stays)
         before = node_of(db, uid, id) if _store is not None else None
@@ -370,16 +448,33 @@ def delete_file(id: str, user, db):
 
 @app.on('tidy')
 def tidy():
-    """Every hour: the files of accounts there no longer are, gone with them; and parts of files whose sending stopped halfway"""
+    """Every hour: the files of accounts there no longer are, put aside, and deleted a week later; and parts of files whose sending stopped halfway"""
     db = app.core.db
     root = Path(db.path).parent / 'pdfcat'
+    if not db.one('select 1 from users'):  # (no accounts at all: a new database beside an old folder, say. Nothing's removed)
+        return
+    _forget(db)
     if not root.is_dir():
         return
-    there = {str(r['id']) for r in db.q('select id from users')}
-    for folder in root.iterdir():
-        if folder.is_dir() and folder.name not in there:
-            shutil.rmtree(folder, ignore_errors=True)
-        elif folder.is_dir():
+    for folder in list(root.iterdir()):
+        if folder.name.endswith('.gone'):
+            when = folder.name.split('.')[1]
+            if when.isdigit() and int(when) < time.time() - KEPT_ASIDE:
+                shutil.rmtree(folder, ignore_errors=True)
+            continue
+        if not (folder.is_dir() and folder.name.isdigit()):
+            continue
+        # (asked for each as it comes: an account may be made meanwhile)
+        if not db.one('select 1 from users where id = ?', int(folder.name)):
+            with _owning:  # (and asked again there: one made meanwhile has made its folder within it)
+                if not db.one('select 1 from users where id = ?', int(folder.name)):
+                    _aside(folder)
+            continue
+        try:
+            folder = files_of(db, folder.name)
+        except HTTPException:
+            continue
+        if folder.is_dir():
             for part in folder.glob('*.part'):  # (not one being sent now: an hour old)
                 if part.stat().st_mtime < time.time() - 3600:
                     part.unlink(missing_ok=True)
@@ -478,3 +573,514 @@ async def openreview(user, title: str = '', year: int = 0):
             return newer
         return _or_works('older', title) + newer
     return {'works': await run_in_threadpool(asked)}
+
+
+# ---------- tools for askcat (corecat 1.10) ----------
+# The bookshelf, as a tool sees it: the PDFs pdfcat may read for the account (opened in pdfcat, kept in its own AppData, or shared
+# with the person for pdfcat), never the rest of My files, which pdfcat only looks through when the person picks one. Reading the pages'
+# text is askcat's (read_page gives the file); what needs the PDF itself (counting its pages, searching it, its outline, its notes, and
+# changing it) is done by PDFium in a process of its own, with limits (pdfwork.py), never in the server. A change is saved as a new
+# version of the file, as pdfcat's own Save does, so it's undone in dbcat; what's made new (extract, merge) goes beside the file.
+LISTED_MOST = 200                 # (files a list gives, the latest changed first)
+PAGES_AT_ONCE = 10                # (pages read_page gives at once, at most)
+DRAWN_AT_ONCE = 4                 # (pages render_page draws at once, at most: corecat's pictures in a result)
+DRAWN_WIDTH = (1024, 2048)        # (render_page: pixels wide, by default and at most)
+WORK_MOST = 200 * 1024 * 1024     # (bytes of PDF one piece of work reads, in all)
+SEARCHED_MOST = 30                # (files a search of the whole bookshelf looks in, the latest changed first)
+WORK_MEMORY = 1536 << 20          # (bytes of memory the work may take)
+_pages: dict[str, int | None] = {}  # (an object's pages: objects never change, so once counted, known)
+TOUCHES = {'en': 'your pdfcat bookshelf', 'ko': 'pdfcat 책장'}
+TOUCHES_CHANGE = {'en': 'your PDFs in dbcat (a new version of each, or a new file)', 'ko': 'dbcat의 PDF (새 버전, 또는 새 파일)'}
+
+
+def _limits(seconds):
+    def set_them():
+        try:
+            resource.setrlimit(resource.RLIMIT_AS, (WORK_MEMORY, WORK_MEMORY))
+            resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 1))
+        except Exception:  # noqa: BLE001
+            pass
+    return set_them
+
+
+@contextmanager
+def _work(store, op: str, objects: list, seconds: int = 15, out: bool = False, **job):
+    """The work done on these objects' bytes, in its own process: (its answer, the path of the PDF it made if `out`, else the folder
+    it may write pictures to, gone after). ToolError as it says, or if it couldn't (too big, too long)"""
+    if sum(o['size'] for o in objects) > WORK_MOST:
+        raise ToolError('too-big', f'More than {WORK_MOST // 2 ** 20} MB of PDF at once: too big to work on here.')
+    with tempfile.TemporaryDirectory(prefix='pdfcat-work-') as tmp:
+        paths = []
+        for i, o in enumerate(objects):
+            p = Path(tmp) / f'{i}.pdf'
+            with open(p, 'wb') as h:
+                for piece in store.read(o):
+                    h.write(piece)
+            paths.append(str(p))
+        made = Path(tmp) / 'made.pdf'
+        job = {'op': op, 'in': paths, 'dir': tmp, **({'out': str(made)} if out else {}), **job}
+        try:
+            r = subprocess.run([sys.executable, '-I', '-m', 'pdfcat_server.pdfwork'], input=json.dumps(job).encode(), timeout=seconds,
+                               capture_output=True, preexec_fn=_limits(seconds) if os.name == 'posix' else None)
+            said = json.loads(r.stdout.decode() or 'null')
+        except subprocess.TimeoutExpired:
+            raise ToolError('timeout', 'The PDF took too long to work on.') from None
+        except (OSError, ValueError):
+            said = None
+        if not isinstance(said, dict):
+            raise ToolError('failed', 'The PDF could not be worked on (too big, or broken).')
+        if 'error' in said:
+            raise ToolError(said['error'], said.get('message', ''))
+        if out and not made.is_file():
+            raise ToolError('failed', 'The PDF could not be made.')
+        yield said['ok'], made if out else Path(tmp)
+
+
+def _count(store, objects: list[dict]):
+    """The pages of these (unlocked) objects, counted together and kept in _pages; one that can't be read: None"""
+    todo = [o for o in objects if o['id'] not in _pages and not o['locked']]
+    todo, size = [o for o in todo if o['size'] <= WORK_MOST], 0
+    while todo:
+        part = []
+        while todo and size + todo[0]['size'] <= WORK_MOST:
+            size += todo[0]['size']
+            part.append(todo.pop(0))
+        size = 0
+        try:
+            with _work(store, 'count', part, seconds=8) as (said, _):
+                for o, n in zip(part, said):
+                    _pages[o['id']] = n if isinstance(n, int) and n > 0 else None
+        except ToolError:
+            return  # (said as not known: tried again the next time)
+
+
+def _shelf(store, user) -> list:
+    """The PDFs pdfcat reads for the account, not in the trash, the latest changed first: each its node and object"""
+    if store is None:
+        raise ToolError('not-found', 'There is no storage on this server.')
+    who, uid = _who(user), int(user['id'])
+    pdf = "(o.type = 'application/pdf' or (n.name_locked = 0 and lower(n.name) like '%.pdf'))"
+    rows = store.db.q(f"select n.*, o.size, o.locked, o.type from store_nodes n join store_objects o on o.id = n.object "
+                      f"where n.kind = 'file' and n.trashed is null and {pdf} and (n.account = ? or n.id in "
+                      f"(select node from store_shares where user_id = ? and app = 'pdfcat')) order by n.changed desc", uid, uid)
+    out = []
+    for r in rows:
+        if len(out) >= LISTED_MOST:
+            break
+        if not store.in_trash(r) and store.may(who, r, 'read'):
+            out.append(dict(r))
+    return out
+
+
+def _name_shown(r) -> str:
+    return '' if r['name_locked'] else r['name']
+
+
+def _find(store, user, asked) -> dict:
+    """The bookshelf's file of that id or name (exactly, then in any case), unlocked; ToolError if none, two, or locked"""
+    asked, shelf = str(asked).strip(), _shelf(store, user)
+    found = [r for r in shelf if r['id'] == asked] or [r for r in shelf if not r['name_locked'] and r['name'] == asked] or \
+        [r for r in shelf if not r['name_locked'] and r['name'].casefold() == asked.casefold()]
+    if not found:
+        raise ToolError('not-found', f'No PDF on the bookshelf has the id or name {asked!r}. Use pdfcat_list_files to see them.')
+    if len(found) > 1:
+        raise ToolError('bad-args', f'More than one PDF is called {asked!r}: give its id instead. ' +
+                        ', '.join(f"{r['id']} ({r['size']} bytes)" for r in found[:10]))
+    r = found[0]
+    if r['locked']:
+        raise ToolError('locked', "It is locked with the person's vault: open it in pdfcat to read or change it.")
+    return r
+
+
+def _object(store, r):
+    return store.db.one('select * from store_objects where id = ?', r['object'])
+
+
+def _pages_asked(said, most: int | None = PAGES_AT_ONCE, every: int | None = None, keep_order=False) -> list[int]:
+    """"3", "3-5", "1,4,7-8" (or "all", if `every` pages there are) as page numbers from 1, none twice (in the order said if
+    `keep_order`, else sorted); ToolError if it isn't that, or more than `most`"""
+    said = str(said).strip().lower()
+    if said in ('all', '*') and every:
+        out = list(range(1, every + 1))
+    else:
+        out = []
+        for part in said.replace(' ', '').replace('–', '-').split(','):
+            a, dash, b = part.partition('-')
+            if not a.isdigit() or (dash and not b.isdigit()) or int(a) < 1 or (dash and int(b) < int(a)):
+                raise ToolError('bad-args', f'pages is like "3", "3-5" or "1,4"{" or all" if every else ""}: not {said!r}.')
+            for n in range(int(a), int(b if dash else a) + 1):
+                if n not in out:
+                    out.append(n)
+                if most and len(out) > most:
+                    raise ToolError('too-big', f'At most {most} pages at once: ask for fewer.')
+    return out if keep_order else sorted(out)
+
+
+def _span(pages: list[int]) -> str:
+    """[1, 2, 3, 7] as "1-3, 7\""""
+    out, i = [], 0
+    while i < len(pages):
+        j = i
+        while j + 1 < len(pages) and pages[j + 1] == pages[j] + 1:
+            j += 1
+        out.append(str(pages[i]) if i == j else f'{pages[i]}-{pages[j]}')
+        i = j + 1
+    return ', '.join(out)
+
+
+def _pages_of(store, r) -> int | None:
+    o = _object(store, r)
+    _count(store, [o])
+    return _pages.get(o['id'])
+
+
+def _put(store, user, path: Path, *, replace: dict | None = None, parent: str | None = None, name: str = '') -> dict:
+    """A PDF made here, sent in as pdfcat's page would send it (held to the account's quota, as pdfcat): a new version of `replace`
+    (if it's still the version worked on: a newer one meanwhile, a conflict), or a new file in `parent` (where pdfcat may put it; else
+    its AppData)"""
+    who, size = _who(user), path.stat().st_size
+    with open(path, 'rb') as h:
+        pieces = list(_cut(h.read, size))
+    whole = hashlib.sha256()
+    for _, b in pieces:
+        whole.update(b)
+    try:
+        if parent is not None:
+            try:
+                store.need(who, parent, 'put')
+            except StoreError:
+                parent = None
+        up = store.begin(who, replace=replace['id'] if replace else None, base=replace['object'] if replace else None, parent=parent,
+                         name=name, size=size, type='application/pdf', sha256=whole.hexdigest(), blocks=[[x, len(b)] for x, b in pieces],
+                         conflict='rename')
+        need = set(up['missing'])
+        for x, b in pieces:
+            if x in need:
+                store.put_block(who, up['upload'], x, b)
+                need.discard(x)
+        return store.finish(who, up['upload'])
+    except StoreError as e:
+        if e.status == 409:
+            raise ToolError('busy', 'The file changed meanwhile: read it again, then try again.') from None
+        if e.status == 507:
+            raise ToolError('too-big', 'There is no room for it: the account is over its storage quota, or the disk is full.') from None
+        if e.status in (403, 404):
+            raise ToolError('not-allowed', 'pdfcat may not save to that file (it was shared to read only?): use pdfcat_extract to make a copy.') from None
+        raise ToolError('failed', f'It was not saved ({e.detail}).') from None
+
+
+def _saved(r, before: int | None, now: int, done: str) -> Result:
+    name = _name_shown(r)
+    return Result(f'{done} "{name}" and saved it as a new version ({before} → {now} pages). The earlier version is kept in dbcat: '
+                  'restore it there to undo.' if before is not None and before != now else
+                  f'{done} "{name}" and saved it as a new version. The earlier version is kept in dbcat: restore it there to undo.',
+                  data={'file': r['id'], 'name': name, 'pages': now})
+
+
+def _the_store():
+    return _store if _store is not None else getattr(app.core, 'store', None)
+
+
+def _card_name(user, asked) -> str:
+    try:
+        return f'"{_name_shown(_find(_the_store(), user, asked))}"'
+    except ToolError:
+        return f'"{asked}"'
+
+
+def _ko(lang) -> bool:
+    return str(lang or '').startswith('ko')
+
+
+# ---- reading
+@app.tool('list_files', "List the PDFs on the person's pdfcat bookshelf: each file's id, name, number of pages and size.",
+          kind='read', touches=TOUCHES)
+def tool_list_files(call):
+    rows = _shelf(call.store, call.user)
+    _count(call.store, [_object(call.store, r) for r in rows])
+    files = [{'file': r['id'], 'name': _name_shown(r), 'pages': _pages.get(r['object']), 'bytes': r['size'],
+              **({'locked': True} if r['locked'] else {}), **({'shared': True} if r['account'] != int(call.user['id']) else {})} for r in rows]
+    if not files:
+        return {'files': [], 'total': 0, 'note': 'The bookshelf is empty: a PDF shows here once it has been opened in pdfcat.'}
+    return {'files': files, 'total': len(files),
+            **({'note': f'The {LISTED_MOST} changed last; there may be more.'} if len(files) >= LISTED_MOST else {}),
+            **({'locked': 'A locked file can only be read in pdfcat itself.'} if any(f.get('locked') for f in files) else {})}
+
+
+@app.tool('read_page', 'Read pages of a PDF on the pdfcat bookshelf: gives the text of those pages (at most 10 at once).',
+          params={'file': {'type': 'string', 'description': "The file's id from pdfcat_list_files, or its name"},
+                  'pages': {'type': 'string', 'description': 'Which pages, from 1: "3", "3-5" or "1,4"'}},
+          kind='read', touches=TOUCHES)
+def tool_read_page(call):
+    store = call.store
+    pages = _pages_asked(call.args['pages'])
+    r = _find(store, call.user, call.args['file'])
+    o = _object(store, r)
+    most = _pages_of(store, r)
+    if most is not None and pages[-1] > most:
+        raise ToolError('bad-args', f'It has {most} pages: ask for pages 1 to {most}.')
+    name = _name_shown(r)
+    return Result(f'{name}, page{"s" if len(pages) > 1 else ""} {", ".join(map(str, pages))}' + (f' of {most}' if most else '') + '.',
+                  files=[File(r['id'], pages=pages, name=name, type=o['type'] or 'application/pdf', size=o['size'])])
+
+
+@app.tool('search', 'Search the text of PDFs on the pdfcat bookshelf for words: gives each place found, its page and the text around it.',
+          params={'words': {'type': 'string', 'description': 'The words to find, as they are written (any case)'},
+                  'file': {'type': 'string', 'description': f"One file's id or name; none: the {SEARCHED_MOST} on the bookshelf changed last"},
+                  'pages': {'type': 'string', 'description': 'Only these pages: "3-5" or "1,4"'},
+                  'match_case': {'type': 'boolean', 'description': 'Only as written, capitals and all'}},
+          optional=('file', 'pages', 'match_case'), kind='read', touches=TOUCHES, limit=60)
+def tool_search(call):
+    store, words = call.store, str(call.args['words']).strip()
+    if not words:
+        raise ToolError('bad-args', 'Give the words to find.')
+    pages = _pages_asked(call.args['pages'], most=None) if call.args.get('pages') else None
+    if call.args.get('file'):
+        rows = [_find(store, call.user, call.args['file'])]
+        skipped = 0
+    else:
+        shelf = [r for r in _shelf(store, call.user) if not r['locked']]
+        rows, size = [], 0
+        for r in shelf:
+            if len(rows) < SEARCHED_MOST and size + r['size'] <= WORK_MOST:
+                rows.append(r)
+                size += r['size']
+        skipped = len(shelf) - len(rows)
+    if not rows:
+        return {'hits': [], 'total': 0, 'note': 'There is no PDF to search on the bookshelf.'}
+    with _work(store, 'search', [_object(store, r) for r in rows], seconds=55, words=words, pages=pages,
+               match_case=bool(call.args.get('match_case'))) as (said, _):
+        pass
+    by_path = {f'{i}.pdf': r for i, r in enumerate(rows)}
+    hits = [{'file': by_path[Path(h['file']).name]['id'], 'name': _name_shown(by_path[Path(h['file']).name]), 'page': h['page'], 'text': h['text']}
+            for h in said['hits']]
+    out = {'hits': hits, 'total': said['total'], 'searched': len(rows)}
+    if said['total'] > len(hits):
+        out['more'] = f"{said['total'] - len(hits)} more: give file or pages to narrow it."
+    if skipped:
+        out['not_searched'] = f'{skipped} more PDFs on the bookshelf, changed earlier: give file to search one of them.'
+    return out
+
+
+@app.tool('outline', "Get a PDF's outline (its table of contents) from the pdfcat bookshelf: each entry's title, level and page.",
+          params={'file': {'type': 'string', 'description': "The file's id or name"}}, kind='read', touches=TOUCHES)
+def tool_outline(call):
+    r = _find(call.store, call.user, call.args['file'])
+    with _work(call.store, 'outline', [_object(call.store, r)]) as (said, _):
+        pass
+    if not said['outline']:
+        said['note'] = 'It has no outline: use pdfcat_search, or read its first pages.'
+    return {'file': r['id'], 'name': _name_shown(r), **said}
+
+
+@app.tool('info', "Get a PDF's details from the pdfcat bookshelf: its title, author and other metadata, pages, page sizes, size and versions.",
+          params={'file': {'type': 'string', 'description': "The file's id or name"}}, kind='read', touches=TOUCHES)
+def tool_info(call):
+    store, r = call.store, _find(call.store, call.user, call.args['file'])
+    o = _object(store, r)
+    with _work(store, 'info', [o]) as (said, _):
+        pass
+    _pages[o['id']] = said['pages']
+    versions = store.db.one('select count(*) n from store_versions where node = ?', r['id'])['n']
+    return {'file': r['id'], 'name': _name_shown(r), 'bytes': r['size'], 'changed': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(r['changed'])),
+            'versions': versions + 1, **({'shared': True} if r['account'] != int(call.user['id']) else {}), **said}
+
+
+@app.tool('annotations', "List the highlights and notes in a PDF on the pdfcat bookshelf: each one's page, kind, the text it marks and its note.",
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'pages': {'type': 'string', 'description': 'Only these pages: "3-5" or "1,4"'}},
+          optional=('pages',), kind='read', touches=TOUCHES)
+def tool_annotations(call):
+    r = _find(call.store, call.user, call.args['file'])
+    pages = _pages_asked(call.args['pages'], most=None) if call.args.get('pages') else None
+    with _work(call.store, 'annotations', [_object(call.store, r)], seconds=30, pages=pages) as (said, _):
+        pass
+    if said.get('more'):
+        said['more'] = f"{said['more']} more: give pages to see them."
+    return {'file': r['id'], 'name': _name_shown(r), **said}
+
+
+# ---- changing: each a new version (or a new file), undone in dbcat
+def _region(said) -> list[float] | None:
+    """'x0,y0,x1,y1' (fractions of the page as seen, from its top left) as numbers, or None for the whole page"""
+    said = str(said or '').strip()
+    if not said:
+        return None
+    try:
+        r = [float(v) for v in said.replace(' ', ',').split(',') if v]
+    except ValueError:
+        r = []
+    if len(r) != 4 or not all(0 <= v <= 1 for v in r) or r[2] - r[0] < 0.02 or r[3] - r[1] < 0.02:
+        raise ToolError('bad-args', 'region is "left,top,right,bottom", fractions of the page from its top left, such as "0,0.5,1,1" '
+                                    'for its lower half.')
+    return r
+
+
+@app.tool('render_page', 'See pages of a PDF on the pdfcat bookshelf as pictures (figures, tables, equations, layout, handwriting): '
+          f'at most {DRAWN_AT_ONCE} at once, or a part of each.',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'pages': {'type': 'string', 'description': f'Which pages, from 1: "3", "3-4" (at most {DRAWN_AT_ONCE})'},
+                  'region': {'type': 'string', 'description': 'Only this part of each page: "left,top,right,bottom", fractions '
+                                                              'from its top left, such as "0,0.5,1,1" for the lower half'},
+                  'width': {'type': 'integer', 'description': f'Pixels wide (default {DRAWN_WIDTH[0]}, at most {DRAWN_WIDTH[1]})'}},
+          optional=('region', 'width'), kind='read', touches=TOUCHES, limit=60)
+def tool_render_page(call):
+    store = call.store
+    pages = _pages_asked(call.args['pages'], most=DRAWN_AT_ONCE)
+    region = _region(call.args.get('region'))
+    width = call.args.get('width') or DRAWN_WIDTH[0]
+    if not 64 <= width <= DRAWN_WIDTH[1]:
+        raise ToolError('bad-args', f'width is 64 to {DRAWN_WIDTH[1]} pixels.')
+    r = _find(store, call.user, call.args['file'])
+    name = _name_shown(r)
+    with _work(store, 'render', [_object(store, r)], seconds=55, pages=pages, region=region, width=width) as (said, _):
+        pictures = [Picture(Path(d['path']).read_bytes(), d['type'],
+                            f"{'Part of page' if region else 'Page'} {d['page']} of {name}") for d in said]
+    sizes = ', '.join(f"page {d['page']}: {d['width']}×{d['height']} px" for d in said)
+    return Result(f'{name}, {"part of " if region else ""}page{"s" if len(said) > 1 else ""} '
+                  f'{", ".join(str(d["page"]) for d in said)} ({sizes}).', pictures=pictures)
+
+
+def _card_annotate(user, args, lang):
+    name, what = _card_name(user, args.get('file')), args.get('kind')
+    text, note = (args.get('text') or '').strip(), (args.get('note') or '').strip()
+    if _ko(lang):
+        return (f'{name} {args.get("page")}쪽에 ' + (f'“{text}”에 형광펜을' if what == 'highlight' else ('“' + text + '” 옆에 메모를' if text else '메모를')) +
+                ' 더해 새 버전으로 저장합니다.' + (f' 메모: “{note}”' if note else ''))
+    return (f'Adds a {"highlight over “" + text + "”" if what == "highlight" else "note" + (" beside “" + text + "”" if text else "")} on page '
+            f'{args.get("page")} of {name}, saved as a new version.' + (f' Note: “{note}”' if note else ''))
+
+
+@app.tool('annotate', 'Add a highlight over words on a page of a PDF, or a note, and save it as a new version: gives what it marked.',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'page': {'type': 'integer', 'description': 'The page, from 1'},
+                  'kind': {'type': 'string', 'enum': ['highlight', 'note'], 'description': 'A highlight over text, or a note (a comment) on the page'},
+                  'text': {'type': 'string', 'description': 'The exact words on the page to highlight (or the note goes beside); they must be there once'},
+                  'note': {'type': 'string', 'description': "The comment's words"},
+                  'color': {'type': 'string', 'enum': sorted(['yellow', 'green', 'blue', 'pink', 'red']), 'description': 'yellow if none'}},
+          optional=('text', 'note', 'color'), kind='change', touches=TOUCHES_CHANGE, card=_card_annotate, limit=60)
+def tool_annotate(call):
+    store, a = call.store, call.args
+    if a['kind'] == 'note' and not (a.get('note') or '').strip():
+        raise ToolError('bad-args', 'A note needs its words: give note.')
+    if int(a['page']) < 1:
+        raise ToolError('bad-args', 'page is from 1.')
+    r = _find(store, call.user, a['file'])
+    with _work(store, 'annotate', [_object(store, r)], seconds=55, out=True, page=int(a['page']), kind=a['kind'], text=a.get('text') or '',
+               note=a.get('note') or '', color=a.get('color') or 'yellow') as (said, made):
+        _put(store, call.user, made, replace=r)
+    out = _saved(r, None, said['pages'], f'Added a {a["kind"]} on page {a["page"]} of')
+    out.data['marked'] = said.get('over', '')
+    return out
+
+
+def _card_pages(verb_en, verb_ko):
+    def card(user, args, lang):
+        name, pages = _card_name(user, args.get('file')), args.get('pages') or 'all'
+        extra = f' ({args["degrees"]}°)' if args.get('degrees') else ''
+        if _ko(lang):
+            return f'{name}의 {pages}쪽을 {verb_ko}{extra} 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.'
+        return f'{verb_en.capitalize()} pages {pages} of {name}{extra}, saved as a new version. The earlier version stays in dbcat.'
+    return card
+
+
+@app.tool('rotate', 'Turn pages of a PDF clockwise and save it as a new version: gives its pages after.',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'},
+                  'degrees': {'type': 'string', 'enum': ['90', '180', '270'], 'description': 'How far clockwise'}},
+          kind='change', touches=TOUCHES_CHANGE, card=_card_pages('turns', '시계 방향으로 돌려'), limit=60)
+def tool_rotate(call):
+    store, r = call.store, _find(call.store, call.user, call.args['file'])
+    every = _pages_of(store, r)
+    pages = _pages_asked(call.args['pages'], most=None, every=every)
+    with _work(store, 'rotate', [_object(store, r)], seconds=55, out=True, pages=pages, degrees=int(call.args['degrees'])) as (said, made):
+        _put(store, call.user, made, replace=r)
+    return _saved(r, None, said['pages'], f'Turned pages {_span(pages)} {call.args["degrees"]}° in')
+
+
+@app.tool('delete_pages', 'Delete pages from a PDF and save it as a new version: gives how many pages are left.',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'pages': {'type': 'string', 'description': 'Which pages to delete: "3", "3-5" or "1,4"'}},
+          kind='change', touches=TOUCHES_CHANGE, card=_card_pages('deletes', '지우고'), limit=60)
+def tool_delete_pages(call):
+    store, r = call.store, _find(call.store, call.user, call.args['file'])
+    pages, before = _pages_asked(call.args['pages'], most=None), _pages_of(store, r)
+    with _work(store, 'delete_pages', [_object(store, r)], seconds=55, out=True, pages=pages) as (said, made):
+        _put(store, call.user, made, replace=r)
+    return _saved(r, before, said['pages'], f'Deleted pages {_span(pages)} from')
+
+
+def _card_reorder(user, args, lang):
+    name = _card_name(user, args.get('file'))
+    if _ko(lang):
+        return f'{name}의 쪽을 {args.get("order")} 순서로 바꿔 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.'
+    return f'Puts the pages of {name} in the order {args.get("order")}, saved as a new version. The earlier version stays in dbcat.'
+
+
+@app.tool('reorder', 'Put the pages of a PDF in a new order and save it as a new version: gives its pages after.',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'order': {'type': 'string', 'description': 'Every page once, in the new order: "3,1,2,4-12"'}},
+          kind='change', touches=TOUCHES_CHANGE, card=_card_reorder, limit=60)
+def tool_reorder(call):
+    store, r = call.store, _find(call.store, call.user, call.args['file'])
+    order = _pages_asked(call.args['order'], most=None, keep_order=True)
+    with _work(store, 'reorder', [_object(store, r)], seconds=55, out=True, order=order) as (said, made):
+        _put(store, call.user, made, replace=r)
+    return _saved(r, None, said['pages'], 'Put the pages in a new order in')
+
+
+def _new_name(asked, fallback: str) -> str:
+    name = str(asked or '').strip().replace('/', '_').replace('\\', '_')[:200] or fallback
+    return name if name.lower().endswith('.pdf') else f'{name}.pdf'
+
+
+def _stem(r) -> str:
+    n = _name_shown(r) or 'document.pdf'
+    return n[:-4] if n.lower().endswith('.pdf') else n
+
+
+def _made(n, pages: int, said: str) -> Result:
+    return Result(f'{said} "{n["name"]}" ({pages} pages). Delete it in dbcat to undo.', data={'file': n['id'], 'name': n['name'], 'pages': pages})
+
+
+def _card_extract(user, args, lang):
+    name = _card_name(user, args.get('file'))
+    if _ko(lang):
+        return f'{name}의 {args.get("pages")}쪽으로 새 PDF를 만들어 그 옆에 둡니다. 원본은 그대로입니다.'
+    return f'Makes a new PDF of pages {args.get("pages")} of {name}, beside it. The file itself stays as it is.'
+
+
+@app.tool('extract', 'Make a new PDF of some pages of a PDF, beside it (the file itself stays as it is): gives the new file.',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'pages': {'type': 'string', 'description': 'Which pages, in this order: "3-5" or "1,4"'},
+                  'name': {'type': 'string', 'description': "The new file's name; none: the file's, with the pages"}},
+          optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_card_extract, limit=60)
+def tool_extract(call):
+    store, r = call.store, _find(call.store, call.user, call.args['file'])
+    pages = _pages_asked(call.args['pages'], most=None, keep_order=True)
+    name = _new_name(call.args.get('name'), f'{_stem(r)} (p. {_span(sorted(pages))})')
+    with _work(store, 'extract', [_object(store, r)], seconds=55, out=True, pages=pages) as (said, made):
+        n = _put(store, call.user, made, parent=r['parent'] if r['account'] == int(call.user['id']) else None, name=name)
+    return _made(n, said['pages'], f'Made pages {_span(pages)} of "{_name_shown(r)}" a new PDF,')
+
+
+def _card_merge(user, args, lang):
+    names = ', '.join(_card_name(user, f) for f in (args.get('files') or []))
+    if _ko(lang):
+        return f'{names}을(를) 이 순서로 합쳐 새 PDF를 만듭니다. 원본들은 그대로입니다.'
+    return f'Makes a new PDF of {names}, one after another in this order. The files themselves stay as they are.'
+
+
+@app.tool('merge', 'Make a new PDF of several PDFs one after another, beside the first (they stay as they are): gives the new file.',
+          params={'files': {'type': 'array', 'items': {'type': 'string'}, 'description': 'The files (ids or names), in order: 2 to 20'},
+                  'name': {'type': 'string', 'description': "The new file's name; none: the first's, merged"}},
+          optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_card_merge, limit=90)
+def tool_merge(call):
+    store, asked = call.store, list(call.args['files'])
+    if not 2 <= len(asked) <= 20:
+        raise ToolError('bad-args', 'files is 2 to 20 PDFs.')
+    rows = [_find(store, call.user, f) for f in asked]
+    name = _new_name(call.args.get('name'), f'{_stem(rows[0])} (merged)')
+    with _work(store, 'merge', [_object(store, r) for r in rows], seconds=85, out=True) as (said, made):
+        n = _put(store, call.user, made, parent=rows[0]['parent'] if rows[0]['account'] == int(call.user['id']) else None, name=name)
+    return _made(n, said['pages'], f'Made {len(rows)} PDFs one,')

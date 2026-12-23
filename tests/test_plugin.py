@@ -92,7 +92,7 @@ c.delete(f'/api/pdfcat/files/{f2}')
 # no room: refused before a byte is kept, whether its length is said or not; what was there stays as it was
 MB, store = 1 << 20, plugin.app.core.store; uid = plugin.app.core.db.one("select id from users where username = 'cat'")['id']; folder = plugin.files_of(plugin.app.core.db, uid)
 def quota(n): plugin.app.core.db.run('update users set store_quota = ? where id = ?', n, uid)
-def here(): return sum(f.stat().st_size for f in folder.iterdir()) if folder.is_dir() else 0
+def here(): return sum(f.stat().st_size for f in folder.iterdir() if f.name != plugin.OWNER) if folder.is_dir() else 0  # (its owner's mark aside: not counted)
 def put(id, data, chunked=False): return other.put(f'/api/pdfcat/files/{id}', content=iter([data[i:i + 65536] for i in range(0, len(data), 65536)]) if chunked else data)
 quota(3 * MB); g = [f'{i:032x}' for i in range(40)]; first = os.urandom(2 * MB)
 for chunked in (False, True): r = put(g[0], os.urandom(4 * MB), chunked); assert r.status_code == 507 and r.json()['detail'] and not here() and not store.used(uid), (r.status_code, r.text, here())

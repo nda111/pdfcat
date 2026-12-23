@@ -122,7 +122,7 @@ export function App() {
   const setSaving = (on: boolean) => { busy.current = on; showSaving(on) }
   const [asking, setAsking] = useState<Asking | null>(null)
   const account = useAccount(), drive = useDrive(), [clashes, setClashes] = useState<Clash[]>([]), [offShelfAsk, setOffShelfAsk] = useState<string[] | null>(null)
-  const [tool, setTool] = useState<'crop' | 'markup' | 'ocrReview' | MarkKind | null>(null) // what's being done in the page view
+  const [tool, setTool] = useState<'crop' | 'markup' | 'ocrReview' | 'images' | 'ask' | MarkKind | null>(null) // what's being done in the page view
   const [images, setImages] = useState<PickedImage[] | null>(null) // to be made into a PDF
   const [signing, setSigning] = useState(0)
   const [locked, setLocked] = useState<Locked | null>(null) // a file to be opened that has a lock
@@ -137,7 +137,7 @@ export function App() {
   const [tabsPicked, setPickedTabs] = useState<ReadonlySet<string>>(new Set()), pickedTabs = useMemo(() => new Set(state.docs.filter((d) => tabsPicked.has(d.id)).map((d) => d.id)), [state.docs, tabsPicked])
   const leaving = useRef(false), notMoved = useRef<() => void>(undefined)
   // In a viewer opened for a file, that's waited for: until it's there, or it's plain that none comes
-  const [expecting, setExpecting] = useState(EXPECTING), comes = useSyncExternalStore(jobStore.subscribe, () => VIEWING && jobStore.get().some((j) => j.kind === 'open')), loading = VIEWING && (expecting || comes)
+  const [expecting, setExpecting] = useState(EXPECTING), comes = useSyncExternalStore(jobStore.subscribe, () => (VIEWING ? jobStore.get().find((j) => j.kind === 'open')?.progress : undefined)), loading = VIEWING && (expecting || comes !== undefined)
   const other = useRef<OpenDocument | null>(null) // (in the viewer: what it's compared with, which isn't one of its documents)
 
   const { docs } = state
@@ -201,7 +201,7 @@ export function App() {
 
   /** Opens a PDF there is (or was made just now: then it isn't saved yet) */
   async function openPdf(blob: Blob, name: string, { lock, from = blob, signatures: known, handle, saved = true, quietly, progress, signal, shelf }: { /** the bookshelf's file it is (shelf.ts) */ shelf?: string; /** (told already) */ signatures?: Signature[]; /** what its lock was, taken off now */ lock?: LockInfo; /** the file as it was with that */ from?: Blob; handle?: Opened['handle']; saved?: boolean; quietly?: boolean; progress?: (done: number) => void; signal?: AbortSignal } = {}) {
-    const source = await openSource(blob, handle, progress, signal), signatures = known ?? (saved ? await signaturesIn(from).catch((e) => { console.error(e); return [] }) : [])
+    const source = await openSource(blob, handle, progress && ((done) => progress(done * 0.95)), signal), signatures = known ?? (saved ? await signaturesIn(from).catch((e) => { console.error(e); return [] }) : [])
     if (lock) source.lock = lock
     if (signatures.length) source.signatures = signatures
     if (kept) await keepSource(source).catch(notKept)
@@ -876,7 +876,7 @@ export function App() {
     }
     if (active) {
       // (those in the page view: the ones selected, or all. For another, that's selected instead.)
-      const start = (which: 'crop' | 'markup' | 'ocrReview' | MarkKind) => () => {
+      const start = (which: 'crop' | 'markup' | 'ocrReview' | 'images' | 'ask' | MarkKind) => () => {
         // (its button once more: it's put away, and what's only been chosen in it isn't done)
         if (tool === which) {
           if (which === 'markup') leave()
@@ -889,6 +889,8 @@ export function App() {
         ;(document.activeElement as HTMLElement | null)?.blur() // (the keys are for that now)
       }
       actions.crop = start('crop')
+      actions.images = start('images')
+      actions.ask = start('ask')
       actions.markup = start('markup')
       actions.sign = () => {
         if (tool !== 'markup') start('markup')()
@@ -1288,9 +1290,10 @@ export function App() {
                   </motion.div>
                 </motion.div>
               ) : loading ? (
-                // (corecat's loading look: the circle with pdfcat's logo, no words; it takes over from index.html's own without a blink)
+                // (corecat's loading look: the circle with pdfcat's logo; it takes over from index.html's own without a blink. While the file's on its
+                // way (the extension says nothing of how far), it turns; once it's here and being read, how far that is, filling a ring)
                 <motion.main key="loading" aria-busy exit={{ opacity: 0 }} className="absolute inset-0 flex flex-col">
-                  <Loading label={t('opening')} />
+                  <Loading label={t('opening')} progress={comes} name="pdfcat" />
                 </motion.main>
               ) : (
                 <motion.main key="empty" variants={grow} initial="hidden" animate="shown" exit="gone" className="absolute inset-0 flex flex-col">

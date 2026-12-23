@@ -5,12 +5,13 @@ import { Button } from '@corecat/ui/components/button'
 import type { MenuItem } from '@corecat/ui/components/action-menu'
 import { DbcatLogo } from '@corecat/ui/drive'
 import { Spinner } from '@corecat/ui/components/spinner'
+import { useMenuPress } from '@corecat/ui/lib/menu-press'
 import { onlyClickOn } from '@corecat/ui/lib/press'
 import { focusOutsideOf, outsideOf } from '@corecat/ui/lib/swallow'
 import { ChevronDown, Download, HardDriveUpload, Save } from 'lucide-react'
 import { cn } from 'cn'
 import { DropdownMenu } from 'radix-ui'
-import { createContext, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { createContext, useEffect, useRef, type PointerEvent } from 'react'
 import { isPhone, NO_EXTENSIONS } from './compact'
 import { t } from './i18n'
 
@@ -33,7 +34,7 @@ export const saveRoom = (drive: boolean) => (drive && arrowed() ? ARROW - 2 : 0)
 
 type Props = { label: string; title: string; /** dbcat's there */ drive: boolean; /** they're all in it */ all: boolean; disabled: boolean; onSave: (how: SaveHow) => void }
 export function SaveButton({ label, title, drive, all, disabled, onSave }: Props) {
-  const [open, setOpen] = useState(false), arrow = drive && arrowed(), inDbcat = drive && all
+  const press = useMenuPress(), arrow = drive && arrowed(), inDbcat = drive && all
   const button = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null), after = useRef<() => void>(undefined), letGo = useRef<() => void>(undefined)
   useEffect(() => () => letGo.current?.(), [])
 
@@ -43,7 +44,7 @@ export function SaveButton({ label, title, drive, all, disabled, onSave }: Props
     if (!drive || disabled || e.pointerType !== 'touch' || !e.isPrimary) return
     const ear = new AbortController(), on = { signal: ear.signal, capture: true }, { clientX: x, clientY: y, pointerId } = e
     let held = false
-    const timer = setTimeout(() => { held = true; navigator.vibrate?.(12); setOpen(true) }, HOLD)
+    const timer = setTimeout(() => { held = true; navigator.vibrate?.(12); press.root.onOpenChange(true) }, HOLD)
     const end = () => { if (ear.signal.aborted) return; clearTimeout(timer); ear.abort(); if (held) onlyClickOn(document.createElement('i')) }
     letGo.current = end
     window.addEventListener('pointermove', (m) => { if (!held && m.pointerId === pointerId && Math.hypot(m.clientX - x, m.clientY - y) > 10) end() }, on)
@@ -56,7 +57,7 @@ export function SaveButton({ label, title, drive, all, disabled, onSave }: Props
     <Button
       ref={button} data-morphs size="sm" title={title} disabled={disabled} aria-busy={disabled} onClick={() => onSave('place')} onPointerDown={hold}
       style={arrow ? { paddingRight: ARROW + 8 } : undefined} className={cn('px-2.5', drive && 'touch-none select-none [-webkit-touch-callout:none]')}
-      onKeyDown={(e) => { if (drive && e.altKey && e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); setOpen(true) } }}
+      onKeyDown={(e) => { if (drive && e.altKey && e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); press.root.onOpenChange(true) } }}
     >
       {/* (both in one place, the one fading into the other as the place changes: the button's as wide with either. Saving for longer than a moment: the circle) */}
       <span aria-hidden className="grid size-4 shrink-0 *:col-start-1 *:row-start-1 *:size-4 *:transition-opacity *:duration-200">
@@ -70,8 +71,9 @@ export function SaveButton({ label, title, drive, all, disabled, onSave }: Props
   return (
     <span className="relative ml-2 flex">
       {save}
-      <DropdownMenu.Root open={open} onOpenChange={setOpen}>
-        <DropdownMenu.Trigger asChild>
+      {/* (a mouse opens it as it goes down; a finger or a pen as it's let go of) */}
+      <DropdownMenu.Root {...press.root}>
+        <DropdownMenu.Trigger asChild {...press.trigger}>
           {arrow ? (
             <button
               type="button" aria-label={t('saveHow')} title={t('saveHow')} disabled={disabled} style={{ width: ARROW }}

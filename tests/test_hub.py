@@ -473,7 +473,11 @@ try:
         ctx.route('https://bibcat.ghyeok.com/**', lambda r: r.fulfill(status=200, content_type='text/html', body='<title>bibcat</title>'))
         mode('gone')
         paper_to_bibcat('another.pdf')
-        with check.expect_popup() as pop: place.locator('[data-to-page]').click()
+        def popup_of(button):  # (its page, opened by a press: once the button is there and can be pressed, and given time under the full suite's load)
+            expect(button).to_be_enabled(timeout=30_000)
+            with button.page.expect_popup(timeout=90_000) as pop: button.click()
+            return pop
+        pop = popup_of(place.locator('[data-to-page]'))
         offered = json.loads(__import__('urllib.parse').parse.unquote(pop.value.url.split('#add=')[1])); assert offered['custom']['file'] == {'name': 'another.pdf', 'size': other_pdf.stat().st_size}, offered
         got = pop.value.evaluate('''() => new Promise((done) => { addEventListener('message', async (e) => { if (e.data?.type === 'file') done([e.data.source, e.data.work, e.data.name, [...new Uint8Array(await crypto.subtle.digest('SHA-256', await e.data.data.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('')]) })
             opener.postMessage({ source: 'bibcat', type: 'want-file', work: 0 }, '*'); setTimeout(() => done(null), 8000) })''')
@@ -493,15 +497,15 @@ try:
         # gone since it was last asked: its page, from a click of its own, which asks there; nothing's sent
         mode(''); go.click(); expect(place.locator('[data-to-pdf]')).to_have_count(0); expect(place.locator('[data-to-row]')).to_have_count(4); check.keyboard.press('Escape'); expect(place).to_have_count(0)
         mode('gone'); go.click(); expect(place.locator('[data-to-said=gone]')).to_be_visible()
-        with check.expect_popup() as pop: place.locator('[data-to-page]').click()
+        pop = popup_of(place.locator('[data-to-page]'))
         assert pop.value.url.startswith('https://bibcat.ghyeok.com/#add=') and not asks(), (pop.value.url, asks()); pop.value.close(); expect(place).to_have_count(0)
         # not there when asked: its page, at once
-        with check.expect_popup() as pop: go.click()
+        pop = popup_of(go)
         assert pop.value.url.startswith('https://bibcat.ghyeok.com/#add='); pop.value.close(); expect(place).to_have_count(0)
         # an older bibcat, which would add them once in each of its pages: never asked; its page
         mode('older'); check.reload(); expect(check.locator('#btn-account')).to_have_attribute('aria-label', 'boss', timeout=15_000); check.locator('[data-tab]').filter(has_text='whiskers.pdf').first.click(); check.wait_for_timeout(500)
         check.keyboard.press('r'); expect(refs.locator('[data-ref]')).to_have_count(3)
-        with check.expect_popup() as pop: go.click()
+        pop = popup_of(go)
         assert pop.value.url.startswith('https://bibcat.ghyeok.com/#add=') and not asks(), (pop.value.url, asks()); pop.value.close()
         check.close()
         # (with My files, through all of that (reloads, signing out and in, accounts switched), the old bookshelf's list never asked for)

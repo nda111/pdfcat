@@ -51,6 +51,9 @@ import { formatRanges } from './ranges'
 import { selectTo } from './text-selection'
 import { useTurnAgain } from './TurnAgain'
 import { isCompact, useCompact, useHeld } from './compact'
+import { nearBar } from './near-bar'
+import { usePicking } from './Picking'
+import { useAsking } from './Asking'
 
 const PREVIEW_ZOOM = { min: 10, max: 400 }
 /** How far from the middle the pages were moved sideways, the last time: where they are when they're shown again */
@@ -84,7 +87,7 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
   spots: Spot[]
   onSpotGone: (id: string) => void
   /** what's being done to the pages here */
-  tool: 'crop' | 'markup' | 'ocrReview' | MarkKind | null
+  tool: 'crop' | 'markup' | 'ocrReview' | 'images' | 'ask' | MarkKind | null
   /** what was read on a page is written anew, in that file */
   onLay: (pageId: string, over: NonNullable<Page['over']>, made: Source) => void
   onMarkup: (pageId: string, markups: Markup[], without: string[]) => void
@@ -205,6 +208,8 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
   const review = useOcrReview({ on: tool === 'ocrReview', pages: here, onFix: onLay, onReveal: (pageId) => onGo(pageId, 0, true), onEnd: onToolEnd })
   const { bar, loupe, frame: cropFrame, leave: leaveCrop } = useCropping({ on: cropping, pages: here, onApply: onCrop, onEnd: onToolEnd })
   const { bar: markBar, marked, surface: markSurface, leave: leaveMark } = useMarking({ kind: tool === 'watermark' || tool === 'numbering' ? tool : null, pages: here, onApply: onMark, onEnd: onToolEnd })
+  const pick = usePicking({ on: tool === 'images', docs, onEnd: onToolEnd })
+  const asking = useAsking({ on: tool === 'ask', docs, onEnd: onToolEnd })
   const up = useMarkingUp({ on: tool === 'markup', signing, pages: docs.flatMap((d) => d.pages), here, onChange: onMarkup, onClear: onClearMarks, onEnd: onToolEnd })
   useEffect(() => { leave.current = () => leaveCrop() || leaveMark() || up.leave() })
   const [shelf, setShelf] = useState(0)
@@ -244,7 +249,7 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
     [
       ...(text ? [sub('markup', Highlighter, (['highlight', 'underline', 'strike'] as const).map((kind) => ({ label: t(`markup_${kind}`), icon: { highlight: Highlighter, underline: Underline, strike: Strikethrough }[kind], run: () => up.onSelection(kind) })))] : []),
       ...(page && !text ? commandItems(['rotateRight', 'rotateLeft'], actions) : []),
-      ...(page ? [paperMenu(actions), moreTools(['tilt', 'markup', 'crop', 'watermark', 'numbering', 'ocr'], actions)] : []),
+      ...(page ? [paperMenu(actions), moreTools(['tilt', 'markup', 'crop', 'watermark', 'numbering', 'ocr', 'images'], actions)] : []),
     ],
     [
       // (with text selected, Ctrl+C is for that)
@@ -291,10 +296,12 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
       >
         {(width) => (
           <>
-            <Shelf onHeight={setShelf}>{bar || markBar || up.bar || review.bar}</Shelf>
+            <Shelf onHeight={setShelf}>{bar || markBar || up.bar || review.bar || pick.bar || asking.bar}</Shelf>
             {review.menu}
+            {pick.dialog}
+            {asking.box}
             <CrossFade of={reading?.about.split(' ')[0] ?? ''} without="[data-text]" ready={drawnIn} className="relative flex min-h-0 flex-1 flex-col">
-              <Pages alone={layout === 'view'} review={review.layer} groups={seen} named={docs.length > 1} panelWidth={width} fitTo={fitTo} spread={reading?.spread ?? 'one'} about={reading?.about ?? ''} zoom={zoom} reveal={reveal} spots={spots} onSpotGone={onSpotGone} onZoom={setZoom} onFitted={setFitted} links={links} cropping={cropping} shelf={shelf} up={up} filling={!tool} onFill={onFill} finding={finding} frame={(page) => cropFrame(page) || markSurface(page) || up.surface(page)} menu={(pages) => <><ActionMenu groups={items}><div ref={frame} className="min-w-0 flex-1" onContextMenuCapture={menu} onDoubleClick={compact ? () => setFitTo('width') : undefined}>{pages}</div></ActionMenu>{finding.bar}</>} />
+              <Pages alone={layout === 'view'} review={review.layer} groups={seen} named={docs.length > 1} panelWidth={width} fitTo={fitTo} spread={reading?.spread ?? 'one'} about={reading?.about ?? ''} zoom={zoom} reveal={reveal} spots={spots} onSpotGone={onSpotGone} onZoom={setZoom} onFitted={setFitted} links={links} cropping={cropping} shelf={shelf} up={up} filling={!tool} onFill={onFill} finding={finding} frame={(page) => cropFrame(page) || markSurface(page) || up.surface(page) || pick.surface(page) || asking.surface(page)} menu={(pages) => <><ActionMenu groups={items}><div ref={frame} className="min-w-0 flex-1" onContextMenuCapture={menu} onDoubleClick={compact ? () => setFitTo('width') : undefined}>{pages}</div></ActionMenu>{finding.bar}</>} />
             </CrossFade>
             {layout === 'view' && <Jobs />}
             {<footer className={cn('bg-card text-muted-foreground grid h-9 shrink-0 items-center gap-3 border-t px-3 text-xs', compact && width < 600 ? 'grid-cols-[0_auto_minmax(0,1fr)] gap-2' : 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]')}>
@@ -426,6 +433,8 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
   const height = y + 8
   const crops = JSON.stringify(items.map((i) => i.page?.crop)), cropped = useRef(crops)
   useEffect(() => { cropped.current = crops })
+  // (its scrollbar comes as the pointer nears it; with the pages small beside it, there's none)
+  useEffect(() => (beside ? undefined : nearBar(area.current!)), [beside])
   const latest = useRef(items)
   useEffect(() => { latest.current = items })
 
@@ -658,7 +667,8 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
     getSelection()?.empty()
   }
 
-  const atEdge = (e: PointerEvent) => { if (e.pointerType === 'mouse' && !e.buttons) overMap(e.clientX > e.currentTarget.getBoundingClientRect().right - (mapOpen ? MINIMAP : 14)) }
+  // (the small pages come as soon as the pointer is where their left edge will be, not only at the view's very edge; and stay while it's over them)
+  const atEdge = (e: PointerEvent) => { if (e.pointerType === 'mouse' && !e.buttons) overMap(e.clientX > e.currentTarget.getBoundingClientRect().right - MINIMAP) }
   const foundAt = () => items.flatMap((i) => (i.page && i.fitted ? finding.on(i.page.id).matches.map((m) => { const c = turnedOn(i.page!.crop ?? { left: 0, top: 0, width: 1, height: 1 }, i.page!.rotation), b = turnedOn(m.parts[0]!, i.page!.rotation); return { key: m.key, at: i.y + ((b.top + b.height / 2 - c.top) / c.height) * i.fitted!.box.height } }) : []))
   return (
     <div

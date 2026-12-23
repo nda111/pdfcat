@@ -4,7 +4,7 @@ import { init, type WrappedPdfiumModule } from '@embedpdf/pdfium'
 
 export type PdfiumJob = { id: number } & ({ wasm: string } | { has: string } | { open: string; data: ArrayBuffer } | { draw: string; index: number; width: number; height: number } | { close: string })
 const FLAGS = 0x01 | 0x10 // (its annotations too; red first, as a canvas has it)
-const MOST = 4
+const MOST = 2 // (each is its file whole, in its memory, which never gets smaller)
 
 let engine: Promise<WrappedPdfiumModule> | undefined, url = ''
 const open = new Map<string, { doc: number; data: number }>()

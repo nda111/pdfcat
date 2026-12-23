@@ -43,7 +43,7 @@ export const addSource = (source: Source) => void sources.set(source.id, source)
 // pdf.js's view of each, made when it's drawn: many may be open, few looked at. Those last used are kept.
 const parsed = new Map<string, Promise<pdfjs.PDFDocumentProxy>>()
 const drawing = new Map<string, number>() // how many pages of each are being drawn
-const KEEP = 6
+const KEEP = 2 // (each holds its file's pictures as unpacked, its fonts...: another one looked at again is opened again, in a moment)
 // (pictures are unpacked by pdf.js, not by the browser, which is a little faster at first but keeps up to half a gigabyte of them)
 const parse = (data: ArrayBuffer) => pdfjs.getDocument({
   data, isImageDecoderSupported: false, fontExtraProperties: true, // (what its fonts are called: bold, italic and the like are told by that)
@@ -74,7 +74,7 @@ export async function openSource(file: Blob, handle?: FileHandle, progress: (don
       Array.from({ length: pdf.numPages }, async (_, i) => {
         const { width, height } = (await pdf.getPage(i + 1)).getViewport({ scale: 1 })
         signal?.throwIfAborted()
-        if (++measured % 20 === 0) progress(0.2 + (0.8 * measured) / pdf.numPages)
+        if (++measured % Math.max(1, Math.round(pdf.numPages / 50)) === 0) progress(0.2 + (0.8 * measured) / pdf.numPages) // (a step a fiftieth at most: the ring eases between them)
         return { width, height }
       }),
     )

@@ -1,6 +1,6 @@
 """Where Save puts a document (the user's 90), with a CSW Studio server that has the storage (My files: dbcat's):
 - one not in dbcat: Save and Ctrl+S download it at once, or write to the file of this computer it was saved to; the arrow at the button's
-  end has dbcat, which is its place from then on
+  end has dbcat, which is its place from then on; by a finger it opens as it's let go of
 - one of dbcat's: Save and Ctrl+S write to that same file, told each time; by the arrow the same, and a download, which only copies it
 - several, some of dbcat's and some not; the question as one is closed; the server not reached
 - the page just loaded and the server slow: Save waits for it, and puts a file of dbcat's in its place; never come, it's downloaded, said so,
@@ -115,6 +115,18 @@ try:
         wears(save, 'disk'); wide = save.bounding_box()['width']
         assert downloads == ['하나.pdf'] * 2 and not there(), (downloads, there()); downloads.clear()
         turn(); more.click(); assert items() == ['dbcat에 저장…', '내려받기'], items(); page.wait_for_timeout(400); m = menu.bounding_box(); assert abs(m['x'] + m['width'] - a['x'] - a['width']) < 2, (m, a); shot(page, 'save-menu'); page.keyboard.press('Escape'); expect(menu).to_have_count(0)
+        # the arrow by a finger, on a screen with both: the menu as it's let go of, not as it goes down, and it stays; tapped again, closed. Held or moved, nothing. By a pen too;
+        # a mouse has it as it goes down. None of them saves
+        cdp = ctx.new_cdp_session(page); box = more.bounding_box(); x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+        def finger(kind, *at): cdp.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [{'x': p, 'y': q, 'id': 1} for p, q in at]})
+        def pen(kind): cdp.send('Input.dispatchMouseEvent', {'type': kind, 'x': x, 'y': y, 'button': 'left', 'clickCount': 1, 'pointerType': 'pen'})
+        for down, up in ((lambda: finger('touchStart', (x, y)), lambda: finger('touchEnd')), (lambda: pen('mousePressed'), lambda: pen('mouseReleased'))):
+            down(); page.wait_for_timeout(120); assert menu.count() == 0; up(); expect(menu).to_be_visible(); page.wait_for_timeout(500); expect(menu).to_be_visible()
+            down(); page.wait_for_timeout(60); up(); expect(menu).to_have_count(0); page.wait_for_timeout(500); expect(menu).to_have_count(0)
+        finger('touchStart', (x, y)); page.wait_for_timeout(600); assert menu.count() == 0; finger('touchEnd'); page.wait_for_timeout(500); expect(menu).to_have_count(0)
+        finger('touchStart', (x, y)); finger('touchMove', (x - 8, y + 14)); page.wait_for_timeout(50); finger('touchEnd'); page.wait_for_timeout(500); expect(menu).to_have_count(0)
+        more.hover(); page.mouse.down(); expect(menu).to_be_visible(); page.mouse.up(); page.wait_for_timeout(400); expect(menu).to_be_visible(); page.keyboard.press('Escape'); expect(menu).to_have_count(0)
+        more.focus(); page.keyboard.press('Enter'); expect(menu).to_be_visible(); page.keyboard.press('Escape'); expect(menu).to_have_count(0); assert not downloads and not there(); expect(unsaved).to_have_count(1)
         # by the keys alone: Alt+Down on Save, the first there, where (its name there already), saved; Ctrl+S over the menu isn't the browser's
         save.focus(); page.keyboard.press('Alt+ArrowDown'); expect(menu.get_by_role('menuitem').first).to_be_focused(); page.keyboard.press('Control+s'); expect(menu).to_be_visible()
         page.keyboard.press('Enter'); name = page.locator('#drive-pick-name'); expect(name).to_have_value('하나.pdf'); expect(name).to_be_focused(); expect(page.locator('#drive-pick-ok')).to_be_enabled(); page.wait_for_timeout(500); page.keyboard.press('Enter')

@@ -149,7 +149,7 @@ export function FittedPage({ fitted: { sheet, box }, className, glides, ...page 
 const drawn = new Map<string, WeakRef<HTMLCanvasElement>>()
 
 // Those that were being read when another file was turned to: held on to, so that coming back they're there at once
-const held: HTMLCanvasElement[] = [], MOST_HELD = 6, MOST_PIXELS = 24e6
+const held: HTMLCanvasElement[] = [], MOST_HELD = 6, MOST_PIXELS = 12e6 // (a screenful or so, on a fine screen)
 function hold(canvas: HTMLCanvasElement) {
   held.unshift(canvas)
   for (let pixels = 0, i = 0; i < held.length; i++) if ((pixels += held[i]!.width * held[i]!.height) > MOST_PIXELS || i >= MOST_HELD) held.length = i

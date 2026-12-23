@@ -1,4 +1,5 @@
 import { cn } from 'cn'
+import { AskcatMark } from '@corecat/ui/ask'
 import { useId } from 'react'
 import logo from '../../assets/icons/logo.svg'
 import bibcatSvg from '../../assets/icons/bibcat.svg?raw'
@@ -92,3 +93,6 @@ export const QIcon = ({ className }: { className?: string }) => (
 // bibcat's own mark (apps/assets/icons/bibcat.svg, as bibcat has it: its cat), in the colour of what's around it, as icons are
 const BIBCAT_BOX = /viewBox="([^"]+)"/.exec(bibcatSvg)?.[1] ?? '0 0 24 24', BIBCAT_INSIDE = bibcatSvg.replace(/^[\s\S]*?<svg[^>]*>|<\/svg>\s*$/g, '')
 export const BibcatIcon = ({ className }: { className?: string }) => <svg xmlns="http://www.w3.org/2000/svg" viewBox={BIBCAT_BOX} aria-hidden className={cn('lucide', className)} dangerouslySetInnerHTML={{ __html: BIBCAT_INSIDE }} />
+
+/** askcat's mark, in askcat's own ink (the "Ask askcat" tool: askcat's, not pdfcat's red) */
+export const AskIcon = ({ className }: { className?: string }) => <AskcatMark className={cn('lucide text-[light-dark(#4a72d8,#8fb0f3)]', className)} />

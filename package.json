@@ -1,6 +1,6 @@
 {
   "name": "pdfcat",
-  "version": "2.3.0",
+  "version": "2.4.0-dev.6",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
@@ -20,5 +20,8 @@
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "katex": "^0.19.1"
   }
 }
