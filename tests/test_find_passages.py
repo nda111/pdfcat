@@ -3,7 +3,7 @@ page. The passages read in pdfwork's process and ranked by their words (BM25); b
 stand-in, Ollama's /api/embed, that knows a few ideas); kept current from the change feed (a new version read again, the earlier one
 dropped); a file deleted or unshared gone at once. Locked PDFs (the vault, a password), files pdfcat may not read, and another
 account's never read. Invented files only. Run: uv run python tests/test_find_passages.py"""
-import http.server, io, json, os, re, tempfile, threading
+import http.server, io, json, os, re, tempfile, threading, time
 for flag in ('CORECAT_NO_UPDATES', 'CORECAT_NO_DIALOG', 'CORECAT_NO_TAILSCALE', 'CORECAT_NO_MDNS'): os.environ.setdefault(flag, '1')
 os.environ['PDFCAT_INDEX'] = 'off'  # (no thread: each run asked for here, so what's read when is known)
 for k in ('URL', 'MODEL', 'KIND', 'KEY', 'REMOTE'): os.environ.pop(f'PDFCAT_EMBED_{k}', None)
@@ -116,9 +116,13 @@ os.environ['PDFCAT_EMBED_URL'] = f'http://127.0.0.1:{srv.server_port}'
 os.environ.pop('PDFCAT_EMBED_URL')
 assert call(boss, query='felines')['passages'] == []
 os.environ['PDFCAT_EMBED_URL'] = f'http://127.0.0.1:{srv.server_port}'
+index.EMBED_PAUSE = 0  # (quick here; the pauses themselves below)
+# (a search asks for the question's vector only: the passages get theirs in the thread's run, slowly, never while someone waits)
+n = len(asked); got = call(boss, query='felines'); assert sum(k for _, _, k in asked[n:]) == 1 and got['passages'] == [], (asked[n:], got)
+index.run(store, seconds=30)
 got = call(boss, query='felines')
 assert got['by'] == 'meaning and words' and got['passages'][0]['file'] == cats['id'] and 'note' not in got, got
-assert all(p == '/api/embed' and m == 'stand-in' for p, m, _ in asked) and sum(n for _, _, n in asked) >= 5, asked
+assert all(p == '/api/embed' and m == 'stand-in' and k <= index.EMBED_BATCH for p, m, k in asked) and sum(n for _, _, n in asked) >= 5, asked
 n = len(asked); call(boss, query='a vessel'); assert sum(k for _, _, k in asked[n:]) == 1, 'only the question: the passages have theirs'
 assert call(boss, query='a vessel')['passages'][0]['file'] == boats['id']
 # (the source gone: by words, as before, said so)
@@ -129,13 +133,45 @@ for k in ('URL', 'MODEL'): os.environ.pop(f'PDFCAT_EMBED_{k}')
 index._askcat_seen.clear(); assert call(boss, query='felines')['by'] == 'words'
 by_askcat = []
 def answer(user, body):
+    if not body['texts']: return {'busy': 0, 'limits': {'texts': 256, 'chars': 1000000}}
     by_askcat.append((int(user['id']), len(body['texts'])))
     return {'model': 'bge-m3', 'dims': 3, 'limits': {'texts': 256, 'chars': 1000000},
             'vectors': [[sum(w in idea for w in re.findall(r'\w+', t.lower())) + 0.01 for idea in IDEAS] for t in body['texts']]}
 askcat_embed[0] = answer; index._askcat_seen.clear()
+assert call(boss, query='felines')['passages'] == []  # (by words, while the passages have no vectors yet: the search wakes the run for them)
+index.run(store, seconds=30)
 got = call(boss, query='felines'); assert got['by'] == 'meaning and words' and got['passages'][0]['file'] == cats['id'], got
 assert index.embedder(boss).model == 'askcat:bge-m3' and all(u == int(boss['id']) for u, _ in by_askcat) and sum(n for _, n in by_askcat) >= 5, by_askcat
 askcat_embed[0] = None; index._askcat_seen.clear(); assert call(boss, query='kittens')['by'] == 'words'
+
+# ---- low in priority (hubcat's trial: the first index run kept a chat waiting on the same computer for minutes): askcat's embeddings
+# and its chats take turns on one model's computer (a lock here); each batch small, a pause after each, and none begun while a chat is
+# going (askcat says `busy`): a chat waits for one batch at most, and the run stops for it, the rest at the next
+log = store.ingest(boss['id'], 'pdfcat', text_pdf([[f'Leaf {k}: zorbl quandle frimp, the {k}th of the made-up words.'] for k in range(1, 81)]), 'log.pdf', type='application/pdf')
+index.run(store, seconds=30)  # (read; no vectors: no source now)
+gpu, busy, calls = threading.Lock(), [0], []
+def slow(user, body):
+    if not body['texts']: return {'busy': busy[0], 'limits': {'texts': 256, 'chars': 1000000}}
+    with gpu:
+        began = time.monotonic(); time.sleep(0.25); calls.append((began, len(body['texts'])))
+    return {'model': 'bge-m3', 'dims': 3, 'busy': busy[0], 'limits': {}, 'vectors': [[1.0, 0.5, 0.2] for _ in body['texts']]}
+askcat_embed[0] = slow; index._askcat_seen.clear(); index.EMBED_PAUSE = 0.15
+call(boss, query='zorbl')  # (asked: the run looks at this account)
+running = threading.Thread(target=index.run, args=(store,), kwargs={'seconds': 60}); t0 = time.monotonic(); running.start()
+while not calls and time.monotonic() - t0 < 10: time.sleep(0.02)
+time.sleep(0.1)
+busy[0] = 1; asked_at = time.monotonic()
+with gpu: waited = time.monotonic() - asked_at; time.sleep(0.5)  # (the chat: its turn, then it answers for a while)
+busy[0] = 0; chat_end = time.monotonic()
+running.join(30); assert not running.is_alive()
+assert waited < 0.4, f'a chat waited {waited:.2f} s for the index'
+assert all(k <= index.EMBED_BATCH for _, k in calls) and len(calls) >= 2, calls
+during = [b for b, _ in calls if asked_at + 0.3 < b < chat_end]; assert not during, ('begun while a chat was going', during)
+n = len(calls); call(boss, query='zorbl'); index.run(store, seconds=60)  # (the rest, at the next run: each batch, then a pause)
+batches = [b for b, k in calls[n:] if k > 1]; gaps = [b2 - b1 for b1, b2 in zip(batches, batches[1:])]
+assert len(batches) >= 3 and all(g >= 0.25 + 0.14 for g in gaps), (gaps, calls[n:])
+askcat_embed[0] = None; index._askcat_seen.clear(); index.EMBED_PAUSE = 0
+store.trash(Who(boss, 'pdfcat', picks=True), log['id'])  # (out of the way of what's below)
 
 # ---- kept current: a new version read again from the change feed (by the run), the earlier one dropped
 before = boats['object']

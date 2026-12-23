@@ -46,7 +46,11 @@ INDEXED_FILES = 1000    # (an account's PDFs indexed, at most: the latest change
 ACCOUNT_PASSAGES = 120_000  # (an account's passages, at most: about 100 MB of text)
 FOUND_MOST = 30         # (passages found at once, at most)
 PER_FILE = 3            # (passages of one file among those found, at most: the others' room)
-EMBED_BATCH = 32        # (passages sent for vectors at once)
+EMBED_BATCH = 8         # (passages sent for vectors at once: small, so a chat on the same model's computer waits for one at most)
+EMBED_PAUSE = 2.0       # (seconds between two of them, at the least; a slow one's (EMBED_SLOW) four times as long as it took)
+EMBED_SLOW = 1.0        # (seconds: one taking longer is the computer busy with something else)
+START_AFTER = 300       # (seconds after the server starts before the thread's first run: not all at once with everything else)
+KEEP_ALIVE = '30s'      # (an Ollama of the installer's keeps its embedding model this long after, not beside a chat model for minutes)
 EMBED_TIMEOUT = 30      # (seconds the source of embeddings is waited for)
 RETRY_FAILED = 86400    # (seconds before a file that couldn't be read is tried again)
 SCHEMA = '''
@@ -211,7 +215,7 @@ class Embedder:
         if self.kind == 'openai':
             at, body = f'{self.url}/embeddings', {'model': self.model_name, 'input': texts}
         else:
-            at, body = f'{self.url}/api/embed', {'model': self.model_name, 'input': texts, 'truncate': True}
+            at, body = f'{self.url}/api/embed', {'model': self.model_name, 'input': texts, 'truncate': True, 'keep_alive': KEEP_ALIVE}
         q = urllib.request.Request(at, data=json.dumps(body).encode(), method='POST', headers={
             'Content-Type': 'application/json', 'User-Agent': 'pdfcat-server', **({'Authorization': f'Bearer {self.key}'} if self.key else {})})
         with urllib.request.urlopen(q, timeout=EMBED_TIMEOUT) as r:
@@ -220,6 +224,10 @@ class Embedder:
         if len(got) != len(texts):
             raise ValueError('not one vector each')
         return [_unit(v) for v in got]
+
+
+class Busy(Exception):
+    """The source of embeddings is busy with someone's chat: the rest later"""
 
 
 class AskcatEmbedder(Embedder):
@@ -241,6 +249,12 @@ class AskcatEmbedder(Embedder):
             raise ValueError('askcat gave no vectors')
         return said
 
+    @staticmethod
+    def _busy(user) -> bool:
+        core = _plugin().app.core
+        said = core.plugins.ask('askcat', 'embed', user, {'texts': []}, 'pdfcat')
+        return bool(isinstance(said, dict) and said.get('busy'))
+
     @classmethod
     def of(cls, user) -> 'AskcatEmbedder | None':
         uid = int(user['id'])
@@ -255,13 +269,25 @@ class AskcatEmbedder(Embedder):
         _askcat_seen[uid] = (time.monotonic(), made)
         return made
 
+    checks = True  # (askcat after dev.36 answers an empty ask with only {busy, limits}: looked at before each batch)
+
     def embed(self, texts: list[str]) -> list[list[float]]:
         out: list[list[float]] = []
         for i in range(0, len(texts), self.most):
+            if self.checks and len(texts) > 1:
+                try:
+                    if self._busy(self.user):
+                        raise Busy()
+                except Busy:
+                    raise
+                except Exception:  # noqa: BLE001  (an askcat that doesn't answer that: told by the batch's answer instead)
+                    AskcatEmbedder.checks = False
             try:
                 said = self._ask(self.user, texts[i:i + self.most])
             except (LookupError, RuntimeError) as e:
                 raise ValueError(str(e)) from None
+            if said.get('busy'):
+                raise Busy()  # (a chat or a run of askcat's going: it comes first)
             if str(said['model']) != self.model_name:
                 _askcat_seen.pop(int(self.user['id']), None)  # (another model now: learnt again next time)
                 raise ValueError(f"askcat's embedding model is {said['model']} now")
@@ -336,14 +362,23 @@ def embed(store, e: Embedder, objects: list[str], until: float) -> bool:
             if time.monotonic() >= until:
                 return True
             part = rows[i:i + EMBED_BATCH]
+            began = time.monotonic()
             try:
                 vs = e.embed([r['text'] for r in part])
+            except Busy:
+                return True  # (the rest at the next run)
             except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError) as err:
                 print(f'pdfcat: the source of embeddings failed ({e.model}): {err}')
                 return False
             with _lock:
                 c.executemany('insert or replace into vectors (id, object, model, v) values (?, ?, ?, ?)',
                               [(r['id'], o, e.model, array.array('f', v).tobytes()) for r, v in zip(part, vs)])
+            # (low in priority: a pause after each, longer if it was slow, the computer being busy with something else meanwhile)
+            took = time.monotonic() - began
+            rest = max(EMBED_PAUSE, 4 * took if took > EMBED_SLOW else 0)
+            if time.monotonic() + rest >= until:
+                return True
+            time.sleep(rest)
     return True
 
 
@@ -384,6 +419,12 @@ def _by_words(c, q: str, objects: list[str], most: int) -> list[sqlite3.Row]:
     marks = ','.join('?' * len(objects))
     return c.execute(f'select p.id, p.object, p.page, p.text, bm25(passages) s from passages join passages_of p on p.id = passages.rowid '
                      f'where passages match ? and p.object in ({marks}) order by s limit ?', (m, *objects, most)).fetchall()
+
+
+def _without_vectors(c, e: Embedder, objects: list[str]) -> bool:
+    marks = ','.join('?' * len(objects))
+    return bool(c.execute(f'select 1 from passages_of p where p.object in ({marks}) and not exists (select 1 from vectors v where v.id = p.id '
+                          'and v.model = ?) limit 1', (*objects, e.model)).fetchone())
 
 
 def _by_meaning(c, e: Embedder, q: str, objects: list[str], most: int) -> list[sqlite3.Row] | None:
@@ -431,8 +472,11 @@ def find(store, user, query: str, limit: int = 8, wait: float = 10) -> dict:
     words = _by_words(c, query, ids, limit * 8)
     meant = None
     if e and ids:
-        embed(store, e, ids, until)
+        # (only the question: the passages get theirs in the thread, slowly, not while someone waits; those without one yet are found by
+        # their words meanwhile)
         meant = _by_meaning(c, e, query, ids, limit * 8)
+        if _without_vectors(c, e, ids):
+            wake(int(user['id']))
     if meant is not None:
         by = 'meaning and words'
         # (reciprocal rank fusion: each list's rank, not its score, as the two scores can't be compared)
@@ -503,6 +547,8 @@ def start(store):
 
 
 def _loop():
+    # (a while after the server's up: what's started with it, and the people's first chats, first)
+    time.sleep(float(os.environ.get('PDFCAT_INDEX_START') or START_AFTER))
     while True:
         _wake.wait(POLL)
         _wake.clear()
