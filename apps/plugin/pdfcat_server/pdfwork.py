@@ -343,7 +343,9 @@ def count(job):
     return out
 
 
-OPS = {f.__name__: f for f in (info, outline, search, annotations, render, rotate, delete_pages, reorder, extract, merge, annotate, count)}
+from .passages import passages  # noqa: E402 (search by meaning: each PDF's text in passages, for the index: index.py)
+
+OPS = {f.__name__: f for f in (info, outline, search, annotations, render, rotate, delete_pages, reorder, extract, merge, annotate, count, passages)}
 
 
 def main():

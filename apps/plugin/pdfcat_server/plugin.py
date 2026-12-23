@@ -654,8 +654,8 @@ def _count(store, objects: list[dict]):
             return  # (said as not known: tried again the next time)
 
 
-def _shelf(store, user) -> list:
-    """The PDFs pdfcat reads for the account, not in the trash, the latest changed first: each its node and object"""
+def _shelf(store, user, most: int = LISTED_MOST) -> list:
+    """The PDFs pdfcat reads for the account, not in the trash, the latest changed first (`most` of them): each its node and object"""
     if store is None:
         raise ToolError('not-found', 'There is no storage on this server.')
     who, uid = _who(user), int(user['id'])
@@ -665,7 +665,7 @@ def _shelf(store, user) -> list:
                       f"(select node from store_shares where user_id = ? and app = 'pdfcat')) order by n.changed desc", uid, uid)
     out = []
     for r in rows:
-        if len(out) >= LISTED_MOST:
+        if len(out) >= most:
             break
         if not store.in_trash(r) and store.may(who, r, 'read'):
             out.append(dict(r))
@@ -1088,3 +1088,39 @@ def tool_merge(call):
 
 # ---------- a reference cited, looked up in bibcat (task 109): its routes, through bibcat's tools ----------
 from . import cite  # noqa: E402,F401  (its routes are put on `app` as it's read)
+
+
+# ---- found by what it's about (task 109, 11): the bookshelf's passages, indexed by index.py (words always; meaning if a source of
+# embeddings is set up), kept current by its own thread from the change feed, and the hourly tidy
+from . import index as _index  # noqa: E402
+
+
+@app.on('store_ready')
+def _index_start(store):
+    _index.start(store)
+
+
+@app.on('tidy')
+def _index_tidy():
+    _index.tidy()
+
+
+@app.tool('find_passages', "Find passages in the PDFs on the pdfcat bookshelf by what they are about, not only their exact words: gives "
+          "each passage's file, name, page and text, the best first.",
+          params={'query': {'type': 'string', 'description': 'What to look for: a few words, or a question'},
+                  'limit': {'type': 'integer', 'description': f'How many passages (default 8, at most {_index.FOUND_MOST})'}},
+          optional=('limit',), kind='read', touches=TOUCHES, limit=60)
+def tool_find_passages(call):
+    return _index.find(call.store, call.user, call.args['query'], call.args.get('limit') or 8, wait=30)
+
+
+@app.route.get('/passages')
+async def passages(user, q: str = '', limit: int = 12):
+    """The bookshelf's passages about `q`, for pdfcat's page (as find_passages gives them); what isn't read yet waited for a few seconds"""
+    store = _the_store()
+    if store is None:
+        raise HTTPException(503, 'the storage isn\'t ready')
+    try:
+        return await run_in_threadpool(_index.find, store, user, q, limit, 8)
+    except ToolError as e:
+        raise HTTPException(400, e.message)
