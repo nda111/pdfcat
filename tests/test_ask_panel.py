@@ -134,9 +134,14 @@ try:
         # pages named: as buttons under it, and in the answer's words
         expect(panel.locator('[data-panel-page]')).to_have_count(2); expect(panel.locator('[data-panel-page="2"]')).to_have_text('2쪽')
         number = v.get_by_role('textbox', name='쪽'); expect(number).to_have_value('1')
-        rect = v.wait_for_function("() => { const h = CSS.highlights.get('pdfcat-page'); if (!h || h.size < 2) return null; const r = [...h][0].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: [...h][0].toString() } }", timeout=10_000).json_value()
-        assert rect['text'] == 'p. 2', rect
-        v.mouse.click(rect['x'], rect['y']); expect(number).to_have_value('2', timeout=10_000)
+        # (measured and clicked again if the answer was still being drawn, its words moving, as it was measured)
+        for attempt in range(5):
+            rect = v.wait_for_function("() => { const h = CSS.highlights.get('pdfcat-page'); if (!h || h.size < 2) return null; const r = [...h][0].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: [...h][0].toString() } }", timeout=10_000).json_value()
+            assert rect['text'] == 'p. 2', rect
+            v.mouse.click(rect['x'], rect['y'])
+            try: expect(number).to_have_value('2', timeout=2_000); break
+            except AssertionError:
+                if attempt == 4: raise
         panel.locator('[data-panel-page="3"]').click(); expect(number).to_have_value('3', timeout=10_000)
         # quick asks: on in the same chat; by section, the outline's sections and their pages
         panel.locator('[data-ask-quick=summary]').click()

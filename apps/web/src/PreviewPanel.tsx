@@ -501,6 +501,7 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
   // it's painted (told only by the scroll event, a frame later, the pages coming into sight were missing for that frame); and as a jump,
   // so one that was out of sight a moment (on its way out still) doesn't glide in from where it was before the zoom)
   const [rezoomed, setRezoomed] = useState(0)
+  const laid = `${Math.round(zoom * 100)}-${rezoomed}`
   const settled = () => queueMicrotask(() => { list.current?.look(); setRezoomed((n) => n + 1) })
   // (shown again, or come back to: where it was sideways, from the middle; else the middle, not its left end)
   useLayoutEffect(() => {
@@ -696,12 +697,15 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
     >
       {menu(
         <div className="h-full select-none" data-hand={hand ?? undefined} onPointerDownCapture={grab} onClickCapture={(e) => { if (hand || moved.current) { moved.current = false; e.stopPropagation(); e.preventDefault() } }} onPointerDown={down}>
+          <style>{`ul[data-laid="${laid}"] > li:not([data-laid="${laid}"]) { visibility: hidden }`}</style>
           <ScrollArea ref={area} label={t('preview')} sideways bar={!beside} settle={about ? undefined : items.map((i) => i.key).join()} className="h-full">
             <GlideList
               key={about.split(' ')[0]} // (another file isn't what this one turns into: it's there at once)
               ref={list} glide={crops !== cropped.current ? CROPS : undefined}
               items={items} width={width} height={height} jump={`${about} ${panelWidth} ${viewHeight} ${fitTo} ${fitTo === 'free' ? zoom : ''} ${rezoomed}`}
-              item={({ page }) => (page ? { 'data-preview': page.id } : {})}
+              // (each as it's laid out now: one on its way out (out of range at a zoom's step) is still drawn for a frame where it was, at the
+              // size it was, over those in its place now; hidden at once, by the rule below)
+              list={{ 'data-laid': laid }} item={({ page }) => (page ? { 'data-preview': page.id, 'data-laid': laid } : { 'data-laid': laid })}
             >
               {({ heading, page, number, counted, fitted }) => {
                 if (!page || !fitted) return <h3 className="truncate text-xs leading-4 font-semibold">{heading}</h3>

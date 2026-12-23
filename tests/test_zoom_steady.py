@@ -6,7 +6,7 @@ from playwright.sync_api import expect
 from editor import editor, file, make_pdf
 
 REC = """([x, y]) => { window.rec = []; const t0 = performance.now(); const step = () => {
-  const ps = [...document.querySelectorAll('[data-preview]')].map((p) => ({ id: p.dataset.preview, r: p.getBoundingClientRect() })).filter(({ r }) => r.bottom > 0 && r.top < innerHeight)
+  const ps = [...document.querySelectorAll('[data-preview]')].filter((p) => getComputedStyle(p).visibility !== 'hidden').map((p) => ({ id: p.dataset.preview, r: p.getBoundingClientRect() })).filter(({ r }) => r.bottom > 0 && r.top < innerHeight)  // (as seen: one hidden on its way out isn't)
   const under = ps.find(({ r }) => y >= r.top && y <= r.bottom)
   window.rec.push({ t: performance.now() - t0, ps: ps.map(({ id, r }) => [id, Math.round(r.top), Math.round(r.left), Math.round(r.width)]), fy: under ? (y - under.r.top) / under.r.height : null, under: under?.id })
   if (performance.now() - t0 < 1800) requestAnimationFrame(step) }; requestAnimationFrame(step) }"""
