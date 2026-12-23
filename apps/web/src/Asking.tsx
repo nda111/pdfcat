@@ -14,6 +14,7 @@ import { motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { toast } from 'sonner'
 import { ask, heard } from './askcat'
+import { AskScans } from './AskScans'
 import { shownSize } from './crop'
 import type { OpenDocument, Page } from './documents'
 import { nodeAt, type Node } from './drive'
@@ -233,6 +234,8 @@ function AskPopover({ asked, lang, node, name, onClose, onKept }: { asked: Asked
   return (
     <div ref={box} style={place} data-ask-popover data-ask-node={node?.id ?? ""} data-ask-answered={answered ? "" : undefined} className="corecat-ask bg-card flex flex-col rounded-xl border shadow-lg" role="dialog" aria-label="askcat">
       <AskBox app="pdfcat" ask={asking} context={asked.context} lang={lang} placement="inline" onClose={onClose} className="border-0! shadow-none!" />
+      {/* (a part drawn: its table, or its text, read from its picture) */}
+      <AskScans context={asked.context} node={node} name={name} about={asked.about} lang={lang} onKept={onKept} />
       <div className="text-muted-foreground flex items-center gap-1 border-t px-2 py-1 text-xs">
         {node && answered && (
           <button type="button" data-ask-keep disabled={kept !== 'no'} onClick={() => void keep()} title={t('askKeepHint', { name: notesName(name) })}
