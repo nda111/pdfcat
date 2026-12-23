@@ -11,6 +11,7 @@ import { useState } from 'react'
 import type { OpenDocument } from './documents'
 import { files, nameOf, sealedAs, type Node } from './drive'
 import { accountKey } from './hub'
+import { MeaningSearch } from './MeaningSearch'
 import { currentLang, t } from './i18n'
 
 /** The folder saved to last, for the next to start there; and where the window to open from was left (looking there alone doesn't change
@@ -24,26 +25,29 @@ const lang = () => (currentLang() === 'ko' ? 'ko' : 'en') as 'ko' | 'en'
 // (the tab opened as it's pressed, its address after: a browser blocks one opened later)
 const seeInDbcat = () => { const tab = window.open('about:blank', '_blank'); void appOrigin('dbcat').then((at) => { if (tab) { tab.opener = null; tab.location.replace(`${at}/`) } }, () => tab?.close()) }
 
-export function DriveDialog({ open, onClose, onOpen }: { open: boolean; onClose: () => void; onOpen: (nodes: Node[]) => void }) {
+export function DriveDialog({ open, onClose, onOpen, onOpenAt }: { open: boolean; onClose: () => void; onOpen: (nodes: Node[]) => void; onOpenAt: (file: string, page: number, name: string) => void }) {
   return (
     <Dialog open={open} onOpenChange={(on) => { if (!on) onClose() }}>
       <DriveWindow id="drive" aria-describedby={undefined} className="flex h-[min(720px,calc(100dvh-2rem))] flex-col gap-3 sm:max-w-[min(960px,92vw)]">
-        <Inside onClose={onClose} onOpen={onOpen} />
+        <Inside onClose={onClose} onOpen={onOpen} onOpenAt={onOpenAt} />
       </DriveWindow>
     </Dialog>
   )
 }
-function Inside({ onClose, onOpen }: { onClose: () => void; onOpen: (nodes: Node[]) => void }) {
+function Inside({ onClose, onOpen, onOpenAt }: { onClose: () => void; onOpen: (nodes: Node[]) => void; onOpenAt: (file: string, page: number, name: string) => void }) {
   const [picked, setPicked] = useState<Node[]>([]), pdfs = picked.filter((n) => n.kind === 'file')
   const go = (nodes: Node[]) => { const some = nodes.filter((n) => n.kind === 'file'); if (some.length) { onClose(); onOpen(some) } }
   return (
     <>
       <DialogHeader><DriveTitle>{t('drive')}</DriveTitle></DialogHeader>
+      {/* (searched by what they're about: what's found in place of the files, till it's left) */}
+      <MeaningSearch onOpenAt={(file, page, name) => { onClose(); onOpenAt(file, page, name) }}>
       <DriveView
         files={files} lang={lang()} type="application/pdf" several className="min-h-0 flex-1" start={seen ?? undefined} nameOf={nameOf} sealName={sealedAs}
         onPick={setPicked} onOpen={(n) => go([n])} onPlace={(at) => { if (at.node && !at.rest.length) seen = at.node.id }}
         menu={(nodes) => [[{ label: t('driveOpen'), icon: FolderOpen, shortcut: 'Enter', run: nodes.some((n) => n.kind === 'file') ? () => go(nodes) : undefined }], [{ label: t('driveSee'), icon: ExternalLink, run: seeInDbcat }]]}
       />
+      </MeaningSearch>
       <DialogFooter>
         <Button variant="ghost" className="sm:mr-auto" onClick={seeInDbcat}><ExternalLink /> {t('driveSee')}</Button>
         <Button variant="outline" onClick={onClose}>{t('refClose')}</Button>

@@ -27,7 +27,7 @@ assert c.post('/api/core/admin/users', json={'username': 'cat', 'password': 'cor
 core = plugin.app.core; db, store, tools = core.db, core.store, core.tools
 boss, cat = (db.one('select * from users where username = ?', u) for u in ('boss', 'cat'))
 kinds = {s.name: s.kind for s in tools.list(boss, apps=['pdfcat'])}
-assert kinds == {**dict.fromkeys(['list_files', 'read_page', 'search', 'outline', 'info', 'annotations', 'render_page'], 'read'), **dict.fromkeys(['annotate', 'rotate', 'delete_pages', 'reorder', 'extract', 'merge'], 'change')}, kinds
+assert kinds == {**dict.fromkeys(['list_files', 'read_page', 'search', 'outline', 'info', 'annotations', 'render_page', 'find_passages'], 'read'), **dict.fromkeys(['annotate', 'rotate', 'delete_pages', 'reorder', 'extract', 'merge'], 'change')}, kinds
 
 
 def call(user, tool, **args):

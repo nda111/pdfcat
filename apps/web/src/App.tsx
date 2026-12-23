@@ -582,6 +582,14 @@ export function App() {
       } catch (e) { if (!isAbort(e)) { console.error(e); toast.error(t('driveOpenFailed', { name: called })) } }
     }
   }
+  /** Found by what it's about (MeaningSearch): its PDF opened, at that page */
+  async function openAt(file: string, page: number, name: string) {
+    const n = await driveFiles.get(file).catch(() => null)
+    if (!n) return void toast.error(t('driveOpenFailed', { name }))
+    await openNodes([n])
+    const to = store.get().docs.find((d) => d.shelf === n.id)?.pages[page - 1]
+    if (to) requestAnimationFrame(() => showInPreview(to.id))
+  }
   /** Put in My files, in the folder picked, as they are now (locked with the vault, if that's picked there), and that's where they're saved from then
    *  on; or (`copy`) only a copy of it as it is now, the document itself left as it was */
   async function putInDrive(which: OpenDocument[], { copy = false } = {}): Promise<boolean> {
@@ -1407,7 +1415,7 @@ export function App() {
       <ConfirmHost lang={currentLang() === 'ko' ? 'ko' : 'en'} />
       <FirstConnectHost />
       <ShelfDeleteDialog ids={offShelfAsk} onCancel={() => setOffShelfAsk(null)} onDelete={() => { const ids = offShelfAsk ?? []; setOffShelfAsk(null); void offShelf(ids) }} />
-      <DriveDialog open={asking?.what === 'drive'} onClose={() => setAsking(null)} onOpen={(nodes) => void openNodes(nodes)} />
+      <DriveDialog open={asking?.what === 'drive'} onClose={() => setAsking(null)} onOpen={(nodes) => void openNodes(nodes)} onOpenAt={(file, page, name) => void openAt(file, page, name)} />
       <ClashDialog
         clash={clashes[0] ?? null} onCancel={() => setClashes((all) => all.slice(1))}
         onOver={(doc) => { setClashes((all) => all.slice(1)); void save([store.get().docs.find((d) => d.id === doc.id) ?? doc], true, true) }}
