@@ -1,6 +1,6 @@
 {
   "name": "@pdfcat/extension",
-  "version": "2.4.0-dev.8",
+  "version": "2.4.0-dev.9",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
