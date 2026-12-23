@@ -15,6 +15,7 @@ import { LOOKS } from './verdicts'
 import { Copy } from 'lucide-react'
 import { toast } from 'sonner'
 import { BibcatButton } from '../bibcat'
+import { InBibcat } from './InBibcat'
 import { entryOf, namesIn, workOf, type Work as Cite } from './bibtex'
 
 /** A reference clicked in the text: whether there's such a work, at once. Asked about the first time, as that's sent elsewhere; the answer is kept. */
@@ -62,7 +63,8 @@ function Cites({ work }: { work: () => Cite }) {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t pt-2">
       <Button size="sm" variant="outline" onClick={copy}><Copy /> {t('bibCopyEntry')}</Button>
-      <BibcatButton size="sm" works={() => [work()]} />
+      {/* (in the person's bibcat library, asked of it through their server: else the button as it was) */}
+      <InBibcat work={work()} otherwise={<BibcatButton size="sm" works={() => [work()]} />} />
     </div>
   )
 }

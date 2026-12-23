@@ -1084,3 +1084,7 @@ def tool_merge(call):
     with _work(store, 'merge', [_object(store, r) for r in rows], seconds=85, out=True) as (said, made):
         n = _put(store, call.user, made, parent=rows[0]['parent'] if rows[0]['account'] == int(call.user['id']) else None, name=name)
     return _made(n, said['pages'], f'Made {len(rows)} PDFs one,')
+
+
+# ---------- a reference cited, looked up in bibcat (task 109): its routes, through bibcat's tools ----------
+from . import cite  # noqa: E402,F401  (its routes are put on `app` as it's read)

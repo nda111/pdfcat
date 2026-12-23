@@ -1,5 +1,6 @@
 // Links as they're read: with "Fig. 4", where LaTeX makes a link of the 4 alone, the word before it belongs to the link,
 // and is in its colour with it.
+import { byNameIn } from './by-name'
 import { CITED, kindOf, NAMED, placesIn, type MadeDest } from './made-links'
 import { pageLinks, pageText, type PageLink, type Source, type TextPiece } from './source'
 
@@ -82,7 +83,7 @@ async function written(source: Source, index: number, links: PageLink[], pieces:
   // (see made-links.ts). Not those of the places themselves ("Figure 3:" over its own caption).
   // (only where there's something to make them of, and where the page has no links within the paper: one that has, has them all, as LaTeX
   // makes them. All of it is read for where they lead, once)
-  const mentions = (text: string) => new RegExp(CITED.source).test(text) || new RegExp(NAMED.source, 'iu').test(text)
+  const mentions = (text: string) => new RegExp(CITED.source).test(text) || new RegExp(NAMED.source, 'iu').test(text) || byNameIn(text).length > 0
   if (links.some((l) => !l.url) || !read.some((line) => mentions(line.text))) return addresses
   const places = await placesIn(source).catch((e) => { console.error(e); return null })
   if (!places?.size) return addresses
@@ -97,6 +98,7 @@ async function written(source: Source, index: number, links: PageLink[], pieces:
       const inside = cited[1]!, start = cited.index + 1
       for (const n of inside.matchAll(/\d+/g)) link(`cite ${n[0]}`, line, start + n.index, start + n.index + n[0].length)
     }
+    for (const { from, to, key } of byNameIn(line.text)) link(key, line, from, to)
     for (const named of line.text.matchAll(NAMED)) {
       const kind = kindOf(named[1]!)
       if (kind) link(`${kind} ${named[2]}`, line, named.index, named.index + named[0].length)

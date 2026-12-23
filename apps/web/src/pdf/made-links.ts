@@ -2,6 +2,7 @@
 // to its heading, "Eq. (5)" to the formula numbered so. Made from how it's written (once a document, read all through), and only where
 // there's no link of its own already; they lead where its own would, and are followed and shown in the same way (see named.ts).
 import { referencesIn } from '../references/list'
+import { keysOf } from './by-name'
 import { pageText, type Source, type TextPiece } from './source'
 
 /** Where one leads: a page, how far down it (0 to 1) */
@@ -53,7 +54,11 @@ async function find(source: Source): Promise<Map<string, Made>> {
   const places = new Map<string, Made>(), at = (key: string, made: Made) => { if (!places.has(key)) places.set(key, made) }
   const pages = await Promise.all(source.sizes.map(async (size, index) => ({ index, size, pieces: (await pageText(source, index, 0, false)).filter((p) => p.text && Math.abs(p.angle) < 1) })))
   // The references, by their numbers
-  for (const ref of referencesIn(pages.map((p) => ({ pieces: p.pieces, height: p.size.height })))) if (/^\d+$/.test(ref.label)) at(`cite ${ref.label}`, { index: ref.at.page, down: ref.at.down, x: null })
+  for (const ref of referencesIn(pages.map((p) => ({ pieces: p.pieces, height: p.size.height })))) {
+    if (/^\d+$/.test(ref.label)) at(`cite ${ref.label}`, { index: ref.at.page, down: ref.at.down, x: null })
+    // (and by its first author and year: "(Marrow et al., 2019)", see by-name.ts)
+    for (const key of keysOf(ref)) at(key, { index: ref.at.page, down: ref.at.down, x: null })
+  }
   // Captions, headings, formulas' numbers
   const sizes = pages.flatMap((p) => p.pieces.map((q) => q.size)).sort((a, b) => a - b), body = sizes[Math.floor(sizes.length / 2)] ?? 10
   for (const { index, size, pieces } of pages) {
