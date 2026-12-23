@@ -7,7 +7,7 @@ import { t, type TextKey } from './i18n'
 import { AskIcon, BibcatIcon, OcrIcon } from './icons'
 
 type Icon = ComponentType<{ className?: string }>
-export type CommandId = 'images' | 'ask' | 'toView' | 'toEdit' | 'rotateLeft' | 'rotateRight' | 'tilt' | 'scan' | 'ocrReview' | 'crop' | 'markup' | 'watermark' | 'numbering' | 'extract' | 'split' | 'merge' | 'makePdf' | 'exportAs' | 'ocr' | 'sign' | 'protect' | 'compress' | 'flatten' | 'pipeline' | 'web' | 'references' | 'bibtex' | 'bibcat' | 'related' | 'hidden' | 'compare' | 'print' | 'copyImage' | 'saveAsFile' | 'selectAll' | 'remove'
+export type CommandId = 'images' | 'ask' | 'askPanel' | 'toView' | 'toEdit' | 'rotateLeft' | 'rotateRight' | 'tilt' | 'scan' | 'ocrReview' | 'crop' | 'markup' | 'watermark' | 'numbering' | 'extract' | 'split' | 'merge' | 'makePdf' | 'exportAs' | 'ocr' | 'sign' | 'protect' | 'compress' | 'flatten' | 'pipeline' | 'web' | 'references' | 'bibtex' | 'bibcat' | 'related' | 'hidden' | 'compare' | 'print' | 'copyImage' | 'saveAsFile' | 'selectAll' | 'remove'
 type Command = {
   label: TextKey
   icon: Icon
@@ -41,6 +41,7 @@ export const COMMANDS: Record<CommandId, Command> = {
   hidden: { label: 'hidden', icon: ScanEye, shortcut: 'A', key: { key: 'a' } },
   images: { label: 'images', icon: Images, shortcut: 'X', key: { key: 'x' } },
   ask: { label: 'ask', icon: AskIcon },
+  askPanel: { label: 'askPanel', icon: AskIcon },
   compare: { label: 'compare', icon: GitCompareArrows, shortcut: 'B', key: { key: 'b' } },
   sign: { label: 'sign', icon: Signature, shortcut: 'G', key: { key: 'g' } },
   protect: { label: 'protect', icon: ShieldCheck, shortcut: 'K', key: { key: 'k' } },
@@ -61,7 +62,7 @@ export type Actions = Partial<Record<CommandId, () => void>>
 export const commandFor = (e: KeyboardEvent) =>
   (Object.keys(COMMANDS) as CommandId[]).find((id) => COMMANDS[id].key && isKey(e, COMMANDS[id].key))
 /** What's offered to who reads a document */
-export const FOR_READING: ReadonlySet<CommandId> = new Set(['toEdit', 'markup', 'sign', 'ocr', 'ocrReview', 'scan', 'tilt', 'references', 'bibtex', 'bibcat', 'related', 'hidden', 'images', 'ask', 'compare', 'print', 'copyImage', 'saveAsFile'])
+export const FOR_READING: ReadonlySet<CommandId> = new Set(['toEdit', 'markup', 'sign', 'ocr', 'ocrReview', 'scan', 'tilt', 'references', 'bibtex', 'bibcat', 'related', 'hidden', 'images', 'ask', 'askPanel', 'compare', 'print', 'copyImage', 'saveAsFile'])
 
 /** Commands as items of a menu; those in `hide` aren't there at all when they can't be used */
 export const commandItems = (ids: CommandId[], actions: Actions, hide: CommandId[] = []): MenuItem[] => ids

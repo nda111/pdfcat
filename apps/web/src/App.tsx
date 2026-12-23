@@ -30,6 +30,7 @@ import { type Moved, moveOn, readPdf, readWeb, isDefault, setUpDefault, takeFrom
 import { chooseFiles, isImage, isPdf, isWriting, type Opened } from './files'
 import { HiddenDialog } from './HiddenDialog'
 import { OutlinePanel } from './OutlinePanel'
+import { AskPanel } from './AskPanel'
 import { currentLang, t, useLang } from './i18n'
 import { PagesIcon } from './icons'
 import { inTurn, isAbort, job, jobStore } from './jobs'
@@ -1148,6 +1149,9 @@ export function App() {
   const [keptLayout, setKeptLayout] = useKept<'auto' | 'workspace' | 'both' | 'view'>('layout', 'auto')
   // (on a small screen there's no room for both side by side: one or the other)
   const compact = useCompact(), phone = usePhone(), mostPerRow = phone ? 3 : 5, [drawer, setDrawer] = useState<'tools' | 'side' | null>(null), [drawerTab, setDrawerTab] = useState<'tools' | 'side'>('tools')
+  // (the askcat panel beside the pages, in the viewer: AskPanel.tsx. Not on a small screen, where there's no room beside them)
+  const [askPanel, setAskPanel] = useKept<'open' | 'shut'>('ask-panel', 'shut'), askSide = useRef<HTMLDivElement>(null)
+  if (viewing && active && !compact) actions.askPanel = () => setAskPanel((now) => (now === 'open' ? 'shut' : 'open'))
   const chosenLayout = compact && keptLayout === 'both' ? 'view' : keptLayout !== 'auto' ? keptLayout : room >= 760 && !compact ? 'both' : 'workspace'
   // (the page view needed for something, though only the workspace was chosen: it's there until another is chosen, or the tool is done. What was chosen stays, for the next visit.)
   const [needed, setNeeded] = useState<'tool' | 'page' | null>(null)
@@ -1176,10 +1180,11 @@ export function App() {
     // (as it'll be, with a panel on its way: but for those within, which share it)
     // (after the first time in its own time: a panel dragged wider has it change at every step, and all the pages fitted to it)
     // (the list dragged wider beside both: the workspace takes that up, and the page view follows once it's let go of)
-    const measure = (first?: unknown) => draggedPanel() === 'documents' && latestLayout.current === 'both' ? undefined : (first === true ? (set: () => void) => set() : startTransition)(() => setRoom(Math.round(work.current!.getBoundingClientRect().width - side.current!.getBoundingClientRect().width + roomToCome() - roomToCome(work.current))))
+    const measure = (first?: unknown) => draggedPanel() === 'documents' && latestLayout.current === 'both' ? undefined : (first === true ? (set: () => void) => set() : startTransition)(() => setRoom(Math.round(work.current!.getBoundingClientRect().width - side.current!.getBoundingClientRect().width - (askSide.current?.getBoundingClientRect().width ?? 0) + roomToCome() - roomToCome(work.current))))
     const resized = new ResizeObserver(measure)
     resized.observe(work.current!)
     resized.observe(side.current!)
+    if (askSide.current) resized.observe(askSide.current)
     measure(true)
     const stop = onFolding(measure)
     return () => {
@@ -1288,7 +1293,8 @@ export function App() {
                       ) : <ZoomControl zoom={zoom} {...ZOOM} label={t('size')} text={{ zoom: t('zoom'), reset: t('zoomReset') }} className="ml-auto" onChange={setZoom} />}
                     </footer>
                   </motion.main>
-                  <motion.div variants={from(40, 0.14)} className="flex">
+                  {/* (in the viewer, what's over its heads is at its own end: the askcat panel may be beside it) */}
+                  <motion.div variants={from(40, 0.14)} className={cn('flex', toRead && 'relative')}>
                     {room > 0 && <PreviewPanel layout={layout} level={level} leave={leaveTool} controls={controls} actionsFor={actionsFor} docs={toRead ? [toRead] : shown} room={room}
                       reading={toRead ? {
                         spread, about: `${toRead.id} ${turn}`, head: <ReadingHead doc={toRead} more={docs.length < 2 ? more : undefined} />,
@@ -1296,6 +1302,7 @@ export function App() {
                         foot: <ReadingFoot spread={spread} onSpread={setSpread} paper={paper} onPaper={(to) => changeSmoothly(() => setPaper(to), false)} onTurn={(by) => setTurned((all) => ({ ...all, [toRead.id]: (all[toRead.id] ?? 0) + by }))} />,
                       } : undefined} reveal={reveal} spots={spots} onSpotGone={(id) => setSpots((all) => all.filter((p) => p.id !== id))} tool={tool} onLay={(pageId, over, made) => { if (kept) void keepSource(made).catch(notKept); dispatch({ type: 'lay', over: new Map([[pageId, over]]) }) }} onCrop={(crops) => dispatch({ type: 'crop', crops })} onMark={(ids, marks) => dispatch({ type: 'mark', ids, marks })} onProperties={(doc) => setAsking({ what: 'properties', id: doc.id })} onFill={(pageId, name, value) => dispatch({ type: 'fill', pageId, name, value })} signing={signing} onNeeded={() => showView('page')} onClearMarks={(without) => dispatch({ type: 'clearMarks', without })} onMarkup={(pageId, markups, without) => dispatch({ type: 'markup', pageId, markups, without })} onToolEnd={endTool} onGo={goTo} onLink={(url) => setAsking({ what: 'link', url })} onCode={(code) => setAsking({ what: 'code', code })} />}
                   </motion.div>
+                  <div ref={askSide} className="flex">{toRead && !compact && <AskPanel doc={toRead} open={askPanel === 'open'} onClose={() => setAskPanel('shut')} onPage={goToPage} />}</div>
                 </motion.div>
               ) : loading ? (
                 // (corecat's loading look: the circle with pdfcat's logo; it takes over from index.html's own without a blink. While the file's on its

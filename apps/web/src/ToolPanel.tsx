@@ -22,7 +22,7 @@ import { VIEWING } from './windows'
 import { NO_EXTENSIONS, usePhone } from './compact'
 
 type Group = { title: TextKey; tools: CommandId[] }
-const READING: Group[] = [{ title: 'reading', tools: ['markup', 'sign', 'tilt', 'images'] }, { title: 'scans', tools: ['scan', 'ocr', 'ocrReview'] }, { title: 'review', tools: ['ask', 'compare', 'references', 'bibtex', 'hidden'] }, { title: 'document', tools: ['print'] }]
+const READING: Group[] = [{ title: 'reading', tools: ['markup', 'sign', 'tilt', 'images'] }, { title: 'scans', tools: ['scan', 'ocr', 'ocrReview'] }, { title: 'review', tools: ['ask', 'askPanel', 'compare', 'references', 'bibtex', 'hidden'] }, { title: 'document', tools: ['print'] }]
 // (from what's done most, and first, to what's done with it in the end. Quarter turns are by their keys, and in the pages' menu.)
 const EDITING: Group[] = [
   { title: 'organize', tools: ['merge', 'split', 'extract', 'remove', 'tilt', 'crop'] },
@@ -47,7 +47,7 @@ export function ToolPanel({ actions, on, drawer }: {
   const [about, setAbout] = useState(false), [account, setAccount] = useState(false), [scrolled, setScrolled] = useState(false)
   // (where there's less room, or on a tablet, folded to begin with)
   const [shown, setShown] = useKept<'open' | 'folded'>('tools', window.innerWidth < 1100 || NO_EXTENSIONS ? 'folded' : 'open')
-  const phone = usePhone(), askShown = useAskShown(), hidden = new Set<CommandId>([...(phone ? BIG : []), ...(NO_EXTENSIONS ? EXTENDED : []), ...(askShown ? [] : ['ask' as const])])
+  const phone = usePhone(), askShown = useAskShown(), hidden = new Set<CommandId>([...(phone ? BIG : []), ...(NO_EXTENSIONS ? EXTENDED : []), ...(askShown ? [] : ['ask' as const, 'askPanel' as const])])
   const open = !!drawer || shown === 'open', lang = useLang(), installable = useInstallable()
   const panel = useRef<HTMLElement>(null), [folding, setFolding] = useState(false)
   useFolding(panel, folding ? (open ? OPEN : FOLDED) : null)
