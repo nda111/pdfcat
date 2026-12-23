@@ -6,7 +6,7 @@ account's never read. Invented files only. Run: uv run python tests/test_find_pa
 import http.server, io, json, os, re, tempfile, threading
 for flag in ('CORECAT_NO_UPDATES', 'CORECAT_NO_DIALOG', 'CORECAT_NO_TAILSCALE', 'CORECAT_NO_MDNS'): os.environ.setdefault(flag, '1')
 os.environ['PDFCAT_INDEX'] = 'off'  # (no thread: each run asked for here, so what's read when is known)
-for k in ('URL', 'MODEL', 'KIND', 'KEY'): os.environ.pop(f'PDFCAT_EMBED_{k}', None)
+for k in ('URL', 'MODEL', 'KIND', 'KEY', 'REMOTE'): os.environ.pop(f'PDFCAT_EMBED_{k}', None)
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from fastapi.testclient import TestClient
@@ -101,6 +101,10 @@ srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Embed); threading.Thread
 assert index.embedder() is None
 os.environ.update(PDFCAT_EMBED_URL=f'http://127.0.0.1:{srv.server_port}', PDFCAT_EMBED_MODEL='stand-in')
 assert index.embedder().model == 'ollama:stand-in'
+# (another computer's: not used unless the installer says so; the passages' text would go there)
+os.environ['PDFCAT_EMBED_URL'] = 'https://embed.example/'; assert index.embedder() is None
+os.environ['PDFCAT_EMBED_REMOTE'] = '1'; assert index.embedder() is not None; os.environ.pop('PDFCAT_EMBED_REMOTE')
+os.environ['PDFCAT_EMBED_URL'] = f'http://127.0.0.1:{srv.server_port}'
 os.environ.pop('PDFCAT_EMBED_URL')
 assert call(boss, query='felines')['passages'] == []
 os.environ['PDFCAT_EMBED_URL'] = f'http://127.0.0.1:{srv.server_port}'

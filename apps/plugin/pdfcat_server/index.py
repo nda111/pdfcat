@@ -242,12 +242,30 @@ def embedder() -> Embedder | None:
         try:
             with open(Path(P.app.core.config.data_dir) / 'config.toml', 'rb') as f:
                 t = tomllib.load(f).get('pdfcat') or {}
-            said = {k: t.get(f'embed_{k}') for k in ('url', 'model', 'kind', 'key')}
+            said = {k: t.get(f'embed_{k}') for k in ('url', 'model', 'kind', 'key', 'remote')}
         except (OSError, tomllib.TOMLDecodeError, AttributeError):
             return None
     if not (isinstance(said['url'], str) and re.match(r'^https?://', said['url']) and isinstance(said['model'], str) and said['model']):
         return None
+    # (the passages' text goes there: this computer's own by default; another only if the installer says so, PDFCAT_EMBED_REMOTE=1 or
+    # [pdfcat] embed_remote = true)
+    if not _loopback(said['url']) and not (os.environ.get('PDFCAT_EMBED_REMOTE') == '1' or said.get('remote') is True):
+        print(f'pdfcat: the source of embeddings {said["url"]!r} is not on this computer; set PDFCAT_EMBED_REMOTE=1 to use it', flush=True)
+        return None
     return Embedder(said['url'], said['model'], 'openai' if said.get('kind') == 'openai' else 'ollama', said.get('key') or '')
+
+
+def _loopback(url: str) -> bool:
+    """Whether it's this computer's own (localhost, 127.0.0.0/8, ::1)"""
+    import ipaddress
+    import urllib.parse
+    host = (urllib.parse.urlsplit(url).hostname or '').lower()
+    if host == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def use(e: Embedder | None):
