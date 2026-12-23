@@ -178,6 +178,8 @@ function openPage(csl: Part['works'], pdf?: Pdf) {
 /** The PDF of the work last handed to bibcat's page, for it to ask for once the person has added it there */
 let handing: { page: Window | null; pdf: Pdf } | null = null
 /** From the dialog: its page with those works (none was sent); null: its page as it is, to see whether they came */
+/** One reference in bibcat's page (bibcat 2.4: `#item=<id>`, the id its find tool gives), in the tab bibcat's opened in */
+export const openInBibcat = (item: string) => void window.open(`${bibcatAt}/#item=${encodeURIComponent(item)}`, 'bibcat')
 export function openBibcat(id: string | null) {
   if (id === null) return void window.open(bibcatAt, 'bibcat')
   const a = asking

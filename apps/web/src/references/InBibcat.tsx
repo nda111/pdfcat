@@ -11,7 +11,7 @@ import { BookmarkCheck } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { openBibcat } from '../bibcat'
+import { openInBibcat } from '../bibcat'
 import { hub, state, useConn } from '../hub'
 import { currentLang, t } from '../i18n'
 import { BibcatIcon } from '../icons'
@@ -89,7 +89,7 @@ export function InBibcat({ work, otherwise }: { work: Work; otherwise: ReactNode
       {there.length ? (
         <motion.div key="there" data-in-bibcat="there" variants={fade} initial="hidden" animate="shown" exit="gone" className="flex flex-wrap items-center gap-1.5">
           <span className="flex items-center gap-1.5 text-xs font-medium text-[light-dark(#17703a,#5cc283)]" title={there[0]!.title}><BookmarkCheck className="size-4" /> {t('citeThere')}</span>
-          <Button size="sm" variant="outline" onClick={() => openBibcat(null)}><BibcatIcon /> {t('citeOpen')}</Button>
+          <Button size="sm" variant="outline" onClick={() => openInBibcat(there[0]!.id)}><BibcatIcon /> {t('citeOpen')}</Button>
         </motion.div>
       ) : card && card !== 'asking' ? (
         <motion.div key="card" data-cite-card variants={fade} initial="hidden" animate="shown" exit="gone" className="bg-muted flex w-full flex-col gap-2 rounded-md p-2.5 text-xs">

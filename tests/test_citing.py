@@ -1,7 +1,7 @@
 """A reference cited in a PDF, looked up in the person's bibcat library (task 109, 5), against a corecat server with pdfcat's plugin and
 a stand-in for bibcat's plugin (its tools find and add, as bibcat has them, and add's card; it keeps what it was asked), through
 corecat's test hub:
-- a citation with a link of its own ("[1]") clicked: its entry, found in bibcat by its DOI: "In your library", and bibcat opened
+- a citation with a link of its own ("[1]") clicked: its entry, found in bibcat by its DOI: "In your library", and bibcat opened at that reference (#item=)
 - one by name and year without a link ("Quill (2021)"), made a link to its entry: not in the library; "Add to bibcat" shows bibcat's
   card first, nothing added till "Add"; then added, and in the library
 - bibcat without its tools: nothing of it, the usual button as before
@@ -121,6 +121,7 @@ try:
         assert ['find', '10.5555/whisk.2019.7'] in calls(), calls()
         expect(popup.get_by_role('button', name='bibcat에 추가')).to_have_count(0); shot(page, 'cite-there')
         with page.expect_popup() as pop: there.get_by_role('button', name='bibcat에서 열기').click()
+        assert pop.value.url.endswith('/#item=r1') or '#item=r1' in pop.value.url, pop.value.url  # (that reference itself, bibcat 2.4)
         pop.value.close(); page.bring_to_front(); page.keyboard.press('Escape'); expect(popup).to_have_count(0)
 
         # "Quill (2021)", written without a link: made one, to its entry; not in the library
