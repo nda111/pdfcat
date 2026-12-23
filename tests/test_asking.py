@@ -4,7 +4,7 @@ service: it keeps what it's asked and the pictures it's given, and answers in Ma
   words in it as text too), in askcat's cornflower
 - asked, answered: kept as a note, "tale.notes.md" beside the PDF in My files; kept again, added at its end, one file still; the notes
   shown in pdfcat (the tool's Notes)
-- text selected first, then the tool: asked about that text
+- text selected first, then the tool: asked about that text (and the PDF itself named, its page)
 - askcat not for this account: no tool at all
 Made-up files only. Build first (npm run build), then: uv run python tests/test_asking.py"""
 import hashlib, json, os, pathlib, re, socket, subprocess, tempfile, time, http.server, threading, functools
@@ -153,7 +153,7 @@ try:
         v.get_by_role('button', name='askcat에게 묻기').click(); vbox = v.locator('[data-ask-popover]'); expect(vbox).to_be_visible(timeout=15_000)
         expect(vbox.locator('[data-ask-chip=text]')).to_contain_text('1쪽 선택한 텍스트'); v.wait_for_timeout(600); assert vbox.bounding_box()['y'] >= words.bounding_box()['y'] + words.bounding_box()['height'], (vbox.bounding_box(), words.bounding_box()); expect(vbox.locator('[data-ask-chip=picture]')).to_have_count(0)
         vbox.locator('[data-ask-field]').fill('Why?'); v.keyboard.press('Enter'); expect(vbox.locator('[data-ask-answer] strong')).to_be_visible(timeout=15_000)
-        asked = seen()['asked'][-1]; assert [p['kind'] for p in asked['context']] == ['text'] and asked['context'][0]['text'].strip() == 'Whiskers grow at night', asked
+        asked = seen()['asked'][-1]; assert [p['kind'] for p in asked['context']] == ['text', 'file'] and asked['context'][0]['text'].strip() == 'Whiskers grow at night' and asked['context'][1]['pages'] == [1], asked  # (the PDF itself named too: task 109)
         shot(v, 'ask-selection'); v.close()
         # askcat not for this account: no tool at all (no button that does nothing)
         boss.get('/api/askcat/mode', params={'to': 'account'}); page.reload(); expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000)

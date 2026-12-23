@@ -55,6 +55,7 @@ import { nearBar } from './near-bar'
 import { usePicking } from './Picking'
 import { useAsking } from './Asking'
 import { useTranslating } from './Translating'
+import { useSuggesting } from './Suggesting'
 
 const PREVIEW_ZOOM = { min: 10, max: 400 }
 /** How far from the middle the pages were moved sideways, the last time: where they are when they're shown again */
@@ -211,7 +212,8 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
   const { bar: markBar, marked, surface: markSurface, leave: leaveMark } = useMarking({ kind: tool === 'watermark' || tool === 'numbering' ? tool : null, pages: here, onApply: onMark, onEnd: onToolEnd })
   const pick = usePicking({ on: tool === 'images', docs, onEnd: onToolEnd })
   const translating = useTranslating({ docs })
-  const asking = useAsking({ on: tool === 'ask', docs, onEnd: onToolEnd, more: translating.button })
+  const suggesting = useSuggesting({ on: tool === 'ask', docs })
+  const asking = useAsking({ on: tool === 'ask', docs, onEnd: onToolEnd, more: <>{translating.button}{suggesting.button}</> })
   const up = useMarkingUp({ on: tool === 'markup', signing, pages: docs.flatMap((d) => d.pages), here, onChange: onMarkup, onClear: onClearMarks, onEnd: onToolEnd })
   useEffect(() => { leave.current = () => leaveCrop() || leaveMark() || up.leave() })
   const [shelf, setShelf] = useState(0)
@@ -299,13 +301,13 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
       >
         {(width) => (
           <>
-            <Shelf onHeight={setShelf}>{bar || markBar || up.bar || review.bar || pick.bar || asking.bar}</Shelf>
+            <Shelf onHeight={setShelf}>{bar || markBar || up.bar || review.bar || pick.bar || suggesting.bar || asking.bar}</Shelf>
             {review.menu}
             {pick.dialog}
             {asking.box}
             {translating.view}
             <CrossFade of={reading?.about.split(' ')[0] ?? ''} without="[data-text]" ready={drawnIn} className="relative flex min-h-0 flex-1 flex-col">
-              <Pages alone={layout === 'view'} review={review.layer} groups={seen} named={docs.length > 1} panelWidth={width} fitTo={fitTo} spread={reading?.spread ?? 'one'} about={reading?.about ?? ''} zoom={zoom} reveal={reveal} spots={spots} onSpotGone={onSpotGone} onZoom={setZoom} onFitted={setFitted} links={links} cropping={cropping} shelf={shelf} up={up} filling={!tool} onFill={onFill} finding={finding} frame={(page) => cropFrame(page) || markSurface(page) || up.surface(page) || pick.surface(page) || asking.surface(page)} menu={(pages) => <><ActionMenu groups={items}><div ref={frame} className="min-w-0 flex-1" onContextMenuCapture={menu} onDoubleClick={compact ? () => setFitTo('width') : undefined}>{pages}</div></ActionMenu>{finding.bar}</>} />
+              <Pages alone={layout === 'view'} review={review.layer} groups={seen} named={docs.length > 1} panelWidth={width} fitTo={fitTo} spread={reading?.spread ?? 'one'} about={reading?.about ?? ''} zoom={zoom} reveal={reveal} spots={spots} onSpotGone={onSpotGone} onZoom={setZoom} onFitted={setFitted} links={links} cropping={cropping} shelf={shelf} up={up} filling={!tool} onFill={onFill} finding={finding} frame={(page) => cropFrame(page) || markSurface(page) || up.surface(page) || pick.surface(page) || suggesting.surface(page) || asking.surface(page)} menu={(pages) => <><ActionMenu groups={items}><div ref={frame} className="min-w-0 flex-1" onContextMenuCapture={menu} onDoubleClick={compact ? () => setFitTo('width') : undefined}>{pages}</div></ActionMenu>{finding.bar}</>} />
             </CrossFade>
             {layout === 'view' && <Jobs />}
             {<footer className={cn('bg-card text-muted-foreground grid h-9 shrink-0 items-center gap-3 border-t px-3 text-xs', compact && width < 600 ? 'grid-cols-[0_auto_minmax(0,1fr)] gap-2' : 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]')}>

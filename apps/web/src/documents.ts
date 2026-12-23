@@ -112,6 +112,8 @@ export type Action =
   | { type: 'rename'; id: string; name: string }
   | { type: 'describe'; id: string; info: Info }
   | { type: 'saved'; id: string; pages: Page[]; info?: Info; size: number }
+  /** its file's newer version (askcat's change, in My files) taken in, as saved: what it was before is a step back (Undo) */
+  | { type: 'retake'; id: string; sourceId: string; pageCount: number }
   // pages of the documents shown:
   | { type: 'select'; pageId: string; mode: SelectMode }
   | { type: 'selectThese'; ids: ReadonlySet<string> }
@@ -291,6 +293,13 @@ export function reduce(state: State, action: Action): State {
       return edit((d) => (d.id === action.id ? { info: action.info } : null))
     case 'saved':
       return { ...state, docs: docs.map((d) => (d.id === action.id ? { ...d, saved: action.pages, savedInfo: action.info, savedSize: action.size } : d)) }
+    case 'retake': {
+      const doc = docs.find((d) => d.id === action.id)
+      if (!doc) return state
+      const step = state.step + 1, pages = newDocument(doc.name, action.sourceId, action.pageCount).pages
+      const taken: OpenDocument = { ...doc, baseId: action.sourceId, pages, original: pages, saved: pages, info: undefined, savedInfo: undefined, savedSize: undefined, selected: new Set(), past: [...doc.past, { name: doc.name, pages: doc.pages, info: doc.info, step }], future: [] }
+      return { ...state, docs: docs.map((d) => (d === doc ? taken : d)), step, reopened: [], unmade: state.unmade.filter((u) => !u.from.includes(doc.id)) }
+    }
 
     case 'select': {
       const { pageId: id, mode } = action

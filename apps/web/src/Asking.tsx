@@ -13,6 +13,7 @@ import { Check, NotebookPen, NotebookText, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
+import { fileContext, whyNotChanged } from './AskChanges'
 import { ask, heard } from './askcat'
 import { AskScans } from './AskScans'
 import { shownSize } from './crop'
@@ -74,6 +75,10 @@ export async function partText(page: Page, part: Part): Promise<string> {
   return lines.map((l) => l.words.join(' ').replace(/\s+/g, ' ').trim()).join('\n').trim()
 }
 
+/** The PDF itself, named in what's asked (one of My files, not locked): askcat knows which it is, and its tools change that one, the
+ *  page asked about given (AskChanges.tsx follows what it changes) */
+const withFile = (doc: OpenDocument | undefined, page: number) => { const f = fileContext(doc, [page]); return f ? [f] : [] }
+
 type Asked = { /** where what's asked about is now (it moves as the pages do) */ anchor: () => Anchor | null; context: AskPart[]; about: string; doc?: OpenDocument; key: number }
 type Notes = { node: Node; text: string; name: string }
 
@@ -103,7 +108,7 @@ export function useAsking({ on, docs, onEnd, more }: { on: boolean; docs: OpenDo
     const page = docs.flatMap((d) => d.pages).find((p) => p.id === chosen[0]!.pageId), doc = page && docOf(page)
     if (!page || locked(doc)) return
     const n = doc!.pages.indexOf(page) + 1, about = t('askSelection', { n: String(n) })
-    setAsked({ anchor: () => { const r = range.getBoundingClientRect(); return r.width || r.height ? r : null }, about, doc, key: ++count.current, context: [{ kind: 'text', text: chosen.map((s) => s.text).join('\n'), label: about }] })
+    setAsked({ anchor: () => { const r = range.getBoundingClientRect(); return r.width || r.height ? r : null }, about, doc, key: ++count.current, context: [{ kind: 'text', text: chosen.map((s) => s.text).join('\n'), label: about }, ...withFile(doc, n)] })
     getSelection()?.removeAllRanges()
   }, [on])
 
@@ -119,7 +124,7 @@ export function useAsking({ on, docs, onEnd, more }: { on: boolean; docs: OpenDo
     try {
       const [picture, words] = await Promise.all([partPicture(page, part, signal).then((b) => ask.picture(b, about)), partText(page, part).catch(() => '')])
       if (signal.aborted) return
-      setAsked({ anchor, about, doc, key: ++count.current, context: [picture, ...(words ? [{ kind: 'text' as const, text: words, label: t('askRegionText', { n: String(n) }) }] : [])] })
+      setAsked({ anchor, about, doc, key: ++count.current, context: [picture, ...(words ? [{ kind: 'text' as const, text: words, label: t('askRegionText', { n: String(n) }) }] : []), ...withFile(doc, n)] })
     } catch (e) {
       if (signal.aborted) return
       console.error(e)
@@ -244,6 +249,7 @@ function AskPopover({ asked, lang, node, name, onClose, onKept }: { asked: Asked
             {kept === 'yes' ? <Check /> : kept === 'keeping' ? <Spinner className="size-3.5" /> : <NotebookPen />}{kept === 'yes' ? t('askKeptShort') : t('askKeep')}
           </button>
         )}
+        {!node && asked.doc && whyNotChanged(asked.doc) === 'askChangesNeedFiles' && <span data-ask-no-changes className="min-w-0 truncate px-1.5" title={t('askChangesNeedFiles')}>{t('askChangesNeedFiles')}</span>}
         <button type="button" aria-label={t('askClose')} title={t('askClose')} onClick={onClose} className="hover:text-foreground hover:bg-accent ml-auto grid size-6 place-items-center rounded-md [&_svg]:size-3.5"><X /></button>
       </div>
     </div>
