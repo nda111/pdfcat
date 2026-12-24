@@ -11,7 +11,7 @@ dynamic = ["version"]
 description = "pdfcat's plugin for the CSW Studio server: pdfcat known to the server, and its pages for a server's own site"
 license = "AGPL-3.0-only"
 requires-python = ">=3.11"
-dependencies = ["corecat-server>=1.11.0.dev0,<2"]  # (in step with plugin.py's App(corecat=...), and with the corecat hubcat bundles)
+dependencies = ["corecat-server>=1.12.0.dev0,<2"]  # (in step with plugin.py's App(corecat=...), and with the corecat hubcat bundles)
 
 [project.urls]
 Homepage = "https://pdfcat.ghyeok.com"
@@ -32,4 +32,4 @@ packages = ["pdfcat_server"]
 [tool.hatch.build.targets.wheel.hooks.custom]
 
 [tool.uv.sources]
-corecat-server = { path = "/home/airlab/.cache/csw-studio/stage/corecat/v1.11-dev/corecat_server-1.11.0.dev2+gc079c1b.dfffbe32-py3-none-any.whl" }  # (staged, while askcat's tools are made: a GitHub release file again once corecat 1.11.0 is out)
+corecat-server = { path = "/home/airlab/.cache/csw-studio/stage/corecat/v1.12-dev/corecat_server-1.12.0.dev1+gc079c1b.db52850d-py3-none-any.whl" }  # (staged, while the chat's views are made: a GitHub release file again once corecat 1.11.0 is out)

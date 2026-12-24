@@ -308,6 +308,7 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
             {translating.view}
             <CrossFade of={reading?.about.split(' ')[0] ?? ''} without="[data-text]" ready={drawnIn} className="relative flex min-h-0 flex-1 flex-col">
               <Pages alone={layout === 'view'} review={review.layer} groups={seen} named={docs.length > 1} panelWidth={width} fitTo={fitTo} spread={reading?.spread ?? 'one'} about={reading?.about ?? ''} zoom={zoom} reveal={reveal} spots={spots} onSpotGone={onSpotGone} onZoom={setZoom} onFitted={setFitted} links={links} cropping={cropping} shelf={shelf} up={up} filling={!tool} onFill={onFill} finding={finding} frame={(page) => cropFrame(page) || markSurface(page) || up.surface(page) || pick.surface(page) || suggesting.surface(page) || asking.surface(page)} menu={(pages) => <><ActionMenu groups={items}><div ref={frame} className="min-w-0 flex-1" onContextMenuCapture={menu} onDoubleClick={compact ? () => setFitTo('width') : undefined}>{pages}</div></ActionMenu>{finding.bar}</>} />
+              {suggesting.card}
             </CrossFade>
             {layout === 'view' && <Jobs />}
             {<footer className={cn('bg-card text-muted-foreground grid h-9 shrink-0 items-center gap-3 border-t px-3 text-xs', compact && width < 600 ? 'grid-cols-[0_auto_minmax(0,1fr)] gap-2' : 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]')}>

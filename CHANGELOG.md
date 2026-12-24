@@ -21,7 +21,8 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
 - An askcat panel in the viewer, beside the pages: one chat for each PDF, kept with it and gone on with when it's opened again,
   with Continue in askcat. Quick asks about the whole document (summary, method, limitations, contributions, a summary by section
   following its outline) have askcat read a PDF in your files page by page through pdfcat's tools, never pasted whole. "My
-  highlights and notes" gathers yours into a summary. Pages an answer names ("p. 7", "7쪽") go to that page when clicked.
+  highlights and notes" gathers yours into a summary. Pages an answer names ("p. 7", "7쪽") are buttons that go to that page.
+  The panel is askcat's own box, the same as everywhere in CSW Studio; the last answer is kept as a note from its head.
 - Translate with askcat: a selection, or a whole page, into English or Korean, from the pages' menu or the Ask askcat tool. A
   selection's translation shows by it, a page's in a panel beside it. Nothing is written into the PDF; copy it, or keep it as a note.
 - In Ask askcat, a box drawn on a page also offers Table (the table in it as a table, to copy as Markdown or CSV, or download) and
@@ -29,7 +30,8 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
   searchable.
 - askcat can change the open PDF when you tell it in words ("delete pages 3–5 and rotate 7"), each change asked first; pdfcat takes
   in the new version at once, or asks if you have unsaved changes. Suggest highlights: askcat proposes highlights on a paper's
-  claims, results and limits, shown on the pages; keep all, some or none, as your own highlights in one step.
+  claims, results and limits, shown on the pages and listed with their page in a card with a checkbox for each; keep all, some
+  or none, as your own highlights in one step.
 - A citation clicked in a PDF tells whether it's in your bibcat library (Open in bibcat), or offers Add to bibcat, showing what will
   be added and adding it only when you say yes. Citations by name and year without a link, such as "(Marrow et al., 2019)", now
   lead to their entry in the reference list, as "[12]" did.

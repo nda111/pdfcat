@@ -71,7 +71,7 @@ MAX_FILE = 300 * 1024 * 1024        # (a PDF, as big as one may well be)
 
 # (framed: its pages at a server's own site may be shown in a frame anywhere, as at pdfcat.ghyeok.com: the extension puts its viewer
 # over a PDF's own tab, file:// ones too (corecat 1.2.2, 76). The viewer reads a PDF only from its extension, by the frame's name)
-app = App(name='pdfcat', version=_version(), caps=['open'], sync=True, corecat='>=1.11.0.dev0,<2', web=_web(), framed=True, repo='nda111/pdfcat', picks=True)
+app = App(name='pdfcat', version=_version(), caps=['open'], sync=True, corecat='>=1.12.0.dev0,<2', web=_web(), framed=True, repo='nda111/pdfcat', picks=True)
 
 
 app.schema('create table if not exists pdfcat_moved (account integer not null, file_id text not null, node text not null, '

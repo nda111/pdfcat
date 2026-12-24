@@ -7,7 +7,7 @@ allowed, calls pdfcat's own change tools through core.tools.call, as askcat does
   one left out, the rest kept as pdfcat's own highlights in one step (Undo takes them all away)
 - a PDF that isn't in My files: the box says askcat can't change it
 Made-up files only. Build first (npm run build), then: uv run python tests/test_ask_changes.py"""
-import hashlib, json, os, pathlib, socket, subprocess, tempfile, time, http.server, threading, functools
+import hashlib, json, os, re, pathlib, socket, subprocess, tempfile, time, http.server, threading, functools
 import httpx
 from playwright.sync_api import expect
 from editor import editor, ROOT
@@ -183,13 +183,18 @@ try:
         bar = page.locator('[data-suggest-bar=choosing]'); expect(bar).to_be_visible(timeout=15_000)
         asked = seen()['asked'][-1]; text = next(c for c in asked['context'] if c['kind'] == 'text')['text']
         assert '[Page 1]' in text and 'only five cats were watched' in text and 'fenced JSON' in asked['prompt'] and any(c['kind'] == 'file' and c['node'] == node for c in asked['context']), asked
-        ideas = page.locator('[data-suggested]'); expect(ideas).to_have_count(3); expect(bar.locator('[data-suggest-count]')).to_have_text('3개 중 3개 선택(빼려면 누르세요) · 1개는 찾지 못함')
+        ideas = page.locator('[data-suggested]'); expect(ideas).to_have_count(3); expect(bar.locator('[data-suggest-count]')).to_have_text('3개 중 3개 선택 · 1개는 찾지 못함')
         cornflower = page.evaluate("() => { const e = document.createElement('i'); e.style.background = 'color-mix(in oklab, #6495ed 35%, transparent)'; document.body.append(e); const c = getComputedStyle(e).backgroundColor; e.remove(); return c }")
         assert ideas.first.locator('span').first.evaluate('e => getComputedStyle(e).backgroundColor') == cornflower, 'askcat cornflower'
         assert ideas.nth(1).get_attribute('title') == '결과: the key result', ideas.nth(1).get_attribute('title')
         highlights = page.locator('[data-preview] [data-markup=highlight]'); expect(highlights).to_have_count(0); shot(page, 'ask-suggested')
         ideas.first.locator('span').first.click(); expect(ideas.first).to_have_attribute('aria-checked', 'false'); expect(bar.locator('[data-suggest-count]')).to_contain_text('3개 중 2개 선택')
-        bar.locator('[data-suggest-keep]').click(); expect(bar).to_have_count(0); expect(page.get_by_text('형광펜 2개를 더했습니다')).to_be_visible()
+        # (the same list in corecat's view card, each with its page: unticked there, left out on the page too, and ticked again)
+        card = page.locator('[data-suggest-card]'); rows = card.locator('[data-ask-row]'); expect(rows).to_have_count(3)
+        expect(card.locator('[data-ask-kept]')).to_have_text('3개 중 2개'); expect(rows.first.locator('input')).not_to_be_checked(); expect(rows.nth(1)).to_contain_text(re.compile(r'\d쪽'))
+        rows.nth(1).locator('input').uncheck(); expect(ideas.nth(1)).to_have_attribute('aria-checked', 'false'); expect(bar.locator('[data-suggest-count]')).to_contain_text('3개 중 1개 선택')
+        rows.nth(1).locator('input').check(); expect(ideas.nth(1)).to_have_attribute('aria-checked', 'true')
+        bar.locator('[data-suggest-keep]').click(); expect(bar).to_have_count(0); expect(card).to_have_count(0); expect(page.get_by_text('형광펜 2개를 더했습니다')).to_be_visible()
         expect(highlights).to_have_count(2); expect(ideas).to_have_count(0)
         done.click(); pages.first.click(); page.keyboard.press('Control+z'); expect(highlights).to_have_count(0)
         # a PDF that isn't in My files: askcat can't change it, and the box says so; nothing of the file named

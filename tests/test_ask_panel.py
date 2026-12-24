@@ -2,9 +2,9 @@
 it keeps what it's asked, goes on in a chat it's given, and answers in Markdown naming pages), through corecat's test hub:
 - a PDF in My files opened in the viewer; the panel taken from the tools: askcat's, beside the pages; asked: the file as context (its
   node, the first page only) and how to read it by pages through pdfcat's tools, never its text pasted
-- pages the answer names ("p. 2", "pages 2–3") go there: clicked in the answer's words, and as buttons under it
+- pages the answer names ("p. 2", "pages 2–3") go there: buttons in the answer's words (corecat's Markdown refs, task 110)
 - quick asks: a summary (on in the same chat), by section (the outline's sections and their pages in what's asked)
-- opened again (the viewer loaded again): the same chat goes on, what was said there, "Continue in askcat"
+- opened again (the viewer loaded again): the same chat goes on, what was said there, "Continue in askcat" (all AskBox's own)
 - my highlights and notes gathered (the file's own: a highlight's words and a note), summarized, kept as a note beside the PDF
 - askcat not for this account: no panel at all
 Made-up files only. Build first (npm run build), then: uv run python tests/test_ask_panel.py"""
@@ -121,62 +121,60 @@ try:
         # the panel, beside the pages: askcat's
         v.get_by_role('button', name='askcat 패널').click()
         panel = v.locator(f'[data-ask-panel="{node}"]'); expect(panel).to_be_visible(timeout=15_000)
+        quick = lambda i: panel.locator(f'[data-ask-quick-item="{i}"]')  # (summary, method, limits, contributions, sections, my marks)
         pages = v.locator('[data-page]').first.bounding_box(); assert panel.bounding_box()['x'] >= pages['x'] + pages['width'] - 2, (panel.bounding_box(), pages)
         assert 'rgb(100, 149, 237)' in panel.locator('[data-ask-send]').evaluate('e => getComputedStyle(e).backgroundColor'), 'askcat cornflower'
         expect(panel.locator('[data-ask-chip=file]')).to_contain_text('tale.pdf')
         # asked: the file (its node, the first page only) and how to read it by pages; none of its text pasted
         panel.locator('[data-ask-field]').fill('What is it about?'); v.keyboard.press('Enter')
-        expect(panel.locator('[data-ask-answer] strong')).to_have_text('whiskers grow at night', timeout=15_000)
+        expect(panel.locator('[data-ask-answer] strong').last).to_have_text('whiskers grow at night', timeout=15_000)
         asked = seen()['asked'][-1]; parts = {p['kind']: p for p in asked['context']}
         assert asked['prompt'] == 'What is it about?' and asked['chat'] in (None, '') and parts['file']['node'] == node and parts['file'].get('pages') == [1], asked
         assert f'file id is {node}' in parts['text']['text'] and 'read_page' in parts['text']['text'] and 'Whiskers grow' not in json.dumps(asked['context']), asked
         shot(v, 'ask-panel')
-        # pages named: as buttons under it, and in the answer's words
-        expect(panel.locator('[data-panel-page]')).to_have_count(2); expect(panel.locator('[data-panel-page="2"]')).to_have_text('2쪽')
+        # pages named: buttons in the answer's words
+        refs = panel.locator('[data-ask-answer] button[data-ref]'); expect(refs).to_have_count(3, timeout=10_000)
+        expect(refs.nth(0)).to_have_text('p. 2'); expect(refs.nth(1)).to_have_text('pages 2–3'); expect(refs.nth(2)).to_have_text('p. 3')
         number = v.get_by_role('textbox', name='쪽'); expect(number).to_have_value('1')
-        # (measured and clicked again if the answer was still being drawn, its words moving, as it was measured)
-        for attempt in range(5):
-            rect = v.wait_for_function("() => { const h = CSS.highlights.get('pdfcat-page'); if (!h || h.size < 2) return null; const r = [...h][0].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, text: [...h][0].toString() } }", timeout=10_000).json_value()
-            assert rect['text'] == 'p. 2', rect
-            v.mouse.click(rect['x'], rect['y'])
-            try: expect(number).to_have_value('2', timeout=2_000); break
-            except AssertionError:
-                if attempt == 4: raise
-        panel.locator('[data-panel-page="3"]').click(); expect(number).to_have_value('3', timeout=10_000)
+        refs.nth(0).click(); expect(number).to_have_value('2', timeout=10_000)
+        refs.nth(2).click(); expect(number).to_have_value('3', timeout=10_000)
         # quick asks: on in the same chat; by section, the outline's sections and their pages
-        panel.locator('[data-ask-quick=summary]').click()
-        expect(panel.locator('[data-ask-asked]')).to_have_text('요약', timeout=15_000)
+        quick(0).click()
+        expect(panel.locator('[data-ask-asked]').last).to_have_text('요약', timeout=15_000)
         for _ in range(50):
             if len(seen()['asked']) >= 2: break
             v.wait_for_timeout(200)
         asked = seen()['asked'][-1]; assert asked['chat'] == 'c1' and 'Summarize the whole document' in asked['prompt'] and 'read_page' in json.dumps(asked['context']), asked
-        expect(panel.locator('[data-panel-said]')).to_have_count(1)  # (the one before, above the box)
-        expect(panel.locator('[data-ask-quick=sections]')).to_be_enabled(timeout=15_000); panel.locator('[data-ask-quick=sections]').click()
-        expect(panel.locator('[data-ask-asked]')).to_have_text('절별 요약', timeout=15_000)
+        expect(panel.locator('[data-ask-turn]')).to_have_count(1)  # (the one before, above)
+        expect(quick(4)).to_be_visible(timeout=15_000); quick(4).click()
+        expect(panel.locator('[data-ask-asked]').last).to_have_text('절별 요약', timeout=15_000)
         for _ in range(50):
             if len(seen()['asked']) >= 3: break
             v.wait_for_timeout(200)
         asked = seen()['asked'][-1]['prompt']; assert '1. Opening (pp. 1–2)' in asked and '2. Whiskers (pp. 2–3)' in asked and '3. Closing (p. 3)' in asked, asked
         # opened again: the same chat goes on, with what was said in it
-        expect(panel.locator('[data-ask-answer] strong')).to_be_visible(timeout=15_000); v.wait_for_timeout(300)
+        expect(panel.locator('[data-ask-answer] strong').last).to_be_visible(timeout=15_000); v.wait_for_timeout(300)
         v.reload(); panel = v.locator(f'[data-ask-panel="{node}"]'); expect(panel).to_be_visible(timeout=20_000)
-        expect(panel).to_have_attribute('data-ask-chat', 'c1'); expect(panel.locator('[data-panel-said]')).to_have_count(3); expect(panel.locator('[data-panel-continue]')).to_be_visible()
+        expect(panel).to_have_attribute('data-ask-chat', 'c1'); expect(panel.locator('[data-ask-turn]')).to_have_count(3, timeout=10_000); expect(panel.locator('[data-ask-continue]')).to_be_visible()
         expect(panel.locator('[data-ask-chip]')).to_have_count(0)
-        panel.locator('[data-ask-field]').fill('And then?'); v.keyboard.press('Enter'); expect(panel.locator('[data-ask-answer] strong')).to_be_visible(timeout=15_000)
+        was = len(seen()['asked']); panel.locator('[data-ask-field]').fill('And then?'); v.keyboard.press('Enter'); expect(panel.locator('[data-ask-answer] strong')).to_have_count(4, timeout=15_000)
+        for _ in range(50):
+            if len(seen()['asked']) > was: break
+            v.wait_for_timeout(200)
         asked = seen()['asked'][-1]; assert asked['chat'] == 'c1' and asked['prompt'] == 'And then?' and not any(p['kind'] == 'file' for p in asked['context']), asked
         # my highlights and notes: the file's own gathered, summarized, kept as a note
-        panel.locator('[data-ask-quick=marks]').click(); expect(panel.locator('[data-ask-asked]')).to_have_text('내 형광펜과 메모', timeout=15_000)
+        quick(5).click(); expect(panel.locator('[data-ask-asked]').last).to_have_text('내 형광펜과 메모', timeout=15_000)
         for _ in range(50):
             if 'highlights' in seen()['asked'][-1]['prompt']: break
             v.wait_for_timeout(200)
         asked = seen()['asked'][-1]; marks = next(p for p in asked['context'] if p.get('label', '').startswith('내 형광펜과 메모'))
         assert '- p. 2, highlight: "Whiskers grow at night"' in marks['text'] and '- p. 2, note: Remember the whiskers' in marks['text'] and marks['label'] == '내 형광펜과 메모 (2)', marks
-        keep = panel.locator('[data-panel-keep]').last; expect(keep).to_have_text('메모로 남기기', timeout=15_000); keep.click(); expect(keep).to_have_text('남겼습니다', timeout=15_000)
+        keep = v.locator('[data-panel-keep]'); expect(keep).to_have_attribute('aria-label', '메모로 남기기', timeout=15_000); keep.click(); expect(keep).to_have_attribute('aria-label', '남겼습니다', timeout=15_000)
         notes = listing()['tale.notes.md']; text = boss.get(f"/api/pdfcat/store/{notes['id']}/content").text
         assert text.startswith('# Notes on tale.pdf\n\n## 내 형광펜과 메모\n\n*내 형광펜과 메모 · ') and 'whiskers grow at night' in text, text
         shot(v, 'ask-panel-marks')
         # a new chat: what was kept with it goes
-        panel.locator('[data-panel-new]').click(); expect(panel.locator('[data-panel-said]')).to_have_count(0); expect(panel.locator('[data-ask-chip=file]')).to_be_visible()
+        panel.locator('[data-ask-new]').click(); expect(panel.locator('[data-ask-turn]')).to_have_count(0); expect(panel).not_to_have_attribute('data-ask-chat', 'c1'); expect(panel.locator('[data-ask-chip=file]')).to_be_visible()
         assert not problems, problems
         # askcat not for this account: no panel at all
         boss.get('/api/askcat/mode', params={'to': 'account'}); v.reload(); expect(v.locator('[data-page]').first).to_be_visible(timeout=20_000); v.wait_for_timeout(1500)

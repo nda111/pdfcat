@@ -1,6 +1,7 @@
 // Suggested highlights (task 109, 7), in the Ask askcat tool: askcat reads the PDF's text and proposes what to highlight (its claims, its
 // results, its limits), each with why. They're shown on the pages in askcat's cornflower, all chosen at first; a press on one leaves it
-// out, or takes it again. Kept, the chosen ones are highlights of pdfcat's own on their pages, in one step (Undo takes them all back),
+// out, or takes it again; the same list, with the page each is on, in corecat's view card over the pages (a row unticked is left out,
+// task 110). Kept, the chosen ones are highlights of pdfcat's own on their pages, in one step (Undo takes them all back),
 // saved with the document as any highlight is; nothing's changed before that, and askcat changes nothing itself.
 //
 // (Why pdfcat's own highlights, not askcat's annotate tool: that saves a new version of the file for each highlight, each with its own
@@ -8,11 +9,11 @@
 // Only the text is sent (a model that doesn't see pictures does this too); a long PDF, as much as askcat's context takes, and the file
 // itself named as well, if it's in My files, for askcat to read the rest. Not for a locked PDF.
 import type { AskState } from '@corecat/client'
-import { AskcatMark } from '@corecat/ui/ask'
+import { AskcatMark, AskView, type View, type ViewAnswer } from '@corecat/ui/ask'
 import { Button } from '@corecat/ui/components/button'
 import { Spinner } from '@corecat/ui/components/spinner'
-import { Check, ListChecks, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Check, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { fileContext } from './AskChanges'
 import { ask } from './askcat'
@@ -25,6 +26,7 @@ import { store } from './store'
 
 const TEXT_MOST = 80_000 // (characters of the pages' text sent: askcat's context takes 100,000 in all)
 const WHOLE = { left: 0, top: 0, width: 1, height: 1 }
+const LIST = 'highlights' // (the view's list)
 
 type Phase =
   | { at: 'idle' }
@@ -115,6 +117,16 @@ export function useSuggesting({ on, docs }: { on: boolean; docs: OpenDocument[] 
   })
 
   const kindName = (k: Kind | null) => (k ? t(({ claim: 'suggestClaim', result: 'suggestResult', limit: 'suggestLimit' } as const)[k]) : '')
+  // (the list, as corecat's view: a row for each, with why and its page; all ticked to start with)
+  const view = useMemo<View | null>(() => {
+    if (phase.at !== 'choosing') return null
+    const pageOf = new Map(phase.doc.pages.map((p, i) => [p.id, i + 1]))
+    return { v: 1, blocks: [{ type: 'checks', id: LIST, label: t('suggestList'), rows: phase.placed.map((p) => ({
+      id: p.id, text: p.found.length > 240 ? `${p.found.slice(0, 239)}…` : p.found, detail: [kindName(p.kind), p.why].filter(Boolean).join(': ') || undefined,
+      aside: pageOf.has(p.pageId) ? t('askPageN', { n: String(pageOf.get(p.pageId)) }) : undefined,
+    })) }] }
+  }, [phase.at === 'choosing' && phase.placed, lang])
+  const value: ViewAnswer = { [LIST]: phase.at === 'choosing' ? phase.placed.filter((p) => phase.chosen.has(p.id)).map((p) => p.id) : [] }
   return {
     /** in the tool's bar: askcat asked for highlights (not for a locked PDF, nor one with no pages) */
     button: on && first?.pages.length && !locked && phase.at === 'idle' ? (
@@ -137,12 +149,16 @@ export function useSuggesting({ on, docs }: { on: boolean; docs: OpenDocument[] 
             <span className="text-muted-foreground min-w-0 flex-1 truncate" data-suggest-count title={[t('suggestChoose', { n: String(phase.chosen.size), of: String(phase.placed.length) }), ...(phase.lost ? [t('suggestLost', { n: String(phase.lost) })] : [])].join(' · ')}>
               {t('suggestChoose', { n: String(phase.chosen.size), of: String(phase.placed.length) })}{phase.lost ? ` · ${t('suggestLost', { n: String(phase.lost) })}` : ''}
             </span>
-            <Button variant="ghost" size="icon-sm" data-suggest-all aria-label={phase.chosen.size === phase.placed.length ? t('suggestNone') : t('suggestAll')} title={phase.chosen.size === phase.placed.length ? t('suggestNone') : t('suggestAll')}
-              onClick={() => choose(new Set(phase.chosen.size === phase.placed.length ? [] : phase.placed.map((p) => p.id)))}><ListChecks /></Button>
             <Button variant="ghost" size="icon-sm" data-suggest-drop aria-label={t('suggestDrop')} title={t('suggestDrop')} onClick={() => setPhase({ at: 'idle' })}><X /></Button>
             <Button size="sm" data-suggest-keep disabled={!phase.chosen.size} onClick={keep}><Check /> {t('suggestKeep', { n: String(phase.chosen.size) })}</Button>
           </>
         )}
+      </div>
+    ),
+    /** over the pages (at their foot, on the right), while they're chosen: the list of them, each with its page; unticked, it's left out */
+    card: on && phase.at === 'choosing' && view && (
+      <div key="suggested" data-suggest-card className="corecat-ask bg-card text-foreground absolute right-3 bottom-3 z-10 flex max-h-[min(50%,420px)] w-[min(380px,calc(100%-24px))] flex-col overflow-y-auto rounded-xl border p-3 text-sm shadow-lg">
+        <AskView view={view} value={value} lang={lang} onChange={(a) => choose(new Set(Array.isArray(a[LIST]) ? a[LIST] : []))} />
       </div>
     ),
     /** over a page, while they're chosen: each there, a press takes it or leaves it */
