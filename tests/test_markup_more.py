@@ -1,10 +1,10 @@
 """Marking up, more: a check mark among the shapes (a line drawn as ✓ is, never filled, saved as a PolyLine); the image tool (images
 asked for, several at once, put on the page in one step that one Undo takes back); images dropped on a page, where they're dropped;
 those picked moved with the arrow keys: 2 pt, finely with Ctrl (¼ pt), further with Shift (10 pt); a text box's size typed in, chosen from
-its list, or a step up and down with Ctrl+Shift+> and < (as it's written, and picked); a signature from an image that's see-through
+its list, or a step up and down with Ctrl+Shift+> and < (as it's written, and picked), and its ✓ saved in the font of symbols; a signature from an image that's see-through
 already (a PNG without paper: it was all taken off before, as if paper), tinted blue, shown and put on the page. Made-up files only.
 Build first (npm run build), then: uv run python tests/test_markup_more.py [folder for screenshots]"""
-import io
+import io, os, pathlib
 from playwright.sync_api import expect
 from pypdf import PdfReader, PdfWriter
 from editor import editor, file
@@ -59,7 +59,7 @@ with editor() as ed:
     def hit(e): r = e.bounding_box(); page.mouse.click(r['x'] + r['width'] / 2, r['y'] + r['height'] / 2)
     # a text box's size: a step up as it's written (Ctrl+Shift+>), typed in, from the list, a step down (Ctrl+Shift+<) once picked
     page.keyboard.press('Escape'); page.keyboard.press('t'); size = bar.get_by_role('textbox', name='크기'); expect(size).to_have_value('14')
-    page.mouse.click(s['x'] + 40 * pt, s['y'] + 200 * pt); expect(page.locator('[data-writer] textarea')).to_be_visible(); page.keyboard.type('크기')
+    page.mouse.click(s['x'] + 40 * pt, s['y'] + 200 * pt); expect(page.locator('[data-writer] textarea')).to_be_visible(); page.keyboard.type('size ✓ ok')
     page.keyboard.press('Control+Shift+Period'); expect(size).to_have_value('16'); page.keyboard.press('Control+Shift+Period'); expect(size).to_have_value('18')
     page.keyboard.press('Control+Enter'); text = first.locator('[data-markup=text]'); expect(text).to_have_count(1); page.wait_for_timeout(400); hit(text); expect(size).to_have_value('18')
     size.fill('13.5'); size.press('Enter'); expect(size).to_have_value('13.5'); size.fill('abc'); size.press('Enter'); expect(size).to_have_value('13.5')
@@ -77,8 +77,12 @@ with editor() as ed:
     dialog.get_by_role('button', name='페이지에 넣기').click(); expect(dialog).to_have_count(0); expect(page.get_by_text('아직 아무것도 없습니다')).to_have_count(0)
     page.mouse.click(s['x'] + 200 * pt, s['y'] + 120 * pt); expect(pictures).to_have_count(5)
     # saved: the check a PolyLine (no fill), the four images stamps
-    ed.esc(); ed.esc(); ed.esc(); r = PdfReader(io.BytesIO(save()), strict=True); annots = [a.get_object() for a in r.pages[0].get('/Annots', [])]
+    ed.esc(); ed.esc(); ed.esc(); made = save()
+    if os.environ.get('PDFCAT_KEEP'): pathlib.Path(os.environ['PDFCAT_KEEP']).write_bytes(made)
+    r = PdfReader(io.BytesIO(made), strict=True); annots = [a.get_object() for a in r.pages[0].get('/Annots', [])]
     kinds = sorted(a['/Subtype'] for a in annots); assert kinds == ['/FreeText', '/PolyLine', '/Stamp', '/Stamp', '/Stamp', '/Stamp', '/Stamp'], kinds
     assert '/IC' not in next(a for a in annots if a['/Subtype'] == '/PolyLine'), 'a check mark is never filled'
-    da = next(a for a in annots if a['/Subtype'] == '/FreeText')['/DA']; assert ' 20 Tf' in da, da
+    box = next(a for a in annots if a['/Subtype'] == '/FreeText'); assert ' 20 Tf' in box['/DA'], box['/DA']
+    # (its ✓, which its own font hasn't, drawn in the font of symbols: two fonts in how it looks, for other programs too)
+    faces = box['/AP']['/N']['/Resources']['/Font']; assert len(faces) == 2 and any('Symbols' in str(f.get_object().get('/BaseFont', '')) for f in faces.values()), {k: f.get_object().get('/BaseFont') for k, f in faces.items()}
 print('all passed')

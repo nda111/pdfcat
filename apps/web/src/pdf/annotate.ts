@@ -34,9 +34,15 @@ const STALE = ['RC', 'DS', 'BE', 'LE', 'IC', 'RD', 'QuadPoints', 'Vertices', 'Pa
 
 /** Gives the form's fields among them, and what they're called. `without`: annotations it has that are changed (they're among the markups) or taken away */
 export function annotate(context: PDFContext, catalog: PDFDict, page: PDFDict, markups: Markup[], without: readonly string[], { at, size, rotate, ref }: OnPage, written: Written, writer: ReturnType<typeof textWriter>, images: PDFRef[]) {
+  /** A character of a text box's, in its font, or else the one for what that doesn't have (✓, say): which, and its letter there */
+  const letterOf = (m: Markup, c: string) => {
+    const box = written.boxes[m.id], code = c.codePointAt(0)!
+    for (const face of [box?.font ?? -1, box?.also ?? -1]) { const font = written.fonts[face], glyph = font?.glyphs.get(code); if (font && glyph) return { face, font, glyph } }
+    return null
+  }
   const widthOf = (m: Markup) => (text: string, big: number) => {
     const font = written.fonts[written.boxes[m.id]?.font ?? -1]
-    return font ? [...text].reduce((w, c) => w + (font.widths[font.glyphs.get(c.codePointAt(0)!) ?? 0] ?? 0), 0) * big : 0
+    return font ? [...text].reduce((w, c) => { const l = letterOf(m, c); return w + (l ? (l.font.widths[l.glyph] ?? 0) : (font.widths[0] ?? 0)) }, 0) * big : 0
   }
   const full = (p: Point): Point => [p[0] * size.width, p[1] * size.height], rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
 
@@ -121,19 +127,26 @@ export function annotate(context: PDFContext, catalog: PDFDict, page: PDFDict, m
       // (its colour is what's behind its text)
       if (m.fill) fields.C = rgbOf(m.fill)
       else delete fields.C
-      const face = written.boxes[m.id]!.font, font = written.fonts[face]!, high = size.height, { origin: [x, y], top, x: across, ...box } = layoutOf(m, size, widthOf(m), inBox), a = (-90 * m.turn * Math.PI) / 180, [cos, sin] = [Math.cos(a), Math.sin(a)]
+      const high = size.height, { origin: [x, y], top, x: across, ...box } = layoutOf(m, size, widthOf(m), inBox), a = (-90 * m.turn * Math.PI) / 180, [cos, sin] = [Math.cos(a), Math.sin(a)]
       fields.Q = { left: 0, center: 1, right: 2 }[box.across]
+      // (a line in pieces, each in one font: its own, and the one for what that doesn't have)
       const runs = box.lines.flatMap((line, i) => {
-        const glyphs: { glyph: number; text: string; at: number }[] = []
+        const pieces: { face: number; start: number; glyphs: { glyph: number; text: string; at: number }[]; end: number }[] = []
         let end = 0
         for (const text of line) {
-          const glyph = font.glyphs.get(text.codePointAt(0)!)
-          if (!glyph) continue
-          glyphs.push({ glyph, text, at: end })
-          end += font.widths[glyph]!
+          const l = letterOf(m, text)
+          if (!l) continue
+          let last = pieces.at(-1)
+          if (!last || last.face !== l.face) pieces.push((last = { face: l.face, start: end, glyphs: [], end: 0 }))
+          last.glyphs.push({ glyph: l.glyph, text, at: end - last.start })
+          end += l.font.widths[l.glyph]!
+          last.end = end - last.start
         }
         const right = across - (box.across === 'left' ? 0 : box.across === 'right' ? 1 : 0.5) * end * m.size, down = top + ((i + 0.5) * LEADING + 0.35) * m.size
-        return glyphs.length ? [{ face, glyphs, end, matrix: [cos * m.size, sin * m.size, sin * m.size, -cos * m.size, x + right * cos - down * sin, y + right * sin + down * cos] as [number, number, number, number, number, number], color: color as [number, number, number], alpha: 1, space: false }] : []
+        return pieces.map((p) => {
+          const from = right + p.start * m.size
+          return { face: p.face, glyphs: p.glyphs, end: p.end, matrix: [cos * m.size, sin * m.size, sin * m.size, -cos * m.size, x + from * cos - down * sin, y + from * sin + down * cos] as [number, number, number, number, number, number], color: color as [number, number, number], alpha: 1, space: false }
+        })
       })
       const fonts: Record<string, PDFRef> = {}
       const drawn = writer.code(runs, high, { font: (r) => { const name = `F${Object.keys(fonts).length}`; fonts[name] = r; return `/${name}` }, shade: () => '/GS' })

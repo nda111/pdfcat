@@ -180,7 +180,7 @@ export const shownSizeOf = (page: Page, source: Source) => {
 /** A font for the file: only the letters needed of it */
 export type MarkFont = { name: string; bytes: Uint8Array; widths: Float64Array; ascent: number; descent: number; box: [number, number, number, number]; glyphs: Map<number, number> }
 /** Each page's lines (by its place), and the fonts they're in */
-export type Written = { rules?: Rule[][]; lines: (Line & { font: number })[][]; fonts: MarkFont[]; pictures: (Omit<Placed, 'picture' | 'tint'> & { image: number })[][]; images: Blob[]; /** for what's marked up as text: each one's font and lines, by its id */ boxes: Record<string, { font: number; lines: string[] }>; /** for what's filled into forms: each text's font */ said: Record<string, number>; /** for pictures among the markups: which of the images each is, by its id */ stamps: Record<string, number> }
+export type Written = { rules?: Rule[][]; lines: (Line & { font: number })[][]; fonts: MarkFont[]; pictures: (Omit<Placed, 'picture' | 'tint'> & { image: number })[][]; images: Blob[]; /** for what's marked up as text: each one's font and lines, by its id */ boxes: Record<string, { font: number; /** the font for what its own doesn't have (✓, say), if it's needed */ also?: number; lines: string[] }>; /** for what's filled into forms: each text's font */ said: Record<string, number>; /** for pictures among the markups: which of the images each is, by its id */ stamps: Record<string, number> }
 
 /** Whether a page has something that isn't in its file */
 export const isWrittenOn = (p: Page) => !!(p.watermark || p.numbering || p.markups?.length || p.without?.length || (p.fields && Object.keys(p.fields).length))
@@ -199,9 +199,17 @@ export async function writtenOn(doc: Pick<OpenDocument, 'pages'>, all: Page[][],
   }
   for (const l of perPage.flat()) note(nameOf(l), l.text)
   const boxes = doc.pages.flatMap((p) => (p.markups ?? []).flatMap((m) => (m.kind === 'text' ? [{ m, size: getSource(p.sourceId)!.sizes[p.index]! }] : []))), boxFont = (text: string) => fileOf(familyFor(text), false, false)
+  // (what a box's font doesn't have, ✓ or ★ say, from the font of symbols, if it has them: else it's left out, as before)
+  const SYMBOLS = fileOf('symbols', false, false), coverage = new Map<string, Promise<Map<number, number>>>()
+  const covers = (name: string) => { let c = coverage.get(name); if (!c) coverage.set(name, (c = fetchFont(name).then((f) => readFont(f.bytes).glyphs))); return c }
+  const helped = new Set<string>()
   for (const { m } of boxes) {
     await loadFor(m.text, false)
-    note(boxFont(m.text), m.text)
+    const own = boxFont(m.text), has = await covers(own), extra: string[] = []
+    for (const c of m.text) if (!/\s/.test(c) && !has.has(c.codePointAt(0)!)) extra.push(c)
+    const symbols = extra.length ? await covers(SYMBOLS) : null, there = extra.filter((c) => symbols!.has(c.codePointAt(0)!))
+    note(own, m.text)
+    if (there.length) { note(SYMBOLS, there.join('')); helped.add(m.id) }
   }
   // (a choice may be shown by another text than its value)
   const said = new Set<string>()
@@ -218,5 +226,5 @@ export async function writtenOn(doc: Pick<OpenDocument, 'pages'>, all: Page[][],
     fonts.push({ name, bytes: bare(cut), widths, ascent, descent, box, glyphs })
   }
   const placed = await Promise.all(doc.pages.map((p) => Promise.all(picturesOn(p, shownSizeOf(p, getSource(p.sourceId)!)).map(async ({ picture, tint, ...at }) => ({ ...at, blob: await inTint(picture, tint) }))))), stamped = doc.pages.flatMap((p) => (p.markups ?? []).flatMap((m) => (m.kind === 'picture' ? [m] : []))), images = [...new Set([...placed.flat().map((p) => p.blob), ...stamped.map((m) => m.picture.blob)])]
-  return { rules: extras?.map((e) => e.rules), fonts, images, stamps: Object.fromEntries(stamped.map((m) => [m.id, images.indexOf(m.picture.blob)])), said: Object.fromEntries([...said].filter(Boolean).map((text) => [text, names.indexOf(boxFont(text))])), boxes: Object.fromEntries(boxes.map(({ m, size }) => [m.id, { font: names.indexOf(boxFont(m.text)), lines: layoutOf(m, size, textWidth).lines }])), pictures: placed.map((some) => some.map(({ blob, ...at }) => ({ ...at, image: images.indexOf(blob) }))), lines: perPage.map((lines) => lines.map((l) => ({ ...l, font: names.indexOf(nameOf(l)) }))) }
+  return { rules: extras?.map((e) => e.rules), fonts, images, stamps: Object.fromEntries(stamped.map((m) => [m.id, images.indexOf(m.picture.blob)])), said: Object.fromEntries([...said].filter(Boolean).map((text) => [text, names.indexOf(boxFont(text))])), boxes: Object.fromEntries(boxes.map(({ m, size }) => [m.id, { font: names.indexOf(boxFont(m.text)), ...(helped.has(m.id) && { also: names.indexOf(SYMBOLS) }), lines: layoutOf(m, size, textWidth).lines }])), pictures: placed.map((some) => some.map(({ blob, ...at }) => ({ ...at, image: images.indexOf(blob) }))), lines: perPage.map((lines) => lines.map((l) => ({ ...l, font: names.indexOf(nameOf(l)) }))) }
 }
