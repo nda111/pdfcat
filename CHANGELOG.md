@@ -48,22 +48,26 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
   saved, and shows the same in other viewers: Japanese and Chinese (simplified, traditional, Hong Kong), Arabic and Hebrew right
   to left, the scripts of India, Thai, Lao, Khmer, Myanmar, Sinhala, Georgian, Armenian, Ethiopic, Mongolian and more, with their
   letters joined and placed as they should be, and symbols (✓ ★ ∑) and maths. Emoji are kept as small pictures (not in form
-  fields, which other viewers redraw from text). The letters
-  stay text: they can be searched, selected and copied. Each script's font is fetched only when it's used.
+  fields, which other viewers redraw from text). The letters stay text: they can be searched, selected and copied. Each script's
+  font is fetched only when it's used.
 - The page view's scrollbar comes gradually as the pointer nears the right edge, and goes as gradually as it moves away. In the viewer, the small pages at the right come as soon as the pointer reaches where their left edge will be, not only at the very edge.
 
 **Changed**
 
 - Less memory with several documents open in one tab: fewer of those not looked at are kept ready (about 15% less with four).
 - The arrow beside Save opens its menu as a finger or pen lets go, not as it goes down.
+- Ctrl (⌘) and + or - make the pages in the page view a step bigger or smaller, and Ctrl+0 brings them back to 100%, instead of
+  zooming the browser's whole page.
 - Marks picked in Markup move 2 pt with the arrow keys (they moved 1 pt), a quarter of a point with Ctrl (⌘), 10 pt with Shift.
 
 **Fixed**
 
 - A signature from an image that's see-through already (a PNG with no paper) was all taken off with the paper: nothing showed, and
   adding it said there was nothing yet. Such an image is now used as it is.
-- Zooming (Ctrl and the wheel, or a trackpad's pinch): pages no longer go missing for a moment at each step, nor glide in afterwards
-  from where they were before; the place under the pointer stays put.
+- Zooming (Ctrl and the wheel, a trackpad's pinch, two fingers, the size slider, the size typed in, Back to 100%): pages no longer go
+  missing for a moment, nor flash blank and come again as if opened anew, nor glide in afterwards from where they were before, even
+  while they're still being drawn. The place under the pointer or the fingers stays put; zoomed another way, the middle of the
+  view does (the page there went elsewhere).
 - Your server: a deleted account's bookshelf files were shown to the next account made, if it was given the same number before the
   hourly tidy. Each folder now says whose it is; one that's another's is put aside for a week, then deleted.
 

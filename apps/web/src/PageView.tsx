@@ -186,27 +186,33 @@ const inSight = (e: Element) => { const at = e.getBoundingClientRect(); return a
 /** A page's drawing, filling what it's in */
 export function PageCanvas({ source, index, width, spinner, main, reading, hidden = [], onDrawn, along, fades }: { source: Source; index: number; width: number; spinner?: boolean; main?: boolean; reading?: boolean; /** annotations left out of it */ hidden?: readonly string[]; /** it's there, without those */ onDrawn?: (hidden: readonly string[]) => void; /** what's to be there when it is */ along?: () => Promise<unknown>; /** how it first comes up, given to what's around it to come up with it all at once (what's on it too) */ fades?: (keyframes: Keyframe[], options: KeyframeAnimationOptions) => Animation | undefined }) {
   const holder = useRef<HTMLDivElement>(null)
-  const pixelRatio = usePixels(), [empty, setEmpty] = useState(true), off = hidden.join(), last = useRef({ width, source, index })
+  const pixelRatio = usePixels(), [empty, setEmpty] = useState(true), off = hidden.join(), last = useRef({ width, source, index }), seeded = useRef(false)
+  const put = (canvas: HTMLCanvasElement) => {
+    canvas.className = 'absolute inset-0 size-full'
+    holder.current!.append(canvas)
+    setEmpty(false)
+    onDrawn?.(hidden)
+  }
+  // Come into sight (scrolled to, or a zoom's step), its last drawing is there at once, before it's painted: put there after, there'd be
+  // a frame of it blank first
+  useLayoutEffect(() => {
+    const before = drawn.get(`${source.id} ${index} ${off}`)?.deref()
+    if (holder.current!.firstChild || !before?.width) return
+    seeded.current = true
+    if (!before.isConnected) return put(before) // (held on to, and nowhere else)
+    const copy = document.createElement('canvas')
+    copy.width = before.width
+    copy.height = before.height
+    copy.getContext('2d')!.drawImage(before, 0, 0)
+    put(copy)
+  }, [source, index, off])
   useEffect(() => {
     const stop = new AbortController()
     const key = `${source.id} ${index} ${off}`, resized = last.current.width !== width
     last.current = { width, source, index }
-    const before = drawn.get(key)?.deref()
-    const fresh = !holder.current!.firstChild
-    const put = (canvas: HTMLCanvasElement) => {
-      canvas.className = 'absolute inset-0 size-full'
-      holder.current!.append(canvas)
-      setEmpty(false)
-      onDrawn?.(hidden)
-    }
-    if (fresh && before?.width && !before.isConnected) put(before) // (held on to, and nowhere else)
-    else if (fresh && before?.width) {
-      const copy = document.createElement('canvas')
-      copy.width = before.width
-      copy.height = before.height
-      copy.getContext('2d')!.drawImage(before, 0, 0)
-      put(copy)
-    }
+    // (new here, whether or not its last drawing was put there meanwhile)
+    const fresh = !holder.current!.firstChild || seeded.current
+    seeded.current = false
     // (its size changing, as the slider is dragged: the drawing there is stretched until it stops)
     const timer = setTimeout(async () => {
       await calm()

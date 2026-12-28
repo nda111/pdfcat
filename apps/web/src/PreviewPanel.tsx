@@ -15,6 +15,7 @@ import { useWheelZoom } from '@corecat/ui/lib/wheel-zoom'
 import { easeOutSoft, fade, stillNow, transitions } from '@corecat/ui/motion'
 import { Copy, ExternalLink, Highlighter, Info, Link2, MoveHorizontal, MoveVertical, Scaling, Search, Strikethrough, Underline } from 'lucide-react'
 import { animate, AnimatePresence, motion, motionValue, type MotionValue } from 'motion/react'
+import { flushSync } from 'react-dom'
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
 import { useOcrReview } from './OcrReview'
@@ -58,6 +59,8 @@ import { useTranslating } from './Translating'
 import { useSuggesting } from './Suggesting'
 
 const PREVIEW_ZOOM = { min: 10, max: 400 }
+/** Ctrl and +/-: the next of these */
+const ZOOM_STEPS = [10, 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400]
 /** How far from the middle the pages were moved sideways, the last time: where they are when they're shown again */
 let keptAside = 0
 const PILL = 100 // (px, the choice of fits)
@@ -442,8 +445,9 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
   useEffect(() => { cropped.current = crops })
   // (its scrollbar comes as the pointer nears it; with the pages small beside it, there's none)
   useEffect(() => (beside ? undefined : nearBar(area.current!)), [beside])
+  // (as laid out now, before it's painted: a zoom's next step, coming before the effects after painting, is about this layout)
   const latest = useRef(items)
-  useEffect(() => { latest.current = items })
+  useLayoutEffect(() => { latest.current = items })
 
   // What a fit comes to is told for the page in the middle (pages may be of different sizes)
   const tell = () => {
@@ -503,7 +507,9 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
   // so one that was out of sight a moment (on its way out still) doesn't glide in from where it was before the zoom)
   const [rezoomed, setRezoomed] = useState(0)
   const laid = `${Math.round(zoom * 100)}-${rezoomed}`
-  const settled = () => queueMicrotask(() => { list.current?.look(); setRezoomed((n) => n + 1) })
+  // (laid out then and there, not when React gets to it: told from a microtask, that may be after the next painting, with the pages now in
+  // sight not there yet)
+  const settled = () => queueMicrotask(() => flushSync(() => { list.current?.look(); setRezoomed((n) => n + 1) }))
   // (shown again, or come back to: where it was sideways, from the middle; else the middle, not its left end)
   useLayoutEffect(() => {
     const { element } = area.current!
@@ -514,10 +520,25 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
     watch.observe(element)
     return () => watch.disconnect()
   }, [])
-  const widths = useRef({ width, panelWidth, fitTo, items, reveal })
+  const widths = useRef({ width, panelWidth, fitTo, items, reveal, zoom })
+  // (where it was scrolled to, as it was seen: laid out smaller, the browser has already moved it back by the time it's laid out)
+  const scrolled = useRef({ left: 0, top: 0 })
+  useEffect(() => {
+    const { element } = area.current!, keep = () => { scrolled.current = { left: element.scrollLeft, top: element.scrollTop } }
+    keep()
+    element.addEventListener('scroll', keep, { passive: true })
+    return () => element.removeEventListener('scroll', keep)
+  }, [])
   useLayoutEffect(() => {
     const was = widths.current, { element } = area.current!
-    widths.current = { width, panelWidth, fitTo, items, reveal }
+    widths.current = { width, panelWidth, fitTo, items, reveal, zoom }
+    // Zoomed with no pointer to zoom about (the slider, the size typed in, back to 100%, Ctrl and +/-): the middle of the view stays
+    // where it is, as the wheel's place under the pointer does (the top of the page there moved instead, the rest of it went elsewhere)
+    if (!spot.current && fitTo === 'free' && was.zoom !== zoom && was.items !== items) {
+      const x = element.clientWidth / 2, y = element.clientHeight / 2, at = y + scrolled.current.top
+      const item = was.items.findLast((i) => i.page && i.y <= at) ?? was.items.find((i) => i.page)
+      if (item) spot.current = { key: item.key, across: (x + scrolled.current.left - item.x) / item.width, down: (at - item.y) / tall(item), x, y }
+    }
     // (gone to at once, with the room for it still changing: it's there when that's done, too)
     const there = reveal?.still && performance.now() - reveal.time < 900 && (was.items !== items || was.reveal !== reveal) && items.find((i) => i.page?.id === reveal.pageId)
     if (there) {
@@ -571,7 +592,9 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
     const s = spot.current, item = s && items.find((i) => i.key === s.key)
     spot.current = null
     if (s && item) {
-      area.current!.element.scrollTo({ left: item.x + s.across * item.width - s.x, top: item.y + s.down * tall(item) - s.y, behavior: 'instant' })
+      const { element } = area.current!
+      element.scrollTo({ left: item.x + s.across * item.width - s.x, top: item.y + s.down * tall(item) - s.y, behavior: 'instant' })
+      scrolled.current = { left: element.scrollLeft, top: element.scrollTop }
       // (what's in sight there, in the page before it's painted: told only by the scroll event, a frame later, the pages coming into
       // sight would be missing for that frame, at each step of a zoom. Once this layout is the list's last, so they're there at once)
       settled()
@@ -633,6 +656,23 @@ function Pages({ alone, review, spread, about, groups, named, panelWidth: whole,
     return () => { listening.abort(); stop() }
   }, [alone])
   useEffect(() => { glide.current?.stop(); glide.current = null; aim.current = null }, [reveal])
+  // Ctrl (⌘) and + or -: the pages a step bigger or smaller, not the browser's page; and 0, back to 100%. Where the arrows are pages' too
+  const zoomNow = useRef(zoom)
+  zoomNow.current = zoom
+  useEffect(() => {
+    const listening = new AbortController()
+    window.addEventListener('keydown', (e) => {
+      const way = ['=', '+'].includes(e.key) || e.code === 'NumpadAdd' ? 1 : e.key === '-' || e.code === 'NumpadSubtract' ? -1 : e.key === '0' || e.code === 'Numpad0' ? 0 : null, target = e.target as Element
+      if (way === null || !(e.ctrlKey || e.metaKey) || e.altKey || e.defaultPrevented || target.closest?.('[role=dialog], [contenteditable], input, textarea, select')) return
+      const own = target.closest?.('[data-own-keys]'), here = !!frame.current && (frame.current.contains(target) || (target === document.body && (alone || pressedHere.current)))
+      if (!here || (own && own !== frame.current)) return
+      e.preventDefault()
+      e.stopPropagation()
+      const now = zoomNow.current, to = way === 0 ? 100 : way > 0 ? ZOOM_STEPS.find((z) => z > now + 0.5) : ZOOM_STEPS.findLast((z) => z < now - 0.5)
+      if (to !== undefined && to !== now) onZoom(to)
+    }, { signal: listening.signal, capture: true })
+    return () => listening.abort()
+  }, [alone])
 
   const [hand, setHand] = useState<'ready' | 'held' | null>(null), moved = useRef(false)
   useEffect(() => {
