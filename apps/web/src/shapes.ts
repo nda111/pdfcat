@@ -5,7 +5,7 @@ import type { Box, Point } from './markup'
 /** `in`, `out`: where the curves before and after it are drawn towards (none: straight); `smooth`: one is moved with the other */
 export type Node = { at: Point; in?: Point; out?: Point; smooth?: boolean }
 export type Contour = { nodes: Node[]; closed: boolean }
-export const SHAPES = ['rect', 'round', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star', 'plus', 'block', 'bubble', 'heart'] as const
+export const SHAPES = ['rect', 'round', 'ellipse', 'triangle', 'diamond', 'pentagon', 'hexagon', 'star', 'plus', 'block', 'bubble', 'heart', 'check'] as const
 export type ShapeName = (typeof SHAPES)[number]
 export type Segment = [Point, Point, Point, Point]
 
@@ -56,6 +56,8 @@ export function shapeIn(name: ShapeName, box: Box, ratio: number, /** its corner
     const x = 1 - Math.min(0.75, (0.6 * h) / Math.max(1e-9, w * ratio))
     return [{ closed: true, nodes: ([[0, 0.28], [x, 0.28], [x, 0], [1, 0.5], [x, 1], [x, 0.72], [0, 0.72]] as Point[]).map((p) => ({ at: at(p) })) }]
   }
+  // (a check mark: a line, not a closed shape, drawn as ✓ is; never filled)
+  if (name === 'check') return [{ closed: false, nodes: ([[0, 0.55], [0.36, 0.92], [1, 0.08]] as Point[]).map((p) => ({ at: at(p) })) }]
   if (name === 'heart') {
     const node = (p: Point, i?: Point, o?: Point, smooth = false): Node => ({ at: at(p), ...(i && { in: at(i) }), ...(o && { out: at(o) }), ...(smooth && { smooth }) })
     return [{ closed: true, nodes: [node([0.5, 0.25], [0.45, 0.09], [0.55, 0.09]), node([0.75, 0], [0.63, 0], [0.89, 0], true), node([1, 0.28], [1, 0.12], [1, 0.58], true), node([0.5, 1], [0.66, 0.84], [0.34, 0.84]), node([0, 0.28], [0, 0.58], [0, 0.12], true), node([0.25, 0], [0.11, 0], [0.37, 0], true)] }]

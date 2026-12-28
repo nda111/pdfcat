@@ -39,15 +39,23 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
   their words, and by meaning too when askcat on your server has an embedding model (or one on the server's own computer is set up for pdfcat).
   askcat can do it too (find_passages). A citation's Open in bibcat goes to that reference itself. Locked PDFs are
   never indexed, sent to askcat, or kept notes of.
+- Markup: a check mark (✓) among the shapes; an Image tool that opens images (several at once) onto the page, in one step one Undo
+  takes back; images dragged onto a page while marking up go where they're dropped. A signature from an image can be tinted black,
+  blue or red.
+- Text boxes in Markup: the size is typed in, or chosen from a list of the usual sizes, instead of a slider; Ctrl+Shift+> and <
+  make it a size larger or smaller, while writing too.
 - The page view's scrollbar comes gradually as the pointer nears the right edge, and goes as gradually as it moves away. In the viewer, the small pages at the right come as soon as the pointer reaches where their left edge will be, not only at the very edge.
 
 **Changed**
 
 - Less memory with several documents open in one tab: fewer of those not looked at are kept ready (about 15% less with four).
 - The arrow beside Save opens its menu as a finger or pen lets go, not as it goes down.
+- Marks picked in Markup move 2 pt with the arrow keys (they moved 1 pt), a quarter of a point with Ctrl (⌘), 10 pt with Shift.
 
 **Fixed**
 
+- A signature from an image that's see-through already (a PNG with no paper) was all taken off with the paper: nothing showed, and
+  adding it said there was nothing yet. Such an image is now used as it is.
 - Zooming (Ctrl and the wheel, or a trackpad's pinch): pages no longer go missing for a moment at each step, nor glide in afterwards
   from where they were before; the place under the pointer stays put.
 - Your server: a deleted account's bookshelf files were shown to the next account made, if it was given the same number before the

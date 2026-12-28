@@ -10,7 +10,7 @@ import { boxing } from '@corecat/ui/lib/marquee'
 import { onlyClickOn, press } from '@corecat/ui/lib/press'
 import { easeOutSoft, fade } from '@corecat/ui/motion'
 import { cn } from 'cn'
-import { Copy, Magnet, SplinePointer, Scissors, Eraser, Highlighter, MessageSquare, Minus, MousePointer2, MoveDiagonal, MoveHorizontal, MoveUpRight, PaintBucket, PenTool, Pencil, Signature, Spline, SquareSplitHorizontal, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Strikethrough, TextCursorInput, Trash2, Type, Underline, Waypoints, WrapText, CircleDot, ListChecks, PenLine, SquareCheck, SquareChevronDown } from 'lucide-react'
+import { Copy, Magnet, SplinePointer, Scissors, Eraser, Highlighter, MessageSquare, Minus, MousePointer2, MoveDiagonal, MoveHorizontal, MoveUpRight, PaintBucket, PenTool, Pencil, Signature, Spline, SquareSplitHorizontal, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite, Strikethrough, TextCursorInput, Trash2, Type, Underline, Waypoints, WrapText, CircleDot, ListChecks, PenLine, SquareCheck, SquareChevronDown, ImagePlus } from 'lucide-react'
 import { animate, AnimatePresence, motion } from 'motion/react'
 import { useEffect, useRef, useState, type ComponentProps, type ComponentType, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -23,6 +23,8 @@ import { useKept } from './kept'
 import { Colors } from './Marking'
 import type { Grip } from './MarkupLayer'
 import { pictureFrom, textWidth, type Picture } from './marks'
+import { chooseFiles } from './files'
+import { sizeAfter, SizeBox } from './SizeBox'
 import { SignDialog } from './Signing'
 import { ALIGNS, around, boundsOf, boxBetween, canMove, frameOf, isForm, isOnText, isOpen, mapped, moved, pointFrom, quarters, settled, stretched, thinned, turnedBack, unturned, type Align, type Box, type FieldMarkup, type Markup, type Point, type Shaped, type TextBox } from './markup'
 import type { PageView } from './PageView'
@@ -40,11 +42,11 @@ import { useToolSteps, useUndoKeys } from './tool-steps'
 import { NoteWriter, TextWriter } from './Writers'
 import { useHeld, usePhone } from './compact'
 
-export type MarkupTool = 'select' | 'pen' | 'highlight' | 'underline' | 'strike' | 'ink' | 'note' | 'text' | 'line' | 'arrow' | 'shape' | 'picture' | 'field'
+export type MarkupTool = 'select' | 'pen' | 'highlight' | 'underline' | 'strike' | 'ink' | 'note' | 'text' | 'line' | 'arrow' | 'shape' | 'picture' | 'image' | 'field'
 type Icon = ComponentType<{ className?: string }>
 const TOOLS: { value: MarkupTool; icon: Icon; key: string }[] = [
   { value: 'select', icon: MousePointer2, key: 'V' }, { value: 'highlight', icon: Highlighter, key: 'H' }, { value: 'underline', icon: Underline, key: 'U' }, { value: 'strike', icon: Strikethrough, key: 'S' }, { value: 'ink', icon: Pencil, key: 'P' },
-  { value: 'note', icon: MessageSquare, key: 'N' }, { value: 'text', icon: Type, key: 'T' }, { value: 'line', icon: Minus, key: 'L' }, { value: 'arrow', icon: MoveUpRight, key: 'A' }, { value: 'pen', icon: PenTool, key: 'B' }, { value: 'shape', icon: Pencil, key: 'R' }, { value: 'picture', icon: Signature, key: 'G' }, { value: 'field', icon: TextCursorInput, key: 'F' },
+  { value: 'note', icon: MessageSquare, key: 'N' }, { value: 'text', icon: Type, key: 'T' }, { value: 'line', icon: Minus, key: 'L' }, { value: 'arrow', icon: MoveUpRight, key: 'A' }, { value: 'pen', icon: PenTool, key: 'B' }, { value: 'shape', icon: Pencil, key: 'R' }, { value: 'picture', icon: Signature, key: 'G' }, { value: 'image', icon: ImagePlus, key: 'I' }, { value: 'field', icon: TextCursorInput, key: 'F' },
 ]
 /** Not on a phone, where they'd take more care than a finger gives: paths point by point, and a form's own fields */
 const NOT_ON_PHONES: MarkupTool[] = ['pen', 'field']
@@ -63,7 +65,7 @@ const FIELD_SIZES: Record<keyof typeof FIELDS, [number, number]> = { text: [160,
 /** A shape's sign: the shape itself */
 const iconOf = Object.fromEntries(SHAPES.map((name) => [name, function ShapeIcon({ className }: { className?: string }) {
   const low = name === 'block' || name === 'rect' || name === 'round' ? 5 : 3
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinejoin="round" aria-hidden className={className}><path d={stepsOf(shapeIn(name, { left: 3, top: low, width: 18, height: 24 - 2 * low }, 1), (p) => p.join(' '))} /></svg>
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={className}><path d={stepsOf(shapeIn(name, { left: 3, top: low, width: 18, height: 24 - 2 * low }, 1), (p) => p.join(' '))} /></svg>
 }])) as Record<ShapeName, Icon>
 
 // What each tool has in hand, kept in this browser
@@ -200,7 +202,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     const changed = <M extends Markup>(m: M): M => {
       const { fill, color, opacity, width, size, align } = change, out = { ...m, ...(color && { color }), ...(opacity !== undefined && { opacity }) } as Markup
       if (width !== undefined && 'width' in out && out.kind !== 'text') out.width = width
-      if (fill !== undefined && (out.kind === 'shape' || out.kind === 'text' || out.kind === 'field')) out.fill = fill ?? undefined
+      if (fill !== undefined && ((out.kind === 'shape' && out.shape !== 'check') || out.kind === 'text' || out.kind === 'field')) out.fill = fill ?? undefined
       if (out.kind === 'text') Object.assign(out, size && { size }, align && { align })
       if (out.kind === 'field' && size !== undefined) out.size = size
       return out as M
@@ -228,6 +230,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     endBending()
     settle()
     if (to === 'picture') return setMaking(true)
+    if (to === 'image') return void chooseImages()
     setTool(to)
     setPicked(null)
     setPath(null)
@@ -366,6 +369,12 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
 
   const keys = (e: KeyboardEvent) => {
     const target = e.target as Element
+    // (text's size, a step up or down, Ctrl+Shift+> and <: as it's written too)
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.code === 'Period' || e.code === 'Comma') && current === 'text' && !e.defaultPrevented && !target.closest?.('[role=dialog], [role=menu]') && (!isTyping(target) || target.closest?.('[data-writer], [data-size-box]'))) {
+      e.preventDefault()
+      e.stopPropagation()
+      return restyle({ size: sizeAfter(style.size, e.code === 'Period' ? 1 : -1) })
+    }
     if (e.defaultPrevented || (isTyping(target) && !target.matches('[type=range]')) || target.closest?.('[role=dialog], [role=menu]')) return
     const key = keyOf(e), done = (act?: () => void) => {
       e.preventDefault()
@@ -383,7 +392,9 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
       setPath(null)
       setPicked({ pageId: page.id, ids: new Set(marksOn(page).map((m) => m.id)) })
     })
-    if (e.ctrlKey || e.metaKey || e.altKey) return key === 'z' || key === 'y' || key === 's' ? settle() : undefined
+    // (those picked moved with the arrow keys: a little (2 pt); with Ctrl (⌘), finely (¼ pt); with Shift, further (10 pt))
+    const way = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, [number, number]>)[key], fine = (e.ctrlKey || e.metaKey) && !e.shiftKey
+    if ((e.ctrlKey || e.metaKey || e.altKey) && !(way && fine && !e.altKey)) return key === 'z' || key === 'y' || key === 's' ? settle() : undefined
     if (bending && (key === 'enter' || key === 'escape')) return done(() => endBending())
     if (bending && key === 'delete') return done(() => setBending(bending.nodes.length > 1 ? { ...bending, nodes: bending.nodes.slice(0, -1) } : null))
     if (key === 'escape') return done(() => (path ? (point ? setPath({ ...path, point: null }) : setPath(null)) : chosen.length ? (settle(), setPicked(null)) : onEnd()))
@@ -394,9 +405,8 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
       if (m.kind === 'note') return done(() => write(pagePicked!, m, placeOf(m.id)))
       if (m.kind === 'shape') return done(() => (path ? setPath(null) : editPath(m)))
     }
-    const way = ({ arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] } as Record<string, [number, number]>)[key]
     if (way && pagePicked && chosen.some(canMove) && !target.matches('[type=range], [role=radio], [role=slider]')) {
-      const { width, height } = sizeOf(pagePicked), by = e.shiftKey ? 10 : 1, [dx, dy] = [0, 0].map((_, i) => way[i]!) as [number, number]
+      const { width, height } = sizeOf(pagePicked), by = e.shiftKey ? 10 : fine ? 0.25 : 2, [dx, dy] = [0, 0].map((_, i) => way[i]!) as [number, number]
       const a = pointFrom([0, 0], pagePicked.rotation), b = pointFrom([dx, dy], pagePicked.rotation)
       return done(() => bitByBit(pagePicked, chosen.filter(canMove).map((m) => moved(m, (Math.sign(b[0] - a[0]) * by) / width, (Math.sign(b[1] - a[1]) * by) / height))))
     }
@@ -425,22 +435,48 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     if (e.type === 'cut') remove(pagePicked, new Set(some.map((m) => m.id)))
   }
   /** Put on the page under the pointer, or the one in sight: where they were, or beside that on the same page. A picture from elsewhere, in its middle. */
+  /** Pictures from files (an image tool's choice, a drop, a paste): on that page (else the one picked on, or most in sight), each as
+   *  big as fits in 60% of it (40%, several), with its middle at `at` (as the page is seen, in parts of it; else its middle), each
+   *  after the first a little further down and right; in one step, and picked. One that can't be read is said, the rest put. */
+  async function putPictures(files: File[], on?: Page, at: Point = [0.5, 0.5]) {
+    const images = files.filter((f) => f.type.startsWith('image/')), page = on ?? pagePicked ?? pageOf(sightNow()?.pageId ?? '') ?? here[0]
+    if (!images.length || !page) return
+    settle()
+    const to = sizeOf(page), turn = quarters(page.rotation), shown = turn % 2 ? { width: to.height, height: to.width } : to, most = images.length > 1 ? 0.4 : 0.6, made: Markup[] = []
+    for (const image of images) {
+      const picture = await pictureFrom(image).catch(() => null)
+      if (!picture) { toast.error(t('watermarkImageFailed', { name: image.name })); continue }
+      const by = Math.min(1, (shown.width * most) / picture.width, (shown.height * most) / picture.height), w = (picture.width * by) / shown.width, h = (picture.height * by) / shown.height
+      const step = 14 * made.length, keep = (v: number, long: number) => Math.max(0, Math.min(1 - long, v))
+      const box = { left: keep(at[0] - w / 2 + step / shown.width, w), top: keep(at[1] - h / 2 + step / shown.height, h), width: w, height: h }
+      made.push({ ...common('picture'), opacity: 1, kind: 'picture', picture, way: turn, box: turnedBack(box, page.rotation) })
+    }
+    if (!made.length) return
+    put(page, made)
+    pick(page, ...made.map((m) => m.id))
+    // (the arrow keys for them now, not the tools' buttons: the image tool's own was pressed for them, say)
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && focused.closest('[data-markup-bar]')) focused.blur()
+  }
+  /** The image tool: images asked for (several at once), put on the page being worked on */
+  async function chooseImages() {
+    try {
+      // (for browsers that can't ask by themselves: a field of its own, not in the page, whose choice comes by its change)
+      const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true })
+      input.addEventListener('change', () => void putPictures([...(input.files ?? [])]), { once: true })
+      const chosen = await chooseFiles('images', input)
+      if (chosen.length) await putPictures(chosen.map((c) => c.file))
+    } catch (e) { console.error(e); toast.error(t('watermarkImageFailed', { name: t('markup_image') })) }
+  }
   async function paste(e: ClipboardEvent) {
-    const data = e.clipboardData, image = [...(data?.files ?? [])].find((f) => f.type.startsWith('image/'))
-    if (!data || (e.target as Element).closest?.('input, textarea, [contenteditable], [role=dialog]') || !(hasMarks(data) || image)) return
+    const data = e.clipboardData, images = [...(data?.files ?? [])].filter((f) => f.type.startsWith('image/'))
+    if (!data || (e.target as Element).closest?.('input, textarea, [contenteditable], [role=dialog]') || !(hasMarks(data) || images.length)) return
     e.preventDefault()
     const under = document.querySelector<HTMLElement>('[data-preview]:hover')?.dataset.preview, page = (under ? pageOf(under) : undefined) ?? pagePicked ?? here[0]
     if (!page) return
     settle()
     const to = sizeOf(page), turn = quarters(page.rotation), all = pages.flatMap((p) => marksOn(p).flatMap((m) => (m.kind === 'field' ? [m] : [])))
-    if (!hasMarks(data)) {
-      const picture = await pictureFrom(image!).catch(() => null)
-      if (!picture) return void toast.error(t('watermarkImageFailed', { name: image!.name }))
-      const shown = turn % 2 ? { width: to.height, height: to.width } : to, by = Math.min(1, (shown.width * 0.6) / picture.width, (shown.height * 0.6) / picture.height), w = (picture.width * by) / shown.width, h = (picture.height * by) / shown.height
-      const made: Markup = { ...common('picture'), opacity: 1, kind: 'picture', picture, way: turn, box: turnedBack({ left: 0.5 - w / 2, top: 0.5 - h / 2, width: w, height: h }, page.rotation) }
-      put(page, [made])
-      return pick(page, made.id)
-    }
+    if (!hasMarks(data)) return void putPictures(images, page)
     const copied = await pasteMarks(data)
     if (!copied) return void toast.error(t('pasteGone'))
     if (pasted.current.page !== page.id) pasted.current = { page: page.id, times: 0 }
@@ -500,8 +536,33 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
     const made = next.slice(stays)
     onChange(page.id, [...(page.markups ?? []).filter((m) => !moves(m)), ...made], [...(page.without ?? []), ...made.flatMap((m) => (own.includes(m) ? m.annot! : []))])
   }
-  const latest = useRef({ keys, onSelection, settle, finish, copy, paste, arrive })
-  useEffect(() => { latest.current = { keys, onSelection, settle, finish, copy, paste, arrive } })
+  const latest = useRef({ keys, onSelection, settle, finish, copy, paste, arrive, putPictures })
+  useEffect(() => { latest.current = { keys, onSelection, settle, finish, copy, paste, arrive, putPictures } })
+  // (images dropped while marking up: on the page they're dropped on, where; anywhere else, on the one being worked on. Before the
+  //  window's own drop, which would open them: PDFs and others still go there, and a drop in a dialog is the dialog's)
+  const signDialog = making || !!place
+  useEffect(() => {
+    if (!on || signDialog) return
+    const listening = new AbortController(), o = { signal: listening.signal, capture: true }
+    const images = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files') && [...e.dataTransfer.items].some((i) => i.kind === 'file' && i.type.startsWith('image/')) && !(e.target as Element).closest?.('[role=dialog]')
+    window.addEventListener('dragover', (e) => {
+      if (!images(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      e.dataTransfer!.dropEffect = 'copy'
+    }, o)
+    window.addEventListener('drop', (e) => {
+      if (!images(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      const files = [...e.dataTransfer!.files], over = document.elementsFromPoint(e.clientX, e.clientY).find((x): x is HTMLElement => x instanceof HTMLElement && !!x.dataset.preview)
+      const whole = over?.querySelector('[data-whole]')?.getBoundingClientRect(), page = over ? pages.find((p) => p.id === over.dataset.preview) : undefined
+      if (!page || !whole) return void latest.current.putPictures(files)
+      const at: Point = [Math.max(0, Math.min(1, (e.clientX - whole.left) / whole.width)), Math.max(0, Math.min(1, (e.clientY - whole.top) / whole.height))]
+      void latest.current.putPictures(files, page, at)
+    }, o)
+    return () => listening.abort()
+  }, [on, signDialog, pages])
   useEffect(() => {
     if (!on) return
     const listen = (e: KeyboardEvent) => { if (!boxing.get()) latest.current.keys(e) } // (while a box is drawn, Escape is the box's)
@@ -681,7 +742,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
           made = { ...base, kind: 'ink', strokes: [[...points]], width }
         } else if (tool === 'line' || tool === 'arrow') made = { ...base, kind: tool, from, to, width, ...(tool === 'arrow' && arrowKind === 'both' && { both: true }) }
         else if (tool === 'text') made = { ...base, kind: 'text', box: boxBetween(from, to), text: '', size, align, turn, ...(fill && { fill }) }
-        else if (tool === 'shape') made = { ...base, kind: 'shape', shape, contours: shapeFor(shape, boxBetween(from, to), page), width, ...(turn && { way: turn }), ...(fill && { fill }) }
+        else if (tool === 'shape') made = { ...base, kind: 'shape', shape, contours: shapeFor(shape, boxBetween(from, to), page), width, ...(turn && { way: turn }), ...(fill && shape !== 'check' && { fill }) }
         if (made) setDraft({ pageId: page.id, markups: [made] })
       },
       drop: () => {
@@ -971,7 +1032,7 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
               isField && sized && field('field-size', t('markSize'), <><Slider label={t('markSize')} min={0} max={36} value={style.size} onChange={(size) => restyle({ size }, true)} className="w-20" /><Widest text={style.size ? String(style.size) : t('fieldAuto')} of={['36', t('fieldAuto')]} /></>),
               isField && field('edge', t('fieldEdge'), <Slider label={t('fieldEdge')} min={0} max={4} step={0.5} value={style.width} onChange={(width) => restyle({ width }, true)} className="w-16" />),
               one && !one.type && field('lines', t('fieldLines'), <Checkbox aria-label={t('fieldLines')} checked={!!one.multiline} onCheckedChange={(on) => put(pagePicked!, [{ ...one, multiline: on === true || undefined }])} />),
-              letters && field('size', t('markSize'), <Slider label={t('markSize')} min={6} max={72} value={style.size} onChange={(size) => restyle({ size }, true)} className="w-20" />),
+              letters && field('size', t('markSize'), <SizeBox label={t('markSize')} value={style.size} onChange={(size) => restyle({ size })} />),
               letters && subject?.kind === 'text' && (
                 <motion.div key="fit" variants={fade} initial="hidden" animate="shown" exit="gone">
                   <Segmented

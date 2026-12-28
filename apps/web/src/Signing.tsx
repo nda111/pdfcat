@@ -62,7 +62,7 @@ export function SignDialog({ open, onClose, onUse }: { open: boolean; onClose: (
 function Form({ onClose, onUse }: { onClose: () => void; onUse: (picture: Picture) => void }) {
   const [way, setWay] = useState<Way>('draw'), [ink, setInk] = useState<string>(INKS[0]), kept = useSignatures(), there = kept.list, [keeps, setKeeps] = useState(false), [locks, setLocks] = useState(true)
   const locking = keeps && locks && onAccountNow(), field = useVaultField({ shown: locking }), lang = (useLang(), currentLang())
-  const [drawn, setDrawn] = useState(0), [name, setName] = useState(''), [face, setFace] = useState<(typeof FACES)[number]['id']>('pen'), [image, setImage] = useState<Picture | null>(null), [clear, setClear] = useState(true), [loaded, setLoaded] = useState(false)
+  const [drawn, setDrawn] = useState(0), [name, setName] = useState(''), [face, setFace] = useState<(typeof FACES)[number]['id']>('pen'), [image, setImage] = useState<Picture | null>(null), [clear, setClear] = useState(true), [tint, setTint] = useState<string | null>(null) /* (an image's: null, as it is) */, [loaded, setLoaded] = useState(false)
   const pad = useRef<HTMLCanvasElement>(null), strokes = useRef<Spot[][]>([]), last = useRef<Spot>(null), picker = useRef<HTMLInputElement>(null), preview = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     if (way !== 'type') return
@@ -143,11 +143,26 @@ function Form({ onClose, onUse }: { onClose: () => void; onUse: (picture: Pictur
   async function inked(from: Picture): Promise<Picture | null> {
     const bitmap = await createImageBitmap(from.blob), scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height)), canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale))), pen = canvas.getContext('2d', { willReadFrequently: true })!
     pen.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    if (!clear) return { ...from, name: t('sign') }
-    const all = pen.getImageData(0, 0, canvas.width, canvas.height), { data } = all, light = (i: number) => 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!, tones = Array.from({ length: 4000 }, (_, k) => light(Math.floor((k / 4000) * (data.length / 4)) * 4)).sort((a, b) => a - b), paper = tones[Math.floor(tones.length * 0.75)]!
+    /** Its ink in the colour chosen, if one is (how see-through each part is, kept), without what's empty around it */
+    const done = async () => {
+      if (tint) { pen.globalCompositeOperation = 'source-in'; pen.fillStyle = tint; pen.fillRect(0, 0, canvas.width, canvas.height); pen.globalCompositeOperation = 'source-over' }
+      return cut(canvas)
+    }
+    if (!clear) return tint ? done() : { ...from, name: t('sign') }
+    const all = pen.getImageData(0, 0, canvas.width, canvas.height), { data } = all, light = (i: number) => 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!
+    // (the paper, by the pixels that are seen: one see-through already (a signature as a PNG) has no paper to take off, and its
+    //  see-through pixels, black as they are underneath, aren't paper; nor is there any on a dark one)
+    const some = Array.from({ length: 4000 }, (_, k) => Math.floor((k / 4000) * (data.length / 4)) * 4), seen = some.filter((i) => data[i + 3]! > 200)
+    const tones = seen.map(light).sort((a, b) => a - b), paper = tones[Math.floor(tones.length * 0.75)] ?? 0
+    if (seen.length < some.length * 0.98 || paper < 60) return done()
     for (let i = 0; i < data.length; i += 4) data[i + 3] = Math.min(data[i + 3]!, 255 * Math.max(0, Math.min(1, (paper * 0.9 - light(i)) / (paper * 0.35))))
     pen.putImageData(all, 0, 0)
-    return cut(canvas)
+    // (nothing left of it, too faint for its paper to be told from it: as it was, rather than nothing)
+    const made = await done()
+    if (made) return made
+    pen.clearRect(0, 0, canvas.width, canvas.height)
+    pen.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    return done()
   }
   useEffect(() => {
     if (way !== 'image' || !image) return
@@ -160,7 +175,7 @@ function Form({ onClose, onUse }: { onClose: () => void; onUse: (picture: Pictur
       pen.drawImage(bitmap, (canvas.width - bitmap.width * scale) / 2, (canvas.height - bitmap.height * scale) / 2, bitmap.width * scale, bitmap.height * scale)
     }).catch(console.error)
     return () => { gone = true }
-  }, [way, image, clear])
+  }, [way, image, clear, tint])
 
   const ready = way === 'draw' ? drawn > 0 : way === 'type' ? !!name.trim() && loaded : !!image
   async function use() {
@@ -192,6 +207,12 @@ function Form({ onClose, onUse }: { onClose: () => void; onUse: (picture: Pictur
     <form className="flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (ready) void use() }}>
       <div className="flex items-center justify-between gap-3">
         <Segmented label={t('signWay')} value={way} onChange={setWay} options={[{ value: 'draw', label: t('signDraw'), icon: PenLine }, { value: 'type', label: t('signType'), icon: Keyboard }, { value: 'image', label: t('signImage'), icon: ImageIcon }]} />
+        {way === 'image' && (
+          <div role="radiogroup" aria-label={t('markColor')} className="flex items-center gap-2">
+            <button type="button" role="radio" aria-checked={!tint} aria-label={t('signAsIs')} title={t('signAsIs')} onClick={() => setTint(null)} className={cn('ease-out-soft grid size-5 place-items-center rounded-full border bg-[conic-gradient(#111,#1b3f9c,#c3170f,#e8a400,#111)] ring-offset-2 ring-offset-[var(--background)] transition-[box-shadow,scale] duration-200 outline-none hover:scale-110', !tint && 'ring-primary ring-2')} />
+            {INKS.map((c) => <button key={c} type="button" role="radio" aria-checked={tint === c} aria-label={c} onClick={() => setTint(c)} className={cn('ease-out-soft size-5 rounded-full ring-offset-2 ring-offset-[var(--background)] transition-[box-shadow,scale] duration-200 outline-none hover:scale-110', tint === c && 'ring-primary ring-2')} style={{ background: c }} />)}
+          </div>
+        )}
         {way !== 'image' && <div role="radiogroup" aria-label={t('markColor')} className="flex gap-2">{INKS.map((c) => <button key={c} type="button" role="radio" aria-checked={ink === c} aria-label={c} onClick={() => setInk(c)} className={cn('ease-out-soft size-5 rounded-full ring-offset-2 ring-offset-[var(--background)] transition-[box-shadow,scale] duration-200 outline-none hover:scale-110', ink === c && 'ring-primary ring-2')} style={{ background: c }} />)}</div>}
       </div>
       <motion.div key={way} variants={fade} initial="hidden" animate="shown" className="flex flex-col gap-3">
