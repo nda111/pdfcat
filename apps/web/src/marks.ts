@@ -6,6 +6,7 @@ import type { OpenDocument, Page } from './documents'
 import { layoutOf, type Markup } from './markup'
 import { fieldsOn } from './pdf/fields'
 import { fetchFont, fileOf, subset, readFont, bare, type FamilyId } from './pdf/fonts'
+import { DRAWN, isEmoji, isShaped, plan, type Drawn, type Plan } from './pdf/pieces'
 import { getSource, type Source } from './pdf/source'
 
 /** An image as it's put into the file, PNG or JPEG */
@@ -178,9 +179,9 @@ export const shownSizeOf = (page: Page, source: Source) => {
 }
 
 /** A font for the file: only the letters needed of it */
-export type MarkFont = { name: string; bytes: Uint8Array; widths: Float64Array; ascent: number; descent: number; box: [number, number, number, number]; glyphs: Map<number, number> }
+export type MarkFont = { name: string; bytes: Uint8Array; widths: Float64Array; ascent: number; descent: number; box: [number, number, number, number]; glyphs: Map<number, number>; /** the font with its rules, for a script laid out with HarfBuzz */ layout?: Uint8Array }
 /** Each page's lines (by its place), and the fonts they're in */
-export type Written = { rules?: Rule[][]; lines: (Line & { font: number })[][]; fonts: MarkFont[]; pictures: (Omit<Placed, 'picture' | 'tint'> & { image: number })[][]; images: Blob[]; /** for what's marked up as text: each one's font and lines, by its id */ boxes: Record<string, { font: number; /** the font for what its own doesn't have (✓, say), if it's needed */ also?: number; lines: string[] }>; /** for what's filled into forms: each text's font */ said: Record<string, number>; /** for pictures among the markups: which of the images each is, by its id */ stamps: Record<string, number> }
+export type Written = { rules?: Rule[][]; lines: (Line & { font: number; /** its fonts, in the order they're tried (pieces.ts) */ faces: number[] })[][]; fonts: MarkFont[]; pictures: (Omit<Placed, 'picture' | 'tint'> & { image: number })[][]; images: Blob[]; /** for what's marked up as text: each one's font and lines, by its id */ boxes: Record<string, { font: number; /** its fonts, in the order they're tried (pieces.ts) */ faces: number[]; lines: string[] }>; /** for what's filled into forms: each text's font */ said: Record<string, number>; /** and its fonts, in the order they're tried */ saidFaces: Record<string, number[]>; /** what no font has, drawn as the browser draws it, by the colour it's drawn in ('': an emoji, in its own) */ drawn: Record<string, Drawn>; /** for pictures among the markups: which of the images each is, by its id */ stamps: Record<string, number> }
 
 /** Whether a page has something that isn't in its file */
 export const isWrittenOn = (p: Page) => !!(p.watermark || p.numbering || p.markups?.length || p.without?.length || (p.fields && Object.keys(p.fields).length))
@@ -191,25 +192,26 @@ export async function writtenOn(doc: Pick<OpenDocument, 'pages'>, all: Page[][],
   if (!extras && !doc.pages.some(isWrittenOn)) return null
   for (const p of doc.pages) if (p.watermark?.text) await loadFor(p.watermark.text, true) // (measured with that)
   const perPage = doc.pages.map((p, i) => [...linesOn(p, shownSizeOf(p, getSource(p.sourceId)!), numbers.get(p.id)), ...(extras?.[i]?.lines ?? [])])
-  const characters = new Map<string, Set<number>>(), nameOf = (l: Line) => fileOf(familyFor(l.text), l.bold, false)
-  const note = (name: string, text: string) => {
-    const set = characters.get(name) ?? new Set<number>()
-    for (const c of text) set.add(c.codePointAt(0)!)
-    characters.set(name, set)
-  }
-  for (const l of perPage.flat()) note(nameOf(l), l.text)
-  const boxes = doc.pages.flatMap((p) => (p.markups ?? []).flatMap((m) => (m.kind === 'text' ? [{ m, size: getSource(p.sourceId)!.sizes[p.index]! }] : []))), boxFont = (text: string) => fileOf(familyFor(text), false, false)
-  // (what a box's font doesn't have, ✓ or ★ say, from the font of symbols, if it has them: else it's left out, as before)
-  const SYMBOLS = fileOf('symbols', false, false), coverage = new Map<string, Promise<Map<number, number>>>()
+  // Each text's letters, each in the font that has it (pieces.ts): its own, or another by its script; else drawn as a picture
+  const characters = new Map<string, Set<number>>(), coverage = new Map<string, Promise<Map<number, number>>>(), plans = new Map<string, Plan>()
   const covers = (name: string) => { let c = coverage.get(name); if (!c) coverage.set(name, (c = fetchFont(name).then((f) => readFont(f.bytes).glyphs))); return c }
-  const helped = new Set<string>()
+  const toDraw = new Map<string, { g: string; color: string; bold: boolean }>()
+  const planned = async (text: string, bold: boolean, color: string | null) => {
+    const key = `${bold ? 'b' : ''} ${text}`
+    let p = plans.get(key)
+    if (!p) {
+      plans.set(key, (p = await plan(text, familyFor(text), bold, covers)))
+      for (const [name, codes] of p.fonts) { const set = characters.get(name) ?? new Set<number>(); codes.forEach((c) => set.add(c)); characters.set(name, set) }
+    }
+    // (a form's field has no pictures: what no font has is left out there)
+    if (color !== null) for (const g of p.drawn) { const tone = isEmoji(g) ? '' : color; toDraw.set(`${tone}\n${g}`, { g, color: tone, bold }) }
+    return p
+  }
+  for (const l of perPage.flat()) await planned(l.text, l.bold, l.color)
+  const boxes = doc.pages.flatMap((p) => (p.markups ?? []).flatMap((m) => (m.kind === 'text' ? [{ m, size: getSource(p.sourceId)!.sizes[p.index]! }] : [])))
   for (const { m } of boxes) {
     await loadFor(m.text, false)
-    const own = boxFont(m.text), has = await covers(own), extra: string[] = []
-    for (const c of m.text) if (!/\s/.test(c) && !has.has(c.codePointAt(0)!)) extra.push(c)
-    const symbols = extra.length ? await covers(SYMBOLS) : null, there = extra.filter((c) => symbols!.has(c.codePointAt(0)!))
-    note(own, m.text)
-    if (there.length) { note(SYMBOLS, there.join('')); helped.add(m.id) }
+    await planned(m.text, false, m.color)
   }
   // (a choice may be shown by another text than its value)
   const said = new Set<string>()
@@ -219,12 +221,35 @@ export async function writtenOn(doc: Pick<OpenDocument, 'pages'>, all: Page[][],
     said.add((f.kind === 'list' ? f.options.map((o) => o.value) : [value].flat()).map((v) => ('options' in f ? (f.options.find((o) => o.value === v)?.label ?? v) : v)).join('\n'))
   }
   for (const p of doc.pages) for (const m of p.markups ?? []) if (m.kind === 'field' && !/^(check|radio|sign)$/.test(m.type ?? '')) said.add((m.type === 'list' ? (m.options ?? []) : [p.fields?.[m.name] ?? m.value].flat()).join('\n'))
-  for (const text of said) if (text) note(boxFont(text), text)
+  for (const text of said) if (text) await planned(text, false, null)
   const names = [...characters.keys()], fonts: MarkFont[] = []
   for (const name of names) {
-    const cut = await subset((await fetchFont(name)).bytes, characters.get(name)!), { glyphs, widths, ascent, descent, box } = readFont(cut)
-    fonts.push({ name, bytes: bare(cut), widths, ascent, descent, box, glyphs })
+    const shaped = isShaped(name), cut = await subset((await fetchFont(name)).bytes, characters.get(name)!, shaped), { glyphs, widths, ascent, descent, box } = readFont(cut)
+    fonts.push({ name, bytes: bare(cut), widths, ascent, descent, box, glyphs, ...(shaped && { layout: cut }) })
   }
+  const facesOf = (text: string, bold: boolean) => plans.get(`${bold ? 'b' : ''} ${text}`)!.order.map((name) => names.indexOf(name)).filter((i) => i >= 0)
   const placed = await Promise.all(doc.pages.map((p) => Promise.all(picturesOn(p, shownSizeOf(p, getSource(p.sourceId)!)).map(async ({ picture, tint, ...at }) => ({ ...at, blob: await inTint(picture, tint) }))))), stamped = doc.pages.flatMap((p) => (p.markups ?? []).flatMap((m) => (m.kind === 'picture' ? [m] : []))), images = [...new Set([...placed.flat().map((p) => p.blob), ...stamped.map((m) => m.picture.blob)])]
-  return { rules: extras?.map((e) => e.rules), fonts, images, stamps: Object.fromEntries(stamped.map((m) => [m.id, images.indexOf(m.picture.blob)])), said: Object.fromEntries([...said].filter(Boolean).map((text) => [text, names.indexOf(boxFont(text))])), boxes: Object.fromEntries(boxes.map(({ m, size }) => [m.id, { font: names.indexOf(boxFont(m.text)), ...(helped.has(m.id) && { also: names.indexOf(SYMBOLS) }), lines: layoutOf(m, size, textWidth).lines }])), pictures: placed.map((some) => some.map(({ blob, ...at }) => ({ ...at, image: images.indexOf(blob) }))), lines: perPage.map((lines) => lines.map((l) => ({ ...l, font: names.indexOf(nameOf(l)) }))) }
+  const drawn: Record<string, Drawn> = {}
+  for (const { g, color, bold } of toDraw.values()) {
+    const made = await drawnAs(g, color, bold)
+    if (!made) continue
+    ;(drawn[color] ??= {})[g] = { image: images.push(made.blob) - 1, width: made.width }
+  }
+  return { drawn, saidFaces: Object.fromEntries([...said].filter(Boolean).map((text) => [text, facesOf(text, false)])), rules: extras?.map((e) => e.rules), fonts, images, stamps: Object.fromEntries(stamped.map((m) => [m.id, images.indexOf(m.picture.blob)])), said: Object.fromEntries([...said].filter(Boolean).map((text) => [text, facesOf(text, false)[0] ?? 0])), boxes: Object.fromEntries(boxes.map(({ m, size }) => [m.id, { font: facesOf(m.text, false)[0] ?? 0, faces: facesOf(m.text, false), lines: layoutOf(m, size, textWidth).lines }])), pictures: placed.map((some) => some.map(({ blob, ...at }) => ({ ...at, image: images.indexOf(blob) }))), lines: perPage.map((lines) => lines.map((l) => ({ ...l, font: facesOf(l.text, l.bold)[0] ?? 0, faces: facesOf(l.text, l.bold) }))) }
+}
+
+/** How a letter no font here has is drawn (an emoji above all): as the browser draws it, in that colour ('': its own), as high as
+ *  DRAWN.high of its size, its line DRAWN.up from its top; and how wide it is, in parts of its size */
+async function drawnAs(g: string, color: string, bold: boolean): Promise<{ blob: Blob; width: number } | null> {
+  const font = `${bold ? 700 : 400} ${DRAWN.px}px "${cssFamily(g)}", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`
+  const measure = new OffscreenCanvas(1, 1).getContext('2d')!
+  measure.font = font
+  const wide = measure.measureText(g).width
+  if (!(wide > 0)) return null
+  const canvas = new OffscreenCanvas(Math.ceil(wide), Math.ceil(DRAWN.px * DRAWN.high)), pen = canvas.getContext('2d')!
+  pen.font = font
+  pen.fillStyle = color || '#000000'
+  pen.textBaseline = 'alphabetic'
+  pen.fillText(g, 0, DRAWN.px * DRAWN.up)
+  return { blob: await canvas.convertToBlob({ type: 'image/png' }), width: wide / DRAWN.px }
 }

@@ -66,7 +66,12 @@ for (const [name, from] of Object.entries(reads)) {
 for (const old of readdirSync(here('public/ocr')).filter((f) => !/\.(bin|from)$/.test(f))) rmSync(here(`public/ocr/${old}`))
 // The fonts for PDFs made of other files (see src/pdf/fonts.ts), packed, each with its licence
 mkdirSync(here('public/fonts'), { recursive: true })
-for (const name of ['carlito', 'caladea', 'arimo', 'tinos', 'cousine', 'noto-sans-kr', 'nanum-myeongjo', 'noto-sans-symbols-2', 'nanum-pen-script', 'nanum-brush-script', 'great-vibes', 'dancing-script']) {
+for (const name of ['carlito', 'caladea', 'arimo', 'tinos', 'cousine', 'noto-sans-kr', 'nanum-myeongjo', 'noto-sans-symbols-2', 'nanum-pen-script', 'nanum-brush-script', 'great-vibes', 'dancing-script',
+  // (for the scripts those haven't, when they're written: see src/pdf/pieces.ts)
+  'noto-sans-jp', 'noto-sans-sc', 'noto-sans-tc', 'noto-sans-hk', 'noto-sans-arabic', 'noto-sans-hebrew', 'noto-sans-thaana', 'noto-sans-thai', 'noto-sans-lao',
+  'noto-sans-khmer', 'noto-sans-myanmar', 'noto-sans-devanagari', 'noto-sans-bengali', 'noto-sans-gurmukhi', 'noto-sans-gujarati', 'noto-sans-oriya', 'noto-sans-tamil',
+  'noto-sans-telugu', 'noto-sans-kannada', 'noto-sans-malayalam', 'noto-sans-sinhala', 'noto-sans-mongolian', 'noto-sans-georgian', 'noto-sans-armenian',
+  'noto-sans-ethiopic', 'noto-sans-symbols', 'noto-sans-math']) {
   const dir = packageDir(`@expo-google-fonts/${name}`)
   for (const [face, as] of [['400Regular', 'Regular'], ['700Bold', 'Bold'], ['400Regular_Italic', 'Italic'], ['700Bold_Italic', 'BoldItalic']] as const) {
     const file = existsSync(`${dir}/${face}`) && readdirSync(`${dir}/${face}`).find((f) => f.endsWith('.ttf'))

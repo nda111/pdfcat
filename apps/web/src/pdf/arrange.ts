@@ -15,6 +15,8 @@ import type { Markup } from '../markup'
 import { annotate, forgetNames, nameAnnotations } from './annotate'
 import { fillIn } from './fill'
 import { dropWidgets } from './form-fields'
+import type { Run } from './letters'
+import { DRAWN, lineOf, readyToShape } from './pieces'
 import { textWriter } from './real-text'
 
 /** A page of the result: of which file, which one it was, and how far it's turned from how it was (clockwise, in 90° steps) */
@@ -35,6 +37,7 @@ export type Arrangement = {
 const N = (name: string) => PDFName.of(name)
 
 export async function arrange(files: ArrayBuffer[], { pages, base, derived, title, info, written }: Arrangement): Promise<Uint8Array> {
+  if (written) await readyToShape(written.fonts) // (HarfBuzz, for a script whose letters join: pieces.ts)
   const load = (file: number) => PDFDocument.load(files[file]!, { updateMetadata: false })
   const used = (file: number) => new Set(pages.filter((p) => p.source === file).map((p) => p.index))
   const doc = await load(base)
@@ -93,7 +96,7 @@ export async function arrange(files: ArrayBuffer[], { pages, base, derived, titl
     const place = placeOn(now, was)
     if (crop) cropTo(context, now, place.at, crop)
     const lines = written?.lines[at] ?? [], pictures = written?.pictures[at] ?? []
-    if (lines.length || pictures.length || written?.rules?.[at]?.length) writeOn(context, now, lines, written!.fonts, writer!, pictures, images, written!.rules?.[at])
+    if (lines.length || pictures.length || written?.rules?.[at]?.length) writeOn(context, now, lines, written!.fonts, writer!, pictures, images, written!.rules?.[at], written!.drawn)
     if (margin) widen(context, now, margin)
     // (once all pages are there: one that's in twice is copied without them)
     if (markups?.length || without?.length) marking.push(() => {
@@ -166,7 +169,7 @@ export function placeOn(page: PDFDict, rotate: number) {
 }
 
 /** Writes lines on a page: over what's there, or under it. They're upright as the page is shown, whichever way it's turned. */
-function writeOn(context: PDFContext, page: PDFDict, lines: Written['lines'][number], fonts: Written['fonts'], writer: ReturnType<typeof textWriter>, pictures: Written['pictures'][number], images: PDFRef[], rules: Rule[] = []) {
+function writeOn(context: PDFContext, page: PDFDict, lines: Written['lines'][number], fonts: Written['fonts'], writer: ReturnType<typeof textWriter>, pictures: Written['pictures'][number], images: PDFRef[], rules: Rule[] = [], drawnIn: Written['drawn'] = {}) {
   const resources = page.lookup(N('Resources'))
   // (its own lists of what's used, not those shared with other pages)
   const own = PDFDict.fromMapWithContext(new Map(resources instanceof PDFDict ? resources.entries() : []), context)
@@ -187,19 +190,21 @@ function writeOn(context: PDFContext, page: PDFDict, lines: Written['lines'][num
   const turned = page.lookup(N('Rotate'), PDFNumber).asNumber(), side = turned % 180 !== 0, height = side ? x1 - x0 : y1 - y0
   // From the page as it's shown (from its bottom left, upwards) to its own units
   const matrix = ({ 0: [1, 0, 0, 1, x0, y0], 90: [0, 1, -1, 0, x1, y0], 180: [-1, 0, 0, -1, x1, y1], 270: [0, -1, 1, 0, x0, y1] } as Record<number, number[]>)[turned]!
-  const runs = lines.map((l) => {
-    const font = fonts[l.font]!, glyphs: { glyph: number; text: string; at: number }[] = []
-    let end = 0
-    for (const text of l.text) {
-      const glyph = font.glyphs.get(text.codePointAt(0)!)
-      if (!glyph) continue
-      glyphs.push({ glyph, text, at: end })
-      end += font.widths[glyph]!
-    }
+  // (each line in its pieces, pieces.ts: in the fonts that have its letters, and pictures of what none has)
+  const runs: { under: boolean; run: Run }[] = [], letterPictures: { under: boolean; opacity: number; image: number; matrix: number[] }[] = []
+  for (const l of lines) {
+    const { pieces, end } = lineOf(l.text, l.faces ?? [l.font], fonts, { ...drawnIn[''], ...drawnIn[l.color] })
     const a = (l.turn * Math.PI) / 180, [cos, sin] = [Math.cos(a) * l.size, Math.sin(a) * l.size], back = l.anchor === 'middle' ? end / 2 : l.anchor === 'end' ? end : 0, down = 0.35 // (its middle, not its baseline, is at that place)
     const color = [1, 3, 5].map((i) => parseInt(l.color.slice(i, i + 2), 16) / 255) as [number, number, number]
-    return { under: l.under, run: { face: l.font, glyphs, end, matrix: [cos, sin, sin, -cos, l.x - back * cos - down * sin, l.y - back * sin + down * cos] as [number, number, number, number, number, number], color, alpha: l.opacity, space: false } }
-  })
+    for (const p of pieces) {
+      const along = p.start - back, ox = l.x + along * cos - down * sin, oy = l.y + along * sin + down * cos
+      if ('face' in p) runs.push({ under: l.under, run: { face: p.face, glyphs: p.glyphs, actual: p.actual, end: p.end - p.start, matrix: [cos, sin, sin, -cos, ox, oy], color, alpha: l.opacity, space: false } })
+      else {
+        const w = p.end - p.start, foot = DRAWN.high - DRAWN.up
+        letterPictures.push({ under: l.under, opacity: l.opacity, image: p.image, matrix: [w * cos, -w * sin, DRAWN.high * sin, DRAWN.high * cos, ox - foot * sin, height - oy - foot * cos] })
+      }
+    }
+  }
   const add = (code: string) => context.register(context.flateStream(code))
   const drawn = (under: boolean) => {
     const some = runs.filter((r) => r.under === under).map((r) => r.run), n = (v: number) => String(Math.round(v * 10000) / 10000)
@@ -210,10 +215,15 @@ function writeOn(context: PDFContext, page: PDFDict, lines: Written['lines'][num
       const a = (-p.turn * Math.PI) / 180, [cos, sin] = [Math.cos(a), Math.sin(a)], x = p.x, y = height - p.y
       return `q ${shades.get(p.opacity)} gs ${[cos * p.width, sin * p.width, -sin * p.height, cos * p.height, x - (cos * p.width - sin * p.height) / 2, y - (sin * p.width + cos * p.height) / 2].map(n).join(' ')} cm ${names.get(p.image)} Do Q`
     }).join('\n')
+    const drawnLetters = letterPictures.filter((p) => p.under === under).map((p) => {
+      if (!shades.has(p.opacity)) shades.set(p.opacity, shadeName('PdfcatShade', context.obj({ Type: 'ExtGState', ca: p.opacity })))
+      if (!names.has(p.image)) names.set(p.image, imageName('PdfcatImage', images[p.image]!))
+      return `q ${shades.get(p.opacity)} gs ${p.matrix.map(n).join(' ')} cm ${names.get(p.image)} Do Q`
+    }).join('\n')
     const drawnRules = under ? '' : rules.map((l) => `${[1, 3, 5].map((i) => n(parseInt(l.color.slice(i, i + 2), 16) / 255)).join(' ')} RG ${n(l.width)} w ${n(l.x0)} ${n(height - l.y0)} m ${n(l.x1)} ${n(height - l.y1)} l S`).join('\n')
-    if (!some.length && !drawnPictures && !drawnRules) return []
+    if (!some.length && !drawnPictures && !drawnRules && !drawnLetters) return []
     const code = writer.code(some, height, { font: (ref) => fontName('PdfcatFont', ref), shade: (ca) => shadeName('PdfcatShade', context.obj({ Type: 'ExtGState', ca })) })
-    return [add(`/Artifact BMC q ${matrix.join(' ')} cm\n${drawnPictures}\n${drawnRules}\n${code}\nQ EMC\n`)]
+    return [add(`/Artifact BMC q ${matrix.join(' ')} cm\n${drawnPictures}\n${drawnRules}\n${code}\n${drawnLetters}\nQ EMC\n`)]
   }
   const there = page.lookup(N('Contents')), raw = page.get(N('Contents')), before = there instanceof PDFArray ? there.asArray() : raw ? [raw] : []
   page.set(N('Contents'), context.obj([...drawn(true), add('q\n'), ...before, add('\nQ\n'), ...drawn(false)]))

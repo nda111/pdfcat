@@ -44,6 +44,12 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
   blue or red.
 - Text boxes in Markup: the size is typed in, or chosen from a list of the usual sizes, instead of a slider; Ctrl+Shift+> and <
   make it a size larger or smaller, while writing too.
+- Text you write (text boxes, watermarks, page numbers, headers and footers, form fields) is kept in any language when the PDF is
+  saved, and shows the same in other viewers: Japanese and Chinese (simplified, traditional, Hong Kong), Arabic and Hebrew right
+  to left, the scripts of India, Thai, Lao, Khmer, Myanmar, Sinhala, Georgian, Armenian, Ethiopic, Mongolian and more, with their
+  letters joined and placed as they should be, and symbols (✓ ★ ∑) and maths. Emoji are kept as small pictures (not in form
+  fields, which other viewers redraw from text). The letters
+  stay text: they can be searched, selected and copied. Each script's font is fetched only when it's used.
 - The page view's scrollbar comes gradually as the pointer nears the right edge, and goes as gradually as it moves away. In the viewer, the small pages at the right come as soon as the pointer reaches where their left edge will be, not only at the very edge.
 
 **Changed**

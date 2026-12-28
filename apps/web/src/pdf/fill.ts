@@ -4,6 +4,8 @@ import { PAD, ROUND, setIn, type FieldValue } from '../form'
 import type { Written } from '../marks'
 import { LEADING } from '../markup'
 import { OURS, rounded, stateText } from './form-fields'
+import type { Run } from './letters'
+import { lineOf } from './pieces'
 import { textWriter } from './real-text'
 
 const N = (name: string) => PDFName.of(name)
@@ -53,7 +55,8 @@ export function fillIn(doc: PDFDocument, values: Record<string, FieldValue>, wri
     const [x0, y0, x1, y1] = [0, 1, 2, 3].map((i) => num(box.lookup(i), 0)) as [number, number, number, number], wide = Math.abs(x1 - x0), high = Math.abs(y1 - y0), about = w.lookup(N('MK')), mk = (key: string) => (about instanceof PDFDict ? about.lookup(N(key)) : undefined)
     const turn = ((num(mk('R'), 0) % 360) + 360) % 360, [width, height] = turn % 180 ? [high, wide] : [wide, high], matrix = { 0: [1, 0, 0, 1, 0, 0], 90: [0, 1, -1, 0, wide, 0], 180: [-1, 0, 0, -1, wide, high], 270: [0, -1, 1, 0, 0, high] }[turn] ?? [1, 0, 0, 1, 0, 0]
     const da = text(given(w, 'DA')), rgb = /((?:[\d.]+\s+){3})rg/.exec(da)?.[1]?.trim().split(/\s+/).map(Number), gray = Number(/([\d.]+)\s+g\b/.exec(da)?.[1] ?? 0), color = (rgb ?? [gray, gray, gray]) as [number, number, number]
-    const face = written.said[said] ?? 0, font = written.fonts[face], widthOf = (t: string, size: number) => (font ? [...t].reduce((sum, c) => sum + (font.widths[font.glyphs.get(c.codePointAt(0)!) ?? 0] ?? 0), 0) * size : 0)
+    // (in the fonts that have its letters, pieces.ts; what none has is left out here, a field's look being only text)
+    const face = written.said[said] ?? 0, font = written.fonts[face], faces = written.saidFaces?.[said] ?? [face], widthOf = (t: string, size: number) => (font ? lineOf(t, faces, written.fonts).end * size : 0)
     const paint = (key: string, op: 'rg' | 'RG') => { const c = mk(key), v = c instanceof PDFArray ? c.asArray().map((_, i) => num(c.lookup(i), 0)) : []; return v.length === 1 ? `${v[0]} ${v[0]} ${v[0]} ${op}` : v.length === 3 ? `${v.join(' ')} ${op}` : v.length === 4 ? `${v.join(' ')} ${op === 'rg' ? 'k' : 'K'}` : '' }
     const border = w.lookup(N('BS')), edge = border instanceof PDFDict ? num(border.lookup(N('W')), 1) : 1, behind = paint('BG', 'rg'), around = paint('BC', 'RG')
     const corner = w.has(N(OURS)) ? ROUND : 0
@@ -61,20 +64,20 @@ export function fillIn(doc: PDFDocument, values: Record<string, FieldValue>, wri
     const fonts: Record<string, PDFRef> = {}
     if (said && font) {
       const { size, lines } = setIn(said, { size: Number(/([\d.]+)\s+Tf/.exec(da)?.[1] ?? 0), ...how }, width, height, widthOf), across = num(given(w, 'Q'), 0), total = lines.length * size * LEADING
-      const runs = lines.flatMap((line, i) => {
-        const down = how.multiline ? PAD + (i + 0.5) * size * LEADING + size * 0.35 : height / 2 - total / 2 + (i + 0.5) * size * LEADING + size * 0.35, glyphs: { glyph: number; text: string; at: number }[] = []
-        let end = 0
-        ;[...line].forEach((c, k) => {
-          const glyph = font.glyphs.get(c.codePointAt(0)!)
-          if (!glyph) return
-          const own = font.widths[glyph]!
-          // (each letter in the middle of a place of its own)
-          if (how.comb && how.maxLen) end = ((k + 0.5) * width) / how.maxLen / size - own / 2
-          glyphs.push({ glyph, text: c, at: end })
-          end += own
-        })
-        const x = how.comb && how.maxLen ? 0 : across === 1 ? (width - end * size) / 2 : across === 2 ? width - PAD - end * size : PAD
-        return glyphs.length ? [{ face, glyphs, end, matrix: [size, 0, 0, -size, x, down] as [number, number, number, number, number, number], color, alpha: 1, space: false }] : []
+      const runs = lines.flatMap((line, i): Run[] => {
+        const down = how.multiline ? PAD + (i + 0.5) * size * LEADING + size * 0.35 : height / 2 - total / 2 + (i + 0.5) * size * LEADING + size * 0.35
+        const at = (x: number, face: number, glyphs: Run['glyphs'], end: number, actual?: string): Run => ({ face, glyphs, end, actual, matrix: [size, 0, 0, -size, x, down], color, alpha: 1, space: false })
+        if (how.comb && how.maxLen) {
+          // (each letter in the middle of a place of its own, in the first of its fonts that has it)
+          return [...line].flatMap((c, k) => {
+            const f = faces.find((x) => written.fonts[x]?.glyphs.has(c.codePointAt(0)!)), glyph = f === undefined ? undefined : written.fonts[f]!.glyphs.get(c.codePointAt(0)!)
+            if (f === undefined || !glyph) return []
+            const own = written.fonts[f]!.widths[glyph]!
+            return [at(0, f, [{ glyph, text: c, at: ((k + 0.5) * width) / how.maxLen / size - own / 2 }], 0)]
+          })
+        }
+        const { pieces, end } = lineOf(line, faces, written.fonts), x = across === 1 ? (width - end * size) / 2 : across === 2 ? width - PAD - end * size : PAD
+        return pieces.flatMap((p) => ('face' in p ? [at(x + p.start * size, p.face, p.glyphs, p.end - p.start, p.actual)] : []))
       })
       for (const i of marked) code += ` 0.984 0.878 0.871 rg ${n(edge)} ${n(height - PAD - (i + 1) * size * LEADING)} ${n(width - 2 * edge)} ${n(size * LEADING)} re f`
       code += ` /Tx BMC q 1 1 ${n(width - 2)} ${n(height - 2)} re W n ${writer.code(runs, height, { font: (r) => { const name = `F${Object.keys(fonts).length}`; fonts[name] = r; return `/${name}` }, shade: () => '/GS' })} Q EMC`

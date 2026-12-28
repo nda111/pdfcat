@@ -2,7 +2,7 @@
 // wide as those the files ask for. Only what's needed of those needed is fetched and put into the PDF.
 import subsetUrl from 'harfbuzzjs/dist/harfbuzz-subset.wasm?url'
 
-type Family = { /** as its files are called */ file: string; italics: boolean; bold: boolean; /** (for a font that stands in for one of other heights, or spaces its lines too far apart) */ heights?: [number, number, number] }
+type Family = { /** as its files are called */ file: string; italics: boolean; bold: boolean; /** laid out with HarfBuzz: its letters join, or change by those beside them */ shaped?: boolean; /** (for a font that stands in for one of other heights, or spaces its lines too far apart) */ heights?: [number, number, number] }
 export const FAMILIES = {
   carlito: { file: 'Carlito', italics: true, bold: true }, // (as Calibri)
   caladea: { file: 'Caladea', italics: true, bold: true }, // (as Cambria)
@@ -12,6 +12,22 @@ export const FAMILIES = {
   korean: { file: 'NotoSansKR', italics: false, bold: true, heights: [1.088, 0.242, 0] }, // (as Malgun Gothic)
   myeongjo: { file: 'NanumMyeongjo', italics: false, bold: true, heights: [0.859, 0.141, 0.148] }, // (as Batang)
   symbols: { file: 'NotoSansSymbols2', italics: false, bold: false, heights: [0.9, 0.22, 0] },
+  // (for what the fonts above haven't: by its script, see pieces.ts; those `shaped` have letters that join, or change with those
+  //  beside them, and are laid out with HarfBuzz)
+  japanese: { file: 'NotoSansJP', italics: false, bold: true }, chinese: { file: 'NotoSansSC', italics: false, bold: true },
+  chineseTraditional: { file: 'NotoSansTC', italics: false, bold: true }, chineseHongKong: { file: 'NotoSansHK', italics: false, bold: true },
+  arabic: { file: 'NotoSansArabic', italics: false, bold: true, shaped: true }, hebrew: { file: 'NotoSansHebrew', italics: false, bold: true, shaped: true },
+  thaana: { file: 'NotoSansThaana', italics: false, bold: true, shaped: true }, thai: { file: 'NotoSansThai', italics: false, bold: true, shaped: true },
+  lao: { file: 'NotoSansLao', italics: false, bold: true, shaped: true }, khmer: { file: 'NotoSansKhmer', italics: false, bold: true, shaped: true },
+  myanmar: { file: 'NotoSansMyanmar', italics: false, bold: true, shaped: true }, devanagari: { file: 'NotoSansDevanagari', italics: false, bold: true, shaped: true },
+  bengali: { file: 'NotoSansBengali', italics: false, bold: true, shaped: true }, gurmukhi: { file: 'NotoSansGurmukhi', italics: false, bold: true, shaped: true },
+  gujarati: { file: 'NotoSansGujarati', italics: false, bold: true, shaped: true }, oriya: { file: 'NotoSansOriya', italics: false, bold: true, shaped: true },
+  tamil: { file: 'NotoSansTamil', italics: false, bold: true, shaped: true }, telugu: { file: 'NotoSansTelugu', italics: false, bold: true, shaped: true },
+  kannada: { file: 'NotoSansKannada', italics: false, bold: true, shaped: true }, malayalam: { file: 'NotoSansMalayalam', italics: false, bold: true, shaped: true },
+  sinhala: { file: 'NotoSansSinhala', italics: false, bold: true, shaped: true }, mongolian: { file: 'NotoSansMongolian', italics: false, bold: false, shaped: true },
+  georgian: { file: 'NotoSansGeorgian', italics: false, bold: true }, armenian: { file: 'NotoSansArmenian', italics: false, bold: true },
+  ethiopic: { file: 'NotoSansEthiopic', italics: false, bold: true }, symbolsMore: { file: 'NotoSansSymbols', italics: false, bold: true },
+  math: { file: 'NotoSansMath', italics: false, bold: false },
 } satisfies Record<string, Family>
 export type FamilyId = keyof typeof FAMILIES
 
@@ -104,8 +120,9 @@ export function fetchFont(name: string) {
 type Harfbuzz = { memory: WebAssembly.Memory; _initialize?: () => void } & Record<string, (...args: number[]) => number>
 let harfbuzz: Promise<Harfbuzz> | undefined
 
-/** The font with those characters alone, and without its rules for putting others in their place: a letter is a letter */
-export async function subset(font: Uint8Array, characters: Iterable<number>): Promise<Uint8Array> {
+/** The font with those characters alone, and without its rules for putting others in their place: a letter is a letter. `shaped`:
+ *  with those rules, and the letters they put in (for a script whose letters join, or change by those beside them) */
+export async function subset(font: Uint8Array, characters: Iterable<number>, shaped = false): Promise<Uint8Array> {
   harfbuzz ??= (async () => {
     const { instance } = await WebAssembly.instantiate(await (await fetch(subsetUrl)).arrayBuffer(), {}), made = instance.exports as unknown as Harfbuzz
     made._initialize?.()
@@ -117,7 +134,7 @@ export async function subset(font: Uint8Array, characters: Iterable<number>): Pr
   try {
     const wanted = hb.hb_subset_input_unicode_set!(input), dropped = hb.hb_subset_input_set!(input, 3)
     for (const c of characters) hb.hb_set_add!(wanted, c)
-    for (const name of ['GSUB', 'morx', 'mort']) hb.hb_set_add!(dropped, [...name].reduce((n, c) => n * 256 + c.charCodeAt(0), 0))
+    if (!shaped) for (const name of ['GSUB', 'morx', 'mort']) hb.hb_set_add!(dropped, [...name].reduce((n, c) => n * 256 + c.charCodeAt(0), 0))
     hb.hb_subset_input_set_flags!(input, 1) // (without hints for coarse screens)
     const made = hb.hb_subset_or_fail!(face, input)
     if (!made) throw new Error('the font could not be cut down')

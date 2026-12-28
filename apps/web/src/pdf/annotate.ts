@@ -4,6 +4,8 @@ import type { Written } from '../marks'
 import { boundsOf, headed, headOf, isOpen, layoutOf, LEADING, lineEnds, middleOf, NOTE, NOTE_PATH, smooth, type Box, type Markup, type Point } from '../markup'
 import { stepsOf, straightened, turnedBy, turner } from '../shapes'
 import { dropWidgets, putField } from './form-fields'
+import type { Run } from './letters'
+import { DRAWN, lineOf } from './pieces'
 import type { textWriter } from './real-text'
 
 const N = (name: string) => PDFName.of(name)
@@ -34,16 +36,9 @@ const STALE = ['RC', 'DS', 'BE', 'LE', 'IC', 'RD', 'QuadPoints', 'Vertices', 'Pa
 
 /** Gives the form's fields among them, and what they're called. `without`: annotations it has that are changed (they're among the markups) or taken away */
 export function annotate(context: PDFContext, catalog: PDFDict, page: PDFDict, markups: Markup[], without: readonly string[], { at, size, rotate, ref }: OnPage, written: Written, writer: ReturnType<typeof textWriter>, images: PDFRef[]) {
-  /** A character of a text box's, in its font, or else the one for what that doesn't have (✓, say): which, and its letter there */
-  const letterOf = (m: Markup, c: string) => {
-    const box = written.boxes[m.id], code = c.codePointAt(0)!
-    for (const face of [box?.font ?? -1, box?.also ?? -1]) { const font = written.fonts[face], glyph = font?.glyphs.get(code); if (font && glyph) return { face, font, glyph } }
-    return null
-  }
-  const widthOf = (m: Markup) => (text: string, big: number) => {
-    const font = written.fonts[written.boxes[m.id]?.font ?? -1]
-    return font ? [...text].reduce((w, c) => { const l = letterOf(m, c); return w + (l ? (l.font.widths[l.glyph] ?? 0) : (font.widths[0] ?? 0)) }, 0) * big : 0
-  }
+  /** A text box's line in its pieces (pieces.ts): each in the font that has its letters, or a picture of what none has */
+  const lineIn = (m: Markup, text: string) => lineOf(text, written.boxes[m.id]?.faces ?? [], written.fonts, { ...written.drawn?.[''], ...written.drawn?.[m.color] })
+  const widthOf = (m: Markup) => (text: string, big: number) => lineIn(m, text).end * big
   const full = (p: Point): Point => [p[0] * size.width, p[1] * size.height], rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
 
   // Those there: the ones taken away go, with the answers to them and their windows
@@ -129,27 +124,24 @@ export function annotate(context: PDFContext, catalog: PDFDict, page: PDFDict, m
       else delete fields.C
       const high = size.height, { origin: [x, y], top, x: across, ...box } = layoutOf(m, size, widthOf(m), inBox), a = (-90 * m.turn * Math.PI) / 180, [cos, sin] = [Math.cos(a), Math.sin(a)]
       fields.Q = { left: 0, center: 1, right: 2 }[box.across]
-      // (a line in pieces, each in one font: its own, and the one for what that doesn't have)
-      const runs = box.lines.flatMap((line, i) => {
-        const pieces: { face: number; start: number; glyphs: { glyph: number; text: string; at: number }[]; end: number }[] = []
-        let end = 0
-        for (const text of line) {
-          const l = letterOf(m, text)
-          if (!l) continue
-          let last = pieces.at(-1)
-          if (!last || last.face !== l.face) pieces.push((last = { face: l.face, start: end, glyphs: [], end: 0 }))
-          last.glyphs.push({ glyph: l.glyph, text, at: end - last.start })
-          end += l.font.widths[l.glyph]!
-          last.end = end - last.start
-        }
+      // (each line in its pieces: in the fonts that have its letters, and pictures of what none has)
+      const runs: Run[] = [], seen: string[] = [], pictured: Record<string, PDFRef> = {}
+      box.lines.forEach((line, i) => {
+        const { pieces, end } = lineIn(m, line)
         const right = across - (box.across === 'left' ? 0 : box.across === 'right' ? 1 : 0.5) * end * m.size, down = top + ((i + 0.5) * LEADING + 0.35) * m.size
-        return pieces.map((p) => {
-          const from = right + p.start * m.size
-          return { face: p.face, glyphs: p.glyphs, end: p.end, matrix: [cos * m.size, sin * m.size, sin * m.size, -cos * m.size, x + from * cos - down * sin, y + from * sin + down * cos] as [number, number, number, number, number, number], color: color as [number, number, number], alpha: 1, space: false }
-        })
+        for (const p of pieces) {
+          const from = right + p.start * m.size, ox = x + from * cos - down * sin, oy = y + from * sin + down * cos
+          if ('face' in p) { runs.push({ face: p.face, glyphs: p.glyphs, actual: p.actual, end: p.end - p.start, matrix: [cos * m.size, sin * m.size, sin * m.size, -cos * m.size, ox, oy], color: color as [number, number, number], alpha: 1, space: false }); continue }
+          // (a picture: from the line's foot below it, the way the text goes; in the writer's room, up from the bottom)
+          const name = `D${p.image}`, w = (p.end - p.start) * m.size, h = DRAWN.high * m.size, foot = (DRAWN.high - DRAWN.up) * m.size
+          pictured[name] = images[p.image]!
+          const X = [cos, -sin], Y = [sin, cos], at = [ox - foot * Y[0]!, high - oy - foot * Y[1]!]
+          seen.push(`q ${[w * X[0]!, w * X[1]!, h * Y[0]!, h * Y[1]!, at[0]!, at[1]!].map(n).join(' ')} cm /${name} Do Q`)
+        }
       })
       const fonts: Record<string, PDFRef> = {}
-      const drawn = writer.code(runs, high, { font: (r) => { const name = `F${Object.keys(fonts).length}`; fonts[name] = r; return `/${name}` }, shade: () => '/GS' })
+      const drawn = `${writer.code(runs, high, { font: (r) => { const name = `F${Object.keys(fonts).length}`; fonts[name] = r; return `/${name}` }, shade: () => '/GS' })}\n${seen.join('\n')}`
+      if (seen.length) resources.XObject = pictured
       const [ox, oy] = pt([0, high]), [ex, ey] = pt([1, high]), [ux, uy] = pt([0, high - 1]), around = `${([[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]] as Point[]).map((p, i) => `${xy(p)} ${i ? 'l' : 'm'}`).join(' ')} h`
       const behind = m.fill || m.width ? `${m.fill ? `${rgbOf(m.fill).map(n).join(' ')} rg` : ''} ${m.width ? `${rgb} RG ${n(m.width)} w` : ''} ${around} ${m.fill ? (m.width ? 'B' : 'f') : 'S'}` : ''
       code = `${behind} ${[ex - ox, ey - oy, ux - ox, uy - oy, ox, oy].map(n).join(' ')} cm ${drawn}`

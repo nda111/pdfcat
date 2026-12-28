@@ -6,9 +6,11 @@ export type Rect = { x: number; y: number; w: number; h: number }
 export type Run = {
   face: number
   /** each with how far along it is (in parts of the font's size) */
-  glyphs: { glyph: number; text: string; at: number }[]
+  glyphs: { glyph: number; text: string; at: number; /** how far up from the line, in parts of the size */ rise?: number }[]
   /** where the last one ends */
   end: number
+  /** what it says, for one laid out by HarfBuzz (its letters aren't its characters one by one): told as such, for copying and finding */
+  actual?: string
   /** from parts of the size, upwards and along, to px, downwards: a, b, c, d, and where it starts */
   matrix: [number, number, number, number, number, number]
   color: [number, number, number]

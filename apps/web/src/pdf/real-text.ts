@@ -46,9 +46,12 @@ export function textWriter(doc: PDFDocument, fonts: TextFont[]) {
           out.push(`${shades.get(alpha)} gs`)
         }
         const [a, b, c, d, e, f] = run.matrix, size = Math.hypot(c, d) || 1
-        let codes = '', pen = 0
-        const parts: string[] = []
-        for (const { glyph, text, at } of run.glyphs) {
+        let codes = '', pen = 0, up = 0
+        const parts: string[] = [], shown: string[] = []
+        // (a letter laid out higher or lower than the line, a mark over another say: the line's shown so far, then raised for it)
+        const flush = () => { if (codes) parts.push(`<${codes}>`); codes = ''; if (parts.length) shown.push(`[${parts.join(' ')}] TJ`); parts.length = 0 }
+        for (const { glyph, text, at, rise = 0 } of run.glyphs) {
+          if (rise !== up) { flush(); shown.push(`${n(rise * size)} Ts`); up = rise }
           const off = Math.round((pen - at) * 1000)
           if (off) {
             if (codes) parts.push(`<${codes}>`)
@@ -59,8 +62,10 @@ export function textWriter(doc: PDFDocument, fonts: TextFont[]) {
           codes += hex(codeOf(run.face, glyph, text))
           pen += Math.round(fonts[run.face]!.widths[glyph]! * 1000) / 1000
         }
-        if (codes) parts.push(`<${codes}>`)
-        out.push(`BT ${names.get(run.face)} ${n(size)} Tf ${n(a / size)} ${n(-b / size)} ${n(c / size)} ${n(-d / size)} ${n(e)} ${n(height - f)} Tm [${parts.join(' ')}] TJ ET`)
+        flush()
+        if (up) shown.push('0 Ts')
+        const text = `BT ${names.get(run.face)} ${n(size)} Tf ${n(a / size)} ${n(-b / size)} ${n(c / size)} ${n(-d / size)} ${n(e)} ${n(height - f)} Tm ${shown.join(' ')} ET`
+        out.push(run.actual ? `/Span << /ActualText <FEFF${utf16(run.actual)}> >> BDC ${text} EMC` : text)
         if (run.clip) {
           out.push('Q')
           color = ''
@@ -79,7 +84,9 @@ export function textWriter(doc: PDFDocument, fonts: TextFont[]) {
         letters.forEach(({ glyph }, j) => map.set([glyph >> 8, glyph & 255], 2 * (j + 1)))
         for (let j = 0; j < letters.length; j += 100) {
           const some = letters.slice(j, j + 100)
-          unicode.push(`${some.length} beginbfchar\n${some.map(({ text }, k) => `<${hex(j + k + 1)}> <${utf16(text)}>`).join('\n')}\nendbfchar`)
+          // (a letter that's part of another's character, laid out as several: none, the text's found with the first)
+          const told = some.flatMap(({ text }, k) => (text ? [`<${hex(j + k + 1)}> <${utf16(text)}>`] : []))
+          if (told.length) unicode.push(`${told.length} beginbfchar\n${told.join('\n')}\nendbfchar`)
         }
         const descendant = context.obj({
           Type: 'Font', Subtype: 'CIDFontType2', BaseFont, CIDSystemInfo: { Registry: PDFString.of('Adobe'), Ordering: PDFString.of('Identity'), Supplement: 0 },
