@@ -7,6 +7,8 @@ import { FIELD_INK, ROUND } from './form'
 import { cssFamily, loadFor, textWidth, urlOf } from './marks'
 import { boundsOf, canMove, frameOf, headed, headOf, isOpen, layoutOf, LEADING, lineEnds, middleOf, NOTE, NOTE_PATH, smooth, type Markup, type Point, type Shaped, type Size, type TextBox } from './markup'
 import { stepsOf, turnedBy } from './shapes'
+import { isEdited } from './picture-edit'
+import { Edited } from './PictureEditing'
 import type { Source } from './pdf/source'
 
 /** What's pressed of one: a side or corner of its frame (-1, 0 or 1 across and down), an end of a line, or of a shape a point, one of its handles, or the line itself; what it's turned by */
@@ -137,7 +139,8 @@ function Drawn({ markup: m, page, size }: { markup: Markup; page: Page; size: Si
       }
       case 'picture': {
         const [cx, cy] = at(middleOf(m.box)), w = m.box.width * size.width, h = m.box.height * size.height, [wide, high] = m.way % 2 ? [h, w] : [w, h]
-        return <image href={urlOf(m.picture)} x={cx - wide / 2} y={cy - high / 2} width={wide} height={high} preserveAspectRatio="none" transform={m.way ? `rotate(${-90 * m.way} ${cx} ${cy})` : undefined} />
+        if (!isEdited(m.edit)) return <image href={urlOf(m.picture)} x={cx - wide / 2} y={cy - high / 2} width={wide} height={high} preserveAspectRatio="none" transform={m.way ? `rotate(${-90 * m.way} ${cx} ${cy})` : undefined} />
+        return <Edited m={m} x={cx - wide / 2} y={cy - high / 2} wide={wide} high={high} transform={m.way ? `rotate(${-90 * m.way} ${cx} ${cy})` : undefined} />
       }
       case 'field': {
         const b = { x: m.box.left * size.width, y: m.box.top * size.height, width: m.box.width * size.width, height: m.box.height * size.height }, [cx, cy] = at(middleOf(m.box)), [wide, high] = m.way % 2 ? [b.height, b.width] : [b.width, b.height], big = Math.max(5, Math.min(9, high * 0.5))

@@ -42,6 +42,11 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
 - Markup: a check mark (✓) among the shapes; an Image tool that opens images (several at once) onto the page, in one step one Undo
   takes back; images dragged onto a page while marking up go where they're dropped. A signature from an image can be tinted black,
   blue or red.
+- Images in Markup can be edited where they are: brightness, contrast, hue and gamma (each by a slider or typed in, and back as it
+  was by itself), a tone curve, and Crop and shape: the part kept chosen by a frame with handles (Shift keeps its proportions),
+  cut to a rectangle, a rounded one, an ellipse, a triangle, a diamond, a pentagon, a hexagon, a star or a heart. The image itself is
+  kept while you work, so any of it can be changed again or taken back, each change one Undo; saved, the PDF has the image as it's
+  shown (cropped, see-through outside its shape, its colours changed, its opacity), for other programs too.
 - Text boxes in Markup: the size is typed in, or chosen from a list of the usual sizes, instead of a slider; Ctrl+Shift+> and <
   make it a size larger or smaller, while writing too.
 - Text you write (text boxes, watermarks, page numbers, headers and footers, form fields) is kept in any language when the PDF is

@@ -41,6 +41,8 @@ import { selectedIn } from './text-selection'
 import { useToolSteps, useUndoKeys } from './tool-steps'
 import { NoteWriter, TextWriter } from './Writers'
 import { useHeld, usePhone } from './compact'
+import { boxCropped, tidied, WHOLE, type Clip, type PictureEdit } from './picture-edit'
+import { AdjustMenu, CropButton } from './PictureEditing'
 
 export type MarkupTool = 'select' | 'pen' | 'highlight' | 'underline' | 'strike' | 'ink' | 'note' | 'text' | 'line' | 'arrow' | 'shape' | 'picture' | 'image' | 'field'
 type Icon = ComponentType<{ className?: string }>
@@ -215,6 +217,23 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
       settle()
       put(pagePicked, some)
     }
+  }
+  // A picture's colours, the same for each picked (each keeps how it's cropped); one step once a slider stops
+  const pictures = chosen.filter((m): m is PictureMarkup => m.kind === 'picture')
+  function reedit(edit: PictureEdit, slowly: boolean) {
+    if (!pagePicked || !pictures.length) return
+    const some = pictures.map((m) => ({ ...m, edit: tidied({ ...edit, crop: m.edit?.crop, clip: m.edit?.clip }) }))
+    if (slowly) bitByBit(pagePicked, some)
+    else {
+      settle()
+      put(pagePicked, some)
+    }
+  }
+  /** Cropped anew (and cut to a shape): what's still shown of it stays where it was on the page */
+  function recrop(m: PictureMarkup, crop: Box, clip: Clip) {
+    if (!pagePicked) return
+    settle()
+    put(pagePicked, [{ ...m, box: boxCropped(m.box, m.edit?.crop ?? WHOLE, crop, sizeOf(pagePicked), m.way, m.turned), edit: tidied({ ...m.edit, crop, clip }) }])
   }
   /** The box as big as the text, or the text broken to fit the box as it's seen now */
   function refit(hugs: boolean) {
@@ -1052,6 +1071,12 @@ export function useMarkingUp({ on, signing, pages, here, onChange, onClear, onEn
                   }}
                 />
               )),
+              subject?.kind === 'picture' && pictures.length === chosen.length && (
+                <motion.div key="picture-edit" variants={fade} initial="hidden" animate="shown" exit="gone" className="flex items-center gap-0.5" data-picture-edit>
+                  <AdjustMenu edit={subject.edit} onChange={reedit} />
+                  {pictures.length === 1 && <CropButton m={pictures[0]!} onApply={(crop, clip) => recrop(pictures[0]!, crop, clip)} />}
+                </motion.div>
+              ),
               joinable && (
                 <motion.div key="join" role="group" aria-label={t('join')} variants={fade} initial="hidden" animate="shown" exit="gone" className="flex">
                   {JOININGS.map(({ how, icon: JoinIcon }) => <Button key={how} variant="ghost" size="icon-sm" aria-label={t(`join_${how}`)} title={t(`join_${how}`)} onClick={() => void join(how)}><JoinIcon /></Button>)}

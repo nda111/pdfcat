@@ -3,6 +3,7 @@
 // (The worker that writes files uses this too: nothing of the window in it.)
 import { outlineOf, turnedBy, turner, type Contour, type ShapeName } from './shapes'
 import { fromShown, toShown } from './turns'
+import type { PictureEdit } from './picture-edit'
 
 export { quarters } from './turns'
 
@@ -20,7 +21,7 @@ export type Markup = Common & (
   | { kind: 'note'; at: Point; text: string; /** its file doesn't say how it's drawn: it's never in the page's drawing */ bare?: boolean }
   | { kind: 'text'; /** as high as it is at least: it grows with its lines */ box: Box; text: string; /** pt */ size: number; /** upright when the page is turned that far, in quarters */ turn: number; align: Align; /** its box is as big as its text, rather than the text broken to fit it */ hugs?: boolean; fill?: string; /** its edge's, in its text's colour */ width?: number; /** turned about its box's middle, clockwise, in degrees */ turned?: number }
   /** a signature, say: upright when the page is turned that far, in quarters, and `turned` besides */
-  | { kind: 'picture'; box: Box; picture: { blob: Blob; width: number; height: number; name: string }; way: number; turned?: number }
+  | { kind: 'picture'; box: Box; picture: { blob: Blob; width: number; height: number; name: string }; way: number; turned?: number; /** its colours changed, cropped, cut to a shape: the picture's as it was (picture-edit.ts) */ edit?: PictureEdit }
   /** a form's field: for text, or of another `type`. `was`: what it's called in its file; `value`: what it has there; `size`: 0: as big as fits; `way`: as a picture's; its colour is its text's */
   | { kind: 'field'; type?: FieldType; /** a button's value when it's on (those of a group have the same name, and each its own) */ on?: string; /** what there is to choose from, and whether several may be */ options?: string[]; several?: boolean; box: Box; name: string; was?: string; value: string; /** what it has until something's entered: shown faintly */ initial?: string; /** what it's for, shown if there's none */ hint?: string; size: number; multiline?: boolean; align: 'left' | 'center' | 'right'; fill?: string; edge: string; width: number; way: number }
   /** one of a kind that's only in files (a stamp, say): it can be taken away. `form`: a field of another kind */

@@ -4,6 +4,7 @@ import { rgbOf } from '@corecat/ui/lib/color'
 import { sizeOf } from './crop'
 import type { OpenDocument, Page } from './documents'
 import { layoutOf, type Markup } from './markup'
+import { edited } from './picture-edit'
 import { fieldsOn } from './pdf/fields'
 import { fetchFont, fileOf, subset, readFont, bare, type FamilyId } from './pdf/fonts'
 import { DRAWN, isEmoji, isShaped, plan, type Drawn, type Plan } from './pdf/pieces'
@@ -228,14 +229,14 @@ export async function writtenOn(doc: Pick<OpenDocument, 'pages'>, all: Page[][],
     fonts.push({ name, bytes: bare(cut), widths, ascent, descent, box, glyphs, ...(shaped && { layout: cut }) })
   }
   const facesOf = (text: string, bold: boolean) => plans.get(`${bold ? 'b' : ''} ${text}`)!.order.map((name) => names.indexOf(name)).filter((i) => i >= 0)
-  const placed = await Promise.all(doc.pages.map((p) => Promise.all(picturesOn(p, shownSizeOf(p, getSource(p.sourceId)!)).map(async ({ picture, tint, ...at }) => ({ ...at, blob: await inTint(picture, tint) }))))), stamped = doc.pages.flatMap((p) => (p.markups ?? []).flatMap((m) => (m.kind === 'picture' ? [m] : []))), images = [...new Set([...placed.flat().map((p) => p.blob), ...stamped.map((m) => m.picture.blob)])]
+  const placed = await Promise.all(doc.pages.map((p) => Promise.all(picturesOn(p, shownSizeOf(p, getSource(p.sourceId)!)).map(async ({ picture, tint, ...at }) => ({ ...at, blob: await inTint(picture, tint) }))))), stamped = await Promise.all(doc.pages.flatMap((p) => (p.markups ?? []).flatMap((m) => (m.kind === 'picture' ? [m] : []))).map(async (m) => ({ m, blob: await edited(m.picture, m.edit) }))), images = [...new Set([...placed.flat().map((p) => p.blob), ...stamped.map((s) => s.blob)])]
   const drawn: Record<string, Drawn> = {}
   for (const { g, color, bold } of toDraw.values()) {
     const made = await drawnAs(g, color, bold)
     if (!made) continue
     ;(drawn[color] ??= {})[g] = { image: images.push(made.blob) - 1, width: made.width }
   }
-  return { drawn, saidFaces: Object.fromEntries([...said].filter(Boolean).map((text) => [text, facesOf(text, false)])), rules: extras?.map((e) => e.rules), fonts, images, stamps: Object.fromEntries(stamped.map((m) => [m.id, images.indexOf(m.picture.blob)])), said: Object.fromEntries([...said].filter(Boolean).map((text) => [text, facesOf(text, false)[0] ?? 0])), boxes: Object.fromEntries(boxes.map(({ m, size }) => [m.id, { font: facesOf(m.text, false)[0] ?? 0, faces: facesOf(m.text, false), lines: layoutOf(m, size, textWidth).lines }])), pictures: placed.map((some) => some.map(({ blob, ...at }) => ({ ...at, image: images.indexOf(blob) }))), lines: perPage.map((lines) => lines.map((l) => ({ ...l, font: facesOf(l.text, l.bold)[0] ?? 0, faces: facesOf(l.text, l.bold) }))) }
+  return { drawn, saidFaces: Object.fromEntries([...said].filter(Boolean).map((text) => [text, facesOf(text, false)])), rules: extras?.map((e) => e.rules), fonts, images, stamps: Object.fromEntries(stamped.map(({ m, blob }) => [m.id, images.indexOf(blob)])), said: Object.fromEntries([...said].filter(Boolean).map((text) => [text, facesOf(text, false)[0] ?? 0])), boxes: Object.fromEntries(boxes.map(({ m, size }) => [m.id, { font: facesOf(m.text, false)[0] ?? 0, faces: facesOf(m.text, false), lines: layoutOf(m, size, textWidth).lines }])), pictures: placed.map((some) => some.map(({ blob, ...at }) => ({ ...at, image: images.indexOf(blob) }))), lines: perPage.map((lines) => lines.map((l) => ({ ...l, font: facesOf(l.text, l.bold)[0] ?? 0, faces: facesOf(l.text, l.bold) }))) }
 }
 
 /** How a letter no font here has is drawn (an emoji above all): as the browser draws it, in that colour ('': its own), as high as
