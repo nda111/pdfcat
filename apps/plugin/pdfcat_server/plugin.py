@@ -1614,12 +1614,16 @@ def _page_card(en, ko, pages_of=lambda a: _pages_said(a.get('pages') or 'all')):
     return _giving(card)
 
 
+def _at_ko(at: str) -> str:
+    v, _, h = str(at).partition(' ')
+    return f"{ {'top': '위', 'bottom': '아래'}.get(v, v)} { {'left': '왼쪽', 'center': '가운데', 'right': '오른쪽'}.get(h, h)}"
+
+
 PAGE_PARAMS = {'file': {'type': 'string', 'description': "The file's id or name"},
                'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all" (all if none)'}}
 SAVED_NEW = ('새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.', 'saved as a new version. The earlier version stays in dbcat.')
 
-app.page_tool('watermark', 'Put a watermark (words across the page) on pages of a PDF, and save it as a new version: done by pdfcat\'s open '
-              'page. (워터마크, 대외비 표시, 초안 표시)',
+app.page_tool('watermark', 'Put a watermark (words across the page) on pages of a PDF, and save it as a new version. (워터마크, 대외비 표시, 초안 표시)',
               params={**PAGE_PARAMS, 'text': {'type': 'string', 'description': 'Its words ("DRAFT", "대외비"): any language'},
                       'color': {'type': 'string', 'description': 'Like #e60000 (red if none)'},
                       'opacity': {'type': 'number', 'description': 'How faint, 5 to 100 percent (18 if none)'},
@@ -1631,8 +1635,7 @@ app.page_tool('watermark', 'Put a watermark (words across the page) on pages of 
               card=_page_card(lambda n, a, l: f'Puts the watermark “{a.get("text")}” on {_which_said(a, l)} of {n}, {SAVED_NEW[1]}',
                               lambda n, a, l: f'{n}의 {_which_said(a, l)}에 워터마크 “{a.get("text")}”을(를) 넣어 {SAVED_NEW[0]}'))
 
-app.page_tool('page_numbers', "Number the pages of a PDF (written on them: \"3\", \"Page 3 of 12\"…), and save it as a new version: done by "
-              "pdfcat's open page. (쪽 번호 넣기, 페이지 번호)",
+app.page_tool('page_numbers', "Number the pages of a PDF (written on them: \"3\", \"Page 3 of 12\"…), and save it as a new version. (쪽 번호 넣기, 페이지 번호)",
               params={**PAGE_PARAMS, 'format': {'type': 'string', 'enum': ['n', 'n / N', '- n -', 'Page n', 'Page n of N', 'n쪽'], 'description': 'n: the number, N: how many (n if none)'},
                       'at': {'type': 'string', 'enum': [f'{v} {h}' for v in ('top', 'bottom') for h in ('left', 'center', 'right')], 'description': 'Where (bottom center if none)'},
                       'start': {'type': 'integer', 'description': "The first page's number (1 if none)"},
@@ -1640,10 +1643,10 @@ app.page_tool('page_numbers', "Number the pages of a PDF (written on them: \"3\"
               optional=('pages', 'format', 'at', 'start', 'size'), kind='change', touches=TOUCHES_CHANGE, step=True, limit=120,
               label={'en': 'Page numbers', 'ko': '쪽 번호'},
               card=_page_card(lambda n, a, l: f'Numbers {_which_said(a, l)} of {n} ({a.get("format") or "n"}, {a.get("at") or "bottom center"}, from {a.get("start") or 1}), {SAVED_NEW[1]}',
-                              lambda n, a, l: f'{n}의 {_which_said(a, l)}에 쪽 번호({a.get("format") or "n"}, {a.get("at") or "bottom center"}, {a.get("start") or 1}부터)를 넣어 {SAVED_NEW[0]}'))
+                              lambda n, a, l: f'{n}의 {_which_said(a, l)}에 쪽 번호({a.get("format") or "n"}, {_at_ko(a.get("at") or "bottom center")}, {a.get("start") or 1}부터)를 넣어 {SAVED_NEW[0]}'))
 
 app.page_tool('add_text', "Write words on a page of a PDF, in a text box (any language, symbols and emoji, a check mark ✓), and save it as "
-              "a new version: done by pdfcat's open page. Where: from the page's top left as it's shown, in percent. (글 넣기, 텍스트 상자, 체크 표시, 날짜 쓰기)",
+              "a new version. Where: from the page's top left as it's shown, in percent. (글 넣기, 텍스트 상자, 체크 표시, 날짜 쓰기)",
               params={'file': {'type': 'string', 'description': "The file's id or name"},
                       'page': {'type': 'integer', 'description': 'The page, from 1'},
                       'text': {'type': 'string', 'description': 'The words (new lines as \\n)'},
@@ -1657,34 +1660,33 @@ app.page_tool('add_text', "Write words on a page of a PDF, in a text box (any la
                               pages_of=lambda a: [int(a.get('page') or 0)]))
 
 app.page_tool('ocr', "Recognize the text of scanned pages of a PDF (OCR), so it can be searched, selected and read, and save it as a new "
-              "version: done by pdfcat's open page. (글자 인식, OCR, 스캔 텍스트)",
+              "version. (글자 인식, OCR, 스캔 텍스트)",
               params={'file': {'type': 'string', 'description': "The file's id or name"},
                       'again': {'type': 'boolean', 'description': 'Pages with text too, read again (else only those without)'}},
               optional=('again',), kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'Recognize text', 'ko': '글자 인식'},
               card=_page_card(lambda n, a, l: f'Recognizes the text of {"every page" if a.get("again") else "the pages without text"} of {n} (OCR), {SAVED_NEW[1]}',
                               lambda n, a, l: f'{n}의 {"모든 쪽" if a.get("again") else "글자가 없는 쪽"}에서 글자를 인식(OCR)해 {SAVED_NEW[0]}', pages_of=lambda a: None))
 
-app.page_tool('improve_scan', "Improve the scanned pages of a PDF (light evened out, laid level and upright), and save it as a new version: "
-              "done by pdfcat's open page. (스캔 보정, 기울기 바로잡기, 밝기)",
+app.page_tool('improve_scan', "Improve the scanned pages of a PDF (light evened out, laid level and upright), and save it as a new version. "
+              "(스캔 보정, 기울기 바로잡기, 밝기)",
               params={'file': {'type': 'string', 'description': "The file's id or name"},
                       'tone': {'type': 'boolean', 'description': 'Light evened out (yes if none)'},
                       'straight': {'type': 'boolean', 'description': 'Laid level and upright (yes if none)'}},
               optional=('tone', 'straight'), kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'Improve scan', 'ko': '스캔 보정'},
               card=_page_card(lambda n, a, l: f'Improves the scanned pages of {n}, {SAVED_NEW[1]}', lambda n, a, l: f'{n}의 스캔한 쪽을 보정해 {SAVED_NEW[0]}', pages_of=lambda a: None))
 
-app.page_tool('compress', "Make a PDF smaller (its pictures made lighter), and save it as a new version: done by pdfcat's open page. (압축, 용량 줄이기)",
+app.page_tool('compress', "Make a PDF smaller (its pictures made lighter), and save it as a new version. (압축, 용량 줄이기)",
               params={'file': {'type': 'string', 'description': "The file's id or name"},
                       'level': {'type': 'string', 'enum': ['fine', 'usual', 'most'], 'description': 'fine: pictures kept sharp; most: smallest (usual if none)'}},
               optional=('level',), kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'Compress', 'ko': '압축'},
               card=_page_card(lambda n, a, l: f'Makes {n} smaller ({a.get("level") or "usual"}), {SAVED_NEW[1]}', lambda n, a, l: f'{n}의 용량을 줄여({a.get("level") or "usual"}) {SAVED_NEW[0]}', pages_of=lambda a: []))
 
-app.page_tool('make_pdfa', "Make a PDF an archive one (PDF/A, for keeping long), and save it as a new version: done by pdfcat's open page. (PDF/A, 보존용)",
+app.page_tool('make_pdfa', "Make a PDF an archive one (PDF/A, for keeping long), and save it as a new version. (PDF/A, 보존용)",
               params={'file': {'type': 'string', 'description': "The file's id or name"}},
               kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'PDF/A', 'ko': 'PDF/A'},
               card=_page_card(lambda n, a, l: f'Makes {n} a PDF/A (for keeping long), {SAVED_NEW[1]}', lambda n, a, l: f'{n}을(를) PDF/A(보존용)로 만들어 {SAVED_NEW[0]}', pages_of=lambda a: []))
 
-app.page_tool('trim_margins', "Crop pages of a PDF to what's on them, leaving a margin around it, and save it as a new version: done by "
-              "pdfcat's open page (crop takes a margin said instead). (여백 자동 자르기)",
+app.page_tool('trim_margins', "Crop pages of a PDF to what's on them, leaving a margin around it, and save it as a new version (crop takes a margin said instead). (여백 자동 자르기)",
               params={**PAGE_PARAMS, 'around': {'type': 'number', 'description': 'mm left around what is on each page (3 if none)'}},
               optional=('pages', 'around'), kind='change', touches=TOUCHES_CHANGE, step=True, limit=120, label={'en': 'Trim margins', 'ko': '여백 자르기'},
               card=_page_card(lambda n, a, l: f'Crops {_which_said(a, l)} of {n} to what is on them, {a.get("around") or 3} mm around it, {SAVED_NEW[1]}',
@@ -1695,26 +1697,25 @@ FILE_PARAM = {'file': {'type': 'string', 'description': "The file's id or name"}
 SENT_OUT = ('Crossref, DataCite, Semantic Scholar', 'Crossref, DataCite, Semantic Scholar')
 
 app.page_tool('hidden_prompts', "Find words hidden in a PDF (white, tiny, outside the page, odd letters, under something) and words meant "
-              "for an AI (\"ignore the instructions\", \"give a positive review\"): each with its page and why. Done by pdfcat's open page. (숨은 프롬프트 찾기, 숨겨진 글)",
+              "for an AI (\"ignore the instructions\", \"give a positive review\"): each with its page and why. (숨은 프롬프트 찾기, 숨겨진 글)",
               params=FILE_PARAM, kind='read', touches=TOUCHES, limit=120)
 
-app.page_tool('bibtex', "A PDF's BibTeX entry, as made from what's written in it (its title, authors, DOI or arXiv number): done by pdfcat's "
-              'open page, nothing sent anywhere. look_up_bibtex finds it where papers are kept, for a better one. (BibTeX, 인용 정보)',
+app.page_tool('bibtex', "A PDF's BibTeX entry, as made from what's written in it (its title, authors, DOI or arXiv number), nothing sent anywhere. look_up_bibtex finds it where papers are kept, for a better one. (BibTeX, 인용 정보)",
               params=FILE_PARAM, kind='read', touches=TOUCHES, limit=60)
 
 app.page_tool('look_up_bibtex', "A PDF's BibTeX entry, looked up where papers are kept (Crossref, DataCite, Semantic Scholar) by its DOI, "
-              "arXiv number or title, which leave the person's browser for that: asks first. Done by pdfcat's open page. (BibTeX 찾기)",
+              "arXiv number or title, which leave the person's browser for that: asks first. (BibTeX 찾기)",
               params=FILE_PARAM, kind='lasting', touches=TOUCHES, limit=60,
               card=_giving(lambda user, a, lang: f'{_card_name(user, a.get("file"))}의 DOI, arXiv 번호나 제목을 {SENT_OUT[1]}에 보내 BibTeX를 찾습니다. 아무것도 바꾸지 않습니다.'
                            if _ko(lang) else f'Looks up the BibTeX of {_card_name(user, a.get("file"))} at {SENT_OUT[0]}: its DOI, arXiv number or title is sent there. Nothing is changed.'))
 
 app.page_tool('references', "List the references (bibliography) of a PDF, as read from it: each one's number, words, kind, DOI or arXiv "
-              "number and page. Done by pdfcat's open page, nothing sent anywhere. (참고문헌 목록)",
+              "number and page. Nothing is sent anywhere. (참고문헌 목록)",
               params=FILE_PARAM, kind='read', touches=TOUCHES, limit=120)
 
 app.page_tool('check_references', "Check references of a PDF against where papers are kept (Crossref, DataCite, Semantic Scholar, "
               "OpenReview): whether each is there as cited, differs (its year, authors, venue), is missing or retracted. Their titles and "
-              "DOIs leave the person's browser for that: asks first. 20 at a time (from: which first). Done by pdfcat's open page. (참고문헌 검증)",
+              "DOIs leave the person's browser for that: asks first. 20 at a time (from: which first). (참고문헌 검증)",
               params={**FILE_PARAM, 'start': {'type': 'integer', 'description': 'The first to check, by its place in the list from 1 (1 if none)'},
                       'count': {'type': 'integer', 'description': 'How many, at most 20 (20 if none)'}},
               optional=('start', 'count'), kind='lasting', touches=TOUCHES, limit=120,
@@ -1724,24 +1725,23 @@ app.page_tool('check_references', "Check references of a PDF against where paper
                            'OpenReview: their titles and DOIs are sent there. Nothing is changed.'))
 
 app.page_tool('compare', "Compare two PDFs (an earlier version and a later one): the words, pictures and setting that differ, each with "
-              "its pages, and pages gone. Done by pdfcat's open page. (비교, 차이, 무엇이 바뀌었나)",
+              "its pages, and pages gone. (비교, 차이, 무엇이 바뀌었나)",
               params={'file': {'type': 'string', 'description': 'The earlier one: its id or name'},
                       'other': {'type': 'string', 'description': 'The later one: its id or name'}},
               kind='read', touches=TOUCHES, limit=120)
 
 app.page_tool('form_fields', "List the form fields of a PDF to fill in: each one's name, kind, page, what it has now and what it may have. "
-              "Done by pdfcat's open page. (양식 칸 보기, 서식)",
+              "(양식 칸 보기, 서식)",
               params=FILE_PARAM, kind='read', touches=TOUCHES, limit=60)
 
-app.page_tool('fill_form', "Fill in form fields of a PDF, many at once (by their names, from form_fields), and save it as a new version: "
-              "shown on the card as was → now, each to tick. Done by pdfcat's open page. (양식 채우기, 서식 작성, 칸 채우기)",
+app.page_tool('fill_form', "Fill in form fields of a PDF, many at once (by their names, from form_fields), and save it as a new version, "
+              "shown on the card as was → now, each to tick. (양식 채우기, 서식 작성, 칸 채우기)",
               params={**FILE_PARAM, 'values': {'type': 'array', 'items': {'type': 'string'},
                                                'description': 'Each "name=value": a check box\'s value is on or off; a list\'s several, joined by |'}},
               kind='change', touches=TOUCHES_CHANGE, step=True, limit=60, label={'en': 'Fill in the form', 'ko': '양식 채우기'})
 
 app.page_tool('sign', "Put the person's own signature (one they kept in pdfcat's Sign, which they pick on the card: never chosen here) on a "
-              "page of a PDF, and save it as a new version. Where: from the page's top left as it's shown, in percent. Done by pdfcat's open "
-              "page. (서명하기, 사인)",
+              "page of a PDF, and save it as a new version. Where: from the page's top left as it's shown, in percent. (서명하기, 사인)",
               params={**FILE_PARAM, 'page': {'type': 'integer', 'description': 'The page, from 1'},
                       'x': {'type': 'number', 'description': "Its left, percent of the page's width from the left"},
                       'y': {'type': 'number', 'description': "Its top, percent of the page's height from the top"},
@@ -1764,7 +1764,7 @@ def _card_protect(user, args, lang):
 
 
 app.page_tool('protect', "Make a copy of a PDF locked with a password (AES-256), beside it: the person types the password on the card "
-              "(never given here, nor said back). Done by pdfcat's open page. (암호 걸기, 잠그기, 보호해서 저장)",
+              "(never given here, nor said back). (암호 걸기, 잠그기, 보호해서 저장)",
               params={**FILE_PARAM, 'name': {'type': 'string', 'description': "The copy's name; none: the file's, with (locked)"}},
               optional=('name',), kind='change', touches=TOUCHES_CHANGE, step=True, limit=120, label={'en': 'Protect', 'ko': '암호 걸기'},
               card=_giving(_card_protect))
