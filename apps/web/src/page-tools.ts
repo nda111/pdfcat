@@ -41,10 +41,10 @@ async function fileFor(asked: unknown): Promise<Node> {
 }
 
 /** The file opened here as a document of its own (not one shown), and its closing */
-async function opened(node: Node, signal: AbortSignal): Promise<{ doc: OpenDocument; close: () => void }> {
-  const blob = await files.read(node.id, { version: node.object })
-  const source = await openSource(new Blob([blob], { type: 'application/pdf' }), undefined, undefined, signal)
-  return { doc: newDocument(node.name, source.id, source.sizes.length), close: () => closeSource(source.id) }
+async function opened(node: Node, signal: AbortSignal): Promise<{ doc: OpenDocument; close: () => void; size: number }> {
+  const blob = new Blob([await files.read(node.id, { version: node.object })], { type: 'application/pdf' })
+  const source = await openSource(blob, undefined, undefined, signal)
+  return { doc: newDocument(node.name, source.id, source.sizes.length), close: () => closeSource(source.id), size: blob.size }
 }
 
 /** Saved as a new version of it (`done`: what was done, the file's name where {name} is) (the one worked on still the latest: else the person is told it changed meanwhile), as the step's change */
@@ -89,11 +89,11 @@ function byStep(make: (args: Record<string, unknown>) => Step, done: (args: Reco
   return {
     run: async (args) => {
       const step = make(args), node = await fileFor(args.file), signal = AbortSignal.timeout(longest)
-      const { doc, close } = await opened(node, signal)
+      const { doc, close, size } = await opened(node, signal)
       try {
         const [out] = await runPipeline({ id: 'askcat', name: '', steps: [step] }, [], [doc], doc.name, () => {}, signal)
         if (!out) throw new PageToolError('failed', 'Nothing came of it.')
-        if (unchanged && out.blob.size >= (await files.read(node.id, { version: node.object })).size) return { text: unchanged.replace('{name}', node.name), data: { file: node.id, name: node.name } }
+        if (unchanged && out.blob.size >= size) return { text: unchanged.replace('{name}', node.name), data: { file: node.id, name: node.name } }
         return await saved(node, out.blob, done(args), label, doc.pages.length)
       } finally { close() }
     },
@@ -166,6 +166,7 @@ const checkReferences: PageTool = {
   run: (args) => reading(args.file, async (doc, node, signal) => {
     const refs = await refsOf(doc), start = Math.max(1, Math.floor(num(args.start, 1, 1, 100000, 'start'))), count = Math.floor(num(args.count, 20, 1, 20, 'count'))
     if (!refs.length) throw new PageToolError('not-found', `No list of references was found in "${node.name}".`)
+    if (start > refs.length) throw new PageToolError('bad-args', `It lists ${refs.length} references: start is 1 to ${refs.length}.`)
     const some = refs.slice(start - 1, start - 1 + count), out: Record<string, unknown>[] = new Array(some.length)
     // (four at a time, as the reference check does)
     let next = 0
@@ -292,10 +293,11 @@ async function small(url: string): Promise<string | null> {
 const kept = () => (accountDoc()?.signatures ?? []).filter((x) => !!x.url).map((x) => ({ id: x.id, url: x.url! }))
 const sign: PageTool = {
   card: async (args, lang) => {
-    const list = kept(), name = (await fileFor(args.file)).name, page = Number(args.page)
+    const list = kept(), node = await fileFor(args.file), name = node.name, page = Number(args.page)
     if (!list.length) throw new PageToolError('not-found', "No signature is kept in pdfcat's Sign (or only locked ones): the person makes one there first.")
+    if (!Number.isInteger(page) || page < 1) throw new PageToolError('bad-args', 'page is the page to sign, from 1.')
     const text = lang === 'ko' ? `"${name}" ${page}쪽에 서명을 넣어 새 버전으로 저장합니다. 넣을 서명을 고르세요.` : `Signs page ${page} of "${name}" with the signature picked here, saved as a new version.`
-    return { text, view: { v: 1, summary: text.slice(0, 200), blocks: [{ type: 'choice', id: 'signature', label: lang === 'ko' ? '서명 (서명하기 목록의 순서대로)' : 'Signature (in the order of Sign\'s list)', required: true,
+    return { text, marks: [`${node.id}/p${page}`], view: { v: 1, summary: text.slice(0, 200), blocks: [{ type: 'choice', id: 'signature', label: lang === 'ko' ? '서명 (서명하기 목록의 순서대로)' : 'Signature (in the order of Sign\'s list)', required: true,
       options: await Promise.all(list.map(async (x, i) => ({ id: x.id, text: lang === 'ko' ? `${i + 1}번째 서명` : `Signature ${i + 1}`, ...(await small(x.url).then((picture) => (picture ? { picture } : {}), () => ({}))) }))),
       ...(list.length === 1 && { value: list[0]!.id }) }] } }
   },

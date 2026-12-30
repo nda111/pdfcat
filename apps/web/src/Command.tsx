@@ -27,6 +27,7 @@ import { keepNote, notesName } from './notes'
 import { pagesNamed } from './page-refs'
 import { sightNow } from './reading'
 import { selectedIn } from './text-selection'
+import { getSource } from './pdf/source'
 
 // (signed out: the commands asked before go from this browser with the account's data)
 onSignedOut(forgetRecentCommands)
@@ -70,13 +71,16 @@ export function Command(p: Props) {
 
 // ---------- the card's pages, marked where they are ----------
 const MARKED = 'pdfcat-ask-marked'
+/** Its pages are the file's, each where it is in the file (turned or marked on here, maybe; none moved, taken out or added) */
+const asInFile = (d: OpenDocument) => { const from = d.pages[0]?.sourceId; return !!from && d.pages.length === getSource(from)?.sizes.length && d.pages.every((p, i) => p.sourceId === from && p.index === i) }
 function previewIn(docs: () => OpenDocument[]) {
   return (card: PreviewCard) => {
     const ids: string[] = []
     for (const m of card.marks) {
       const at = /^(.+)\/p(\d+)$/.exec(m)
       if (!at) continue
-      for (const d of docs()) if ((nodeAt(d.shelf)?.id ?? d.shelf) === at[1]) { const pg = d.pages[Number(at[2]) - 1]; if (pg) ids.push(pg.id) }
+      // (the card's pages are the file's in dbcat: a PDF whose pages were moved, taken out or added here isn't marked, as they're elsewhere)
+      for (const d of docs()) if (asInFile(d) && (nodeAt(d.shelf)?.id ?? d.shelf) === at[1]) { const pg = d.pages[Number(at[2]) - 1]; if (pg) ids.push(pg.id) }
     }
     if (!ids.length) return
     const style = document.createElement('style')

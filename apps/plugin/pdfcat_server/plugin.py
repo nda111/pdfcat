@@ -1295,7 +1295,10 @@ def tool_merge(call):
 def _parts(said_at, every, pages: int) -> list[list[int]]:
     """Where a PDF is split: before each page of `at` ("4,9"), or every `every` pages; at least two parts, none empty"""
     if every:
-        n = int(every)
+        try:
+            n = int(every)
+        except (TypeError, ValueError):
+            n = 0
         if n < 1:
             raise ToolError('bad-args', 'every is a number of pages, from 1.')
         starts = list(range(1, pages + 1, n))
