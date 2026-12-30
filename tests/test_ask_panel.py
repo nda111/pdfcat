@@ -128,7 +128,8 @@ try:
         expect(box).to_have_attribute('data-pinned', ''); expect(v.locator('[data-command-scrim]')).to_have_count(0)
         quick = lambda i: box.locator(f'[data-command-suggestion="{i}"]')  # (summary, method, limits, contributions, sections, my marks)
         v.wait_for_timeout(500); pages = v.locator('[data-page]').first.bounding_box(); assert box.bounding_box()['x'] >= pages['x'] + pages['width'] - 2, (box.bounding_box(), pages)
-        assert 'rgb(100, 149, 237)' in box.locator('[data-command-send]').evaluate('e => getComputedStyle(e).backgroundColor'), 'askcat cornflower'
+        send = box.locator('[data-command-send]').evaluate('e => { const s = getComputedStyle(e); return s.backgroundColor + s.backgroundImage }')
+        assert 'rgb(100, 149, 237)' in send, ('askcat cornflower (its send button running to it since corecat 1.13.0)', send)
         expect(box.locator('[data-command-scope=doc]')).to_contain_text('tale.pdf')
         # asked: the file (its node, the first page only) and how to read it by pages; none of its text pasted
         box.locator('[data-command-field]').fill('What is it about?'); v.keyboard.press('Enter')
@@ -187,7 +188,7 @@ try:
         words.evaluate('e => { const r = document.createRange(); r.selectNodeContents(e); getSelection().removeAllRanges(); getSelection().addRange(r) }')
         expect(box.locator('[data-command-scope=selection]')).to_contain_text('선택한 글', timeout=5_000)
         box.locator('[data-command-field]').fill('Why?'); v.keyboard.press('Enter'); expect(box.locator('[data-ask-asked]').last).to_have_text('Why?', timeout=15_000)
-        asked = told(5); said = [p for p in asked['context'] if p['kind'] == 'text' and p.get('label', '').startswith('Selected on p. 1 ')]
+        asked = told(5); said = [p for p in asked['context'] if p['kind'] == 'text' and p.get('label', '').startswith('Selected on p. 2 of "tale.pdf"')]
         assert said and 'Whiskers grow at night' in said[0]['text'], asked
         expect(answers.last).to_be_visible(timeout=15_000); v.evaluate('getSelection().removeAllRanges()')
         # my highlights and notes: the file's own gathered, summarized, kept as a note

@@ -224,10 +224,12 @@ try:
         v.get_by_role('button', name='askcat panel').click(); box = v.locator('[data-command-box]'); expect(box).to_be_visible(timeout=15_000)
         box.locator('[data-command-field]').fill('What is this paper about?'); v.keyboard.press('Enter')
         expect(box.locator('[data-command-answer] strong').first).to_have_text('when cats’ whiskers grow', timeout=15_000)
-        pb = box.bounding_box(); v.mouse.move(pb['x'] + pb['width'] / 2, pb['y'] + pb['height'] * 0.9); v.wait_for_timeout(1500)
-        # (from the page's left edge to the window's right, 16:10: the sidebar and the sections left out)
-        sb = v.locator('[data-page]').first.bounding_box(); x0 = max(0, sb['x'] - 24); x1 = min(v.viewport_size['width'], pb['x'] + pb['width'] + 12); cw = x1 - x0
-        im = Image.open(io.BytesIO(v.screenshot(clip={'x': x0, 'y': 0, 'width': cw, 'height': min(700, cw / 1.6)}))).convert('RGB')
+        # (the window runs the screen's height, its field at the bottom: the screen made as low as a 16:10 picture of it, whole)
+        v.set_viewport_size({'width': v.viewport_size['width'], 'height': 560}); v.wait_for_timeout(800)
+        pb = box.bounding_box(); v.mouse.move(pb['x'] + pb['width'] / 2, pb['y'] + pb['height'] * 0.5); v.wait_for_timeout(1500)
+        # (from the window's right, 16:10 of the whole height: the page beside it, the sidebar and the sections left out)
+        ch = v.viewport_size['height']; cw = ch * 1.6; x1 = min(v.viewport_size['width'], pb['x'] + pb['width'] + 12); x0 = max(0, x1 - cw)
+        im = Image.open(io.BytesIO(v.screenshot(clip={'x': x0, 'y': 0, 'width': x1 - x0, 'height': ch}))).convert('RGB')
         im.resize((800, 500), Image.LANCZOS).save(OUT / 'ask.webp', quality=86, method=6)
         ed.problems[:] = [m for m in ed.problems if not m.startswith('Failed to load resource: the server responded with a status of 404')]  # (as test_ask_panel: the test hub's missing files)
 finally:

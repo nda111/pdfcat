@@ -13,8 +13,8 @@
   "dependencies": {
     "@aiden0z/pptx-renderer": "^1.4.0",
     "@cantoo/pdf-lib": "^2.11.1",
-    "@corecat/client": "file:/home/airlab/.cache/csw-studio/stage/corecat/v1.13-dev/corecat-client-1.13.0-dev.6.gc079c1b.deb0cd94.tgz",
-    "@corecat/ui": "file:/home/airlab/.cache/csw-studio/stage/corecat/v1.13-dev/corecat-ui-1.13.0-dev.6.gc079c1b.deb0cd94.tgz",
+    "@corecat/client": "file:/home/airlab/.cache/csw-studio/stage/corecat/v1.13.0/corecat-client-1.13.0.tgz",
+    "@corecat/ui": "file:/home/airlab/.cache/csw-studio/stage/corecat/v1.13.0/corecat-ui-1.13.0.tgz",
     "@embedpdf/pdfium": "^2.15.1",
     "@expo-google-fonts/arimo": "^0.4.3",
     "@expo-google-fonts/caladea": "^0.4.2",
