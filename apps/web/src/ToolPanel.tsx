@@ -106,7 +106,7 @@ export function ToolPanel({ actions, on, drawer }: {
                 return (
                   <SideRow
                     key={id} icon={<Icon />} label={t(label)} active={on === id} aria-pressed={on === id || undefined}
-                    aria-label={t(label)} title={`${t(label)} (${shortcut})`} disabled={!actions[id]} onClick={() => { actions[id]?.(); drawer?.() }}
+                    aria-label={t(label)} title={shortcut ? `${t(label)} (${shortcut})` : t(label)} disabled={!actions[id]} onClick={() => { actions[id]?.(); drawer?.() }}
                   />
                 )
               })}

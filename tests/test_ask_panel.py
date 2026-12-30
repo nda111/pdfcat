@@ -1,17 +1,18 @@
-"""The askcat panel in the viewer (task 109), against a corecat server with pdfcat's plugin and a stand-in for askcat (the 'ask' service:
+"""askcat's window (corecat 1.13's CommandWindow; the askcat panel of task 109 before it): pinned in the viewer, floating in the editor, against a corecat server with pdfcat's plugin and a stand-in for askcat (the 'ask' service:
 it keeps what it's asked, goes on in a chat it's given, and answers in Markdown naming pages), through corecat's test hub:
 - a PDF in My files opened in the viewer; the panel taken from the tools: askcat's, beside the pages; asked: the file as context (its
   node, the first page only) and how to read it by pages through pdfcat's tools, never its text pasted
 - pages the answer names ("p. 2", "pages 2–3") go there: buttons in the answer's words (corecat's Markdown refs, task 110)
 - quick asks: a summary (on in the same chat), by section (the outline's sections and their pages in what's asked)
-- opened again (the viewer loaded again): the same chat goes on, what was said there, "Continue in askcat" (all AskBox's own)
+- opened again (the viewer loaded again): open as it was, the same chat goes on, "Continue in askcat"; closed, it stays so
 - my highlights and notes gathered (the file's own: a highlight's words and a note), summarized, kept as a note beside the PDF
-- askcat not for this account: no panel at all
+- the editor: the cat, holding a PDF sheet, its window floating, about the PDF
+- askcat not for this account: no cat, no window at all
 Made-up files only. Build first (npm run build), then: uv run python tests/test_ask_panel.py"""
 import hashlib, json, os, pathlib, socket, subprocess, tempfile, time, http.server, threading, functools
 import httpx
 from playwright.sync_api import expect
-from editor import editor, ROOT
+from editor import editor, ROOT, file, make_pdf
 
 def free():
     with socket.socket() as s:
@@ -113,57 +114,75 @@ try:
         expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000)
         page.click('#shelf-empty'); drive = page.locator('#drive'); expect(drive).to_be_visible()
         drive.get_by_text('tale.pdf').dblclick(); expect(drive).to_have_count(0); expect(page.locator('[data-page]').first).to_be_visible(timeout=15_000); page.wait_for_timeout(1000)
-        # (the editor has no panel: it's the viewer's)
-        expect(page.get_by_role('button', name='askcat에게 묻기')).to_be_visible(timeout=15_000); expect(page.get_by_role('button', name='askcat 패널')).to_have_count(0)
+        # (the editor: askcat's cat floating, about what's there; the pinned window is the viewer's)
+        expect(page.get_by_role('button', name='askcat에게 묻기', exact=True)).to_be_visible(timeout=15_000); expect(page.get_by_role('button', name='askcat 패널')).to_have_count(0)
+        cat = page.locator('[data-command-cat]'); expect(cat).to_be_visible(); assert cat.locator('[data-cat-item=paws]').count() == 1, 'the PDF sheet in its paws'
+        ed.shot(page, 'editor-cat'); cat.click(); box = page.locator('[data-command-box]'); expect(box).to_be_visible(); expect(box).not_to_have_attribute('data-pinned', '')
+        expect(box.locator('[data-command-scope=doc]')).to_contain_text('tale.pdf'); page.keyboard.press('Escape'); expect(box).to_have_count(0)
         with page.expect_popup(timeout=30_000) as pop: page.get_by_role('button', name='뷰어로 열기').click()
         v = pop.value; v.wait_for_load_state('load'); expect(v.locator('[data-page]').first).to_be_visible(timeout=20_000)
         problems = []; v.on('pageerror', lambda e: problems.append(str(e)))
-        # the panel, beside the pages: askcat's
+        # the window, pinned beside the pages: askcat's
         v.get_by_role('button', name='askcat 패널').click()
-        panel = v.locator(f'[data-ask-panel="{node}"]'); expect(panel).to_be_visible(timeout=15_000)
-        quick = lambda i: panel.locator(f'[data-ask-quick-item="{i}"]')  # (summary, method, limits, contributions, sections, my marks)
-        pages = v.locator('[data-page]').first.bounding_box(); assert panel.bounding_box()['x'] >= pages['x'] + pages['width'] - 2, (panel.bounding_box(), pages)
-        assert 'rgb(100, 149, 237)' in panel.locator('[data-ask-send]').evaluate('e => getComputedStyle(e).backgroundColor'), 'askcat cornflower'
-        expect(panel.locator('[data-ask-chip=file]')).to_contain_text('tale.pdf')
+        panel = v.locator(f'[data-ask-panel="{node}"]'); box = v.locator('[data-command-box]'); expect(box).to_be_visible(timeout=15_000)
+        expect(box).to_have_attribute('data-pinned', ''); expect(v.locator('[data-command-scrim]')).to_have_count(0)
+        quick = lambda i: box.locator(f'[data-command-suggestion="{i}"]')  # (summary, method, limits, contributions, sections, my marks)
+        v.wait_for_timeout(500); pages = v.locator('[data-page]').first.bounding_box(); assert box.bounding_box()['x'] >= pages['x'] + pages['width'] - 2, (box.bounding_box(), pages)
+        assert 'rgb(100, 149, 237)' in box.locator('[data-command-send]').evaluate('e => getComputedStyle(e).backgroundColor'), 'askcat cornflower'
+        expect(box.locator('[data-command-scope=doc]')).to_contain_text('tale.pdf')
         # asked: the file (its node, the first page only) and how to read it by pages; none of its text pasted
-        panel.locator('[data-ask-field]').fill('What is it about?'); v.keyboard.press('Enter')
-        expect(panel.locator('[data-ask-answer] strong').last).to_have_text('whiskers grow at night', timeout=15_000)
+        box.locator('[data-command-field]').fill('What is it about?'); v.keyboard.press('Enter')
+        expect(box.locator('[data-command-answer] strong').last).to_have_text('whiskers grow at night', timeout=15_000)
         asked = seen()['asked'][-1]; parts = {p['kind']: p for p in asked['context']}
         assert asked['prompt'] == 'What is it about?' and asked['chat'] in (None, '') and parts['file']['node'] == node and parts['file'].get('pages') == [1], asked
-        assert f'file id is {node}' in parts['text']['text'] and 'read_page' in parts['text']['text'] and 'Whiskers grow' not in json.dumps(asked['context']), asked
+        texts = ' '.join(p['text'] for p in asked['context'] if p['kind'] == 'text')
+        assert f'file id is {node}' in texts and 'read_page' in texts and 'Whiskers grow' not in json.dumps(asked['context']) and 'looking at p. 1 ' in texts, asked
+        expect(panel).to_have_attribute('data-ask-chat', 'c1')
         shot(v, 'ask-panel')
+        # (the window open, the pages narrower: the size's slider doesn't run over the page number and its buttons)
+        wide = v.viewport_size
+        for width in (1280, 1100, 1000):
+            v.set_viewport_size({'width': width, 'height': wide['height']}); v.wait_for_timeout(400)
+            middle = v.locator('[data-foot-middle]').bounding_box(); group = v.get_by_role('group', name='페이지 보기의 크기')
+            for part in (group.locator('[data-slider]').first, group.get_by_role('textbox').first):
+                b = part.bounding_box()
+                assert b['width'] < 1 or b['x'] >= middle['x'] + middle['width'] - 1, (width, middle, b)  # (a slider shrunk to nothing is no matter)
+            if width > 1000: assert box.bounding_box()['x'] >= middle['x'] + middle['width'], (width, 'the pages fit beside the window')
+        v.set_viewport_size(wide); v.wait_for_timeout(400)
         # pages named: buttons in the answer's words
-        refs = panel.locator('[data-ask-answer] button[data-ref]'); expect(refs).to_have_count(3, timeout=10_000)
+        refs = box.locator('[data-command-answer] button[data-ref]'); expect(refs).to_have_count(3, timeout=10_000)
         expect(refs.nth(0)).to_have_text('p. 2'); expect(refs.nth(1)).to_have_text('pages 2–3'); expect(refs.nth(2)).to_have_text('p. 3')
         number = v.get_by_role('textbox', name='쪽'); expect(number).to_have_value('1')
         refs.nth(0).click(); expect(number).to_have_value('2', timeout=10_000)
         refs.nth(2).click(); expect(number).to_have_value('3', timeout=10_000)
-        # quick asks: on in the same chat; by section, the outline's sections and their pages
-        quick(0).click()
-        expect(panel.locator('[data-ask-asked]').last).to_have_text('요약', timeout=15_000)
-        for _ in range(50):
-            if len(seen()['asked']) >= 2: break
-            v.wait_for_timeout(200)
-        asked = seen()['asked'][-1]; assert asked['chat'] == 'c1' and 'Summarize the whole document' in asked['prompt'] and 'read_page' in json.dumps(asked['context']), asked
-        expect(panel.locator('[data-ask-turn]')).to_have_count(1)  # (the one before, above)
-        expect(quick(4)).to_be_visible(timeout=15_000); quick(4).click()
-        expect(panel.locator('[data-ask-asked]').last).to_have_text('절별 요약', timeout=15_000)
-        for _ in range(50):
-            if len(seen()['asked']) >= 3: break
-            v.wait_for_timeout(200)
-        asked = seen()['asked'][-1]['prompt']; assert '1. Opening (pp. 1–2)' in asked and '2. Whiskers (pp. 2–3)' in asked and '3. Closing (p. 3)' in asked, asked
-        # opened again: the same chat goes on, with what was said in it
-        expect(panel.locator('[data-ask-answer] strong').last).to_be_visible(timeout=15_000); v.wait_for_timeout(300)
-        v.reload(); panel = v.locator(f'[data-ask-panel="{node}"]'); expect(panel).to_be_visible(timeout=20_000)
-        expect(panel).to_have_attribute('data-ask-chat', 'c1'); expect(panel.locator('[data-ask-turn]')).to_have_count(3, timeout=10_000); expect(panel.locator('[data-ask-continue]')).to_be_visible()
-        expect(panel.locator('[data-ask-chip]')).to_have_count(0)
-        was = len(seen()['asked']); panel.locator('[data-ask-field]').fill('And then?'); v.keyboard.press('Enter'); expect(panel.locator('[data-ask-answer] strong')).to_have_count(4, timeout=15_000)
-        for _ in range(50):
-            if len(seen()['asked']) > was: break
-            v.wait_for_timeout(200)
-        asked = seen()['asked'][-1]; assert asked['chat'] == 'c1' and asked['prompt'] == 'And then?' and not any(p['kind'] == 'file' for p in asked['context']), asked
+        def told(n):
+            for _ in range(50):
+                if len(seen()['asked']) >= n: break
+                v.wait_for_timeout(200)
+            return seen()['asked'][-1]
+        answers = box.locator('[data-command-answer] strong')
+        # quick asks, under the answer: on in the same chat, the words shown as asked; by section, the outline's sections and their pages
+        expect(quick(0)).to_be_visible(timeout=15_000); quick(0).click()
+        expect(box.locator('[data-ask-asked]').last).to_have_text('요약', timeout=15_000)
+        asked = told(2); assert asked['chat'] == 'c1' and 'Summarize the whole document' in asked['prompt'] and 'read_page' in json.dumps(asked['context']), asked
+        expect(box.locator('[data-ask-turn]')).to_have_count(1)  # (the one before, above)
+        expect(quick(4)).to_be_visible(timeout=15_000); quick(4).click(); expect(box.locator('[data-ask-asked]').last).to_have_text('절별 요약', timeout=15_000)
+        asked = told(3)['prompt']; assert '1. Opening (pp. 1–2)' in asked and '2. Whiskers (pp. 2–3)' in asked and '3. Closing (p. 3)' in asked, asked
+        expect(answers.last).to_be_visible(timeout=15_000); v.wait_for_timeout(300)
+        # opened again (the viewer loaded again): open as it was, the room made for it, the same chat going on with what was said in it
+        v.reload(); expect(box).to_be_visible(timeout=20_000); expect(panel).to_have_attribute('data-ask-chat', 'c1')
+        expect(box.locator('[data-ask-turn]')).to_have_count(3, timeout=10_000); expect(box.locator('[data-command-continue]')).to_be_visible()
+        v.wait_for_timeout(600); room = v.evaluate("parseFloat(getComputedStyle(document.querySelector('[data-command]').closest('.h-dvh')).paddingRight)")
+        assert room >= box.bounding_box()['width'], ('room made for it again', room)
+        # (in a chat going on, a question typed has the page in sight with it, that page alone)
+        box.locator('[data-command-field]').fill('And then?'); v.keyboard.press('Enter'); expect(box.locator('[data-ask-asked]').last).to_have_text('And then?', timeout=15_000)
+        here = int(number.input_value()) if number.count() else None
+        asked = told(4); files = [p for p in asked['context'] if p['kind'] == 'file']
+        assert asked['chat'] == 'c1' and asked['prompt'] == 'And then?' and len(files) == 1 and files[0]['node'] == node and files[0]['pages'] == [here], (here, asked)
+        assert any(p['kind'] == 'text' and f'looking at p. {here} ' in p['text'] for p in asked['context']), asked
+        expect(answers.last).to_be_visible(timeout=15_000)
         # my highlights and notes: the file's own gathered, summarized, kept as a note
-        quick(5).click(); expect(panel.locator('[data-ask-asked]').last).to_have_text('내 형광펜과 메모', timeout=15_000)
+        quick(5).click(); expect(box.locator('[data-ask-asked]').last).to_have_text('내 형광펜과 메모', timeout=15_000)
         for _ in range(50):
             if 'highlights' in seen()['asked'][-1]['prompt']: break
             v.wait_for_timeout(200)
@@ -174,11 +193,23 @@ try:
         assert text.startswith('# Notes on tale.pdf\n\n## 내 형광펜과 메모\n\n*내 형광펜과 메모 · ') and 'whiskers grow at night' in text, text
         shot(v, 'ask-panel-marks')
         # a new chat: what was kept with it goes
-        panel.locator('[data-ask-new]').click(); expect(panel.locator('[data-ask-turn]')).to_have_count(0); expect(panel).not_to_have_attribute('data-ask-chat', 'c1'); expect(panel.locator('[data-ask-chip=file]')).to_be_visible()
+        box.locator('[data-command-new]').click(); expect(panel).not_to_have_attribute('data-ask-chat', 'c1'); expect(quick(0)).to_be_visible()
+        # closed (the toolbar's button too, as it opens it): so on the next visit
+        v.get_by_role('button', name='askcat 패널').click(); expect(box).to_have_count(0); v.get_by_role('button', name='askcat 패널').click(); expect(box).to_be_visible()
+        box.locator('[data-command-close]').click(); expect(box).to_have_count(0); v.wait_for_timeout(300)
+        v.reload(); expect(v.locator('[data-command-cat]')).to_be_visible(timeout=20_000); v.wait_for_timeout(800); expect(v.locator('[data-command-box]')).to_have_count(0)
         assert not problems, problems
-        # askcat not for this account: no panel at all
+        # a PDF that isn't in dbcat: the window says it has to be, with Save to dbcat there (as the Save menu's)
+        page.bring_to_front(); page.locator('input[type=file]').first.set_input_files([file('여기만.pdf', make_pdf(2))]); expect(page.get_by_role('tab', name='여기만.pdf').or_(page.get_by_text('여기만.pdf').first)).to_be_visible(timeout=10_000); page.wait_for_timeout(600)
+        with page.expect_popup(timeout=30_000) as pop: page.get_by_role('button', name='뷰어로 열기 (새 탭)').click()
+        w = pop.value; w.wait_for_load_state('load'); expect(w.locator('[data-page]').first).to_be_visible(timeout=20_000)
+        if not w.locator('[data-command-box]').count(): w.get_by_role('button', name='askcat 패널').click()
+        note = w.locator('[data-panel-note]'); expect(note).to_contain_text('dbcat에 저장해 주세요', timeout=15_000); expect(w.locator('[data-command-field]')).to_have_count(0)
+        note.get_by_role('button', name='dbcat에 저장…').click(); expect(w.get_by_role('dialog').filter(has_text='dbcat에 저장')).to_be_visible(timeout=10_000)
+        shot(w, 'ask-panel-save-first'); w.close(); v.bring_to_front()
+        # askcat not for this account: no cat, no window at all
         boss.get('/api/askcat/mode', params={'to': 'account'}); v.reload(); expect(v.locator('[data-page]').first).to_be_visible(timeout=20_000); v.wait_for_timeout(1500)
-        expect(v.get_by_role('button', name='인쇄')).to_be_visible(); expect(v.get_by_role('button', name='askcat 패널')).to_have_count(0); expect(v.locator('[data-ask-panel]')).to_have_count(0)
+        expect(v.get_by_role('button', name='인쇄')).to_be_visible(); expect(v.get_by_role('button', name='askcat 패널')).to_have_count(0); expect(v.locator('[data-command]')).to_have_count(0)
         v.close()
         ed.problems[:] = [m for m in ed.problems if not m.startswith('Failed to load resource: the server responded with a status of 404')]
     print('all passed')

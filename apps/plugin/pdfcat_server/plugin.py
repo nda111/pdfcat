@@ -44,6 +44,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
 from corecat import App, File, Picture, Result, ToolError
+from corecat import views as V
 from corecat.served import file_answer
 from corecat.storage.chunk import blocks as _cut
 from corecat.storage.store import StoreError, Who
@@ -71,7 +72,7 @@ MAX_FILE = 300 * 1024 * 1024        # (a PDF, as big as one may well be)
 
 # (framed: its pages at a server's own site may be shown in a frame anywhere, as at pdfcat.ghyeok.com: the extension puts its viewer
 # over a PDF's own tab, file:// ones too (corecat 1.2.2, 76). The viewer reads a PDF only from its extension, by the frame's name)
-app = App(name='pdfcat', version=_version(), caps=['open'], sync=True, corecat='>=1.12.0.dev0,<2', web=_web(), framed=True, repo='nda111/pdfcat', picks=True)
+app = App(name='pdfcat', version=_version(), caps=['open'], sync=True, corecat='>=1.13.0.dev1,<2', web=_web(), framed=True, repo='nda111/pdfcat', picks=True)
 
 
 app.schema('create table if not exists pdfcat_moved (account integer not null, file_id text not null, node text not null, '
@@ -676,13 +677,40 @@ def _name_shown(r) -> str:
     return '' if r['name_locked'] else r['name']
 
 
-def _find(store, user, asked) -> dict:
-    """The bookshelf's file of that id or name (exactly, then in any case), unlocked; ToolError if none, two, or locked"""
-    asked, shelf = str(asked).strip(), _shelf(store, user)
-    found = [r for r in shelf if r['id'] == asked] or [r for r in shelf if not r['name_locked'] and r['name'] == asked] or \
-        [r for r in shelf if not r['name_locked'] and r['name'].casefold() == asked.casefold()]
+def _matched(rows, asked: str) -> list:
+    """The rows of that id or name: exactly, then in any case, then as a person or a model says it ("Paper.pdf (LoRA)", "Paper"
+    without .pdf; only if that's one file)"""
+    found = [r for r in rows if r['id'] == asked] or [r for r in rows if not r['name_locked'] and r['name'] == asked] or \
+        [r for r in rows if not r['name_locked'] and r['name'].casefold() == asked.casefold()]
     if not found:
-        raise ToolError('not-found', f'No PDF on the bookshelf has the id or name {asked!r}. Use pdfcat_list_files to see them.')
+        bare = lambda n: re.sub(r'\.pdf$', '', re.sub(r'\s*\([^()]*\)\s*$', '', n.strip()), flags=re.I).strip().casefold()
+        loose = [r for r in rows if not r['name_locked'] and bare(asked) and bare(r['name']) == bare(asked)]
+        found = loose if len(loose) == 1 else []
+    return found
+
+
+def _unopened(store, user) -> list:
+    """The PDFs of the person's My files pdfcat may look at but hasn't been given (never opened in pdfcat): a change card may give
+    one to pdfcat, as opening it would (the user, 2026-12-29); pdfcat's tools read none of them till then"""
+    who, uid = _who(user), int(user['id'])
+    pdf = "(o.type = 'application/pdf' or (n.name_locked = 0 and lower(n.name) like '%.pdf'))"
+    rows = store.db.q(f"select n.*, o.size, o.locked, o.type from store_nodes n join store_objects o on o.id = n.object where n.kind = 'file' "
+                      f"and n.trashed is null and n.account = ? and {pdf} order by n.changed desc", uid)
+    return [dict(r) for r in rows if not store.in_trash(r) and store.may(who, r, 'look') and not store.may(who, r, 'read')]
+
+
+def _find(store, user, asked, giving: bool = False) -> dict:
+    """The bookshelf's file of that id or name (_matched), unlocked; ToolError if none, two, or locked. `giving` (a change's card and
+    run): one of the person's PDFs in dbcat not given to pdfcat yet is found too, marked `to_give` (see _given)"""
+    asked, shelf = str(asked).strip(), _shelf(store, user)
+    found = _matched(shelf, asked)
+    if not found and (others := _matched(_unopened(store, user), asked)):
+        if not giving:
+            raise ToolError('not-found', f'{asked!r} is in the person\'s dbcat files but hasn\'t been opened in pdfcat, so pdfcat can\'t read it yet. '
+                            'Use pdfcat\'s open tool on it first (the person is asked, and it is opened in pdfcat), then read it.')
+        found = [{**r, 'to_give': True} for r in others]
+    if not found:
+        raise ToolError('not-found', f'No PDF on the bookshelf has the id or name {asked!r}. List the PDFs on the bookshelf to see their names.')
     if len(found) > 1:
         raise ToolError('bad-args', f'More than one PDF is called {asked!r}: give its id instead. ' +
                         ', '.join(f"{r['id']} ({r['size']} bytes)" for r in found[:10]))
@@ -690,6 +718,38 @@ def _find(store, user, asked) -> dict:
     if r['locked']:
         raise ToolError('locked', "It is locked with the person's vault: open it in pdfcat to read or change it.")
     return r
+
+
+def _given(store, user, asked, mode: str = 'write') -> dict:
+    """The file a change works on, found as its card found it: one in dbcat not given to pdfcat yet is given now (corecat's pick, as
+    opening it in pdfcat does), the person having approved the card that said so. It stays given when the change is undone"""
+    r = _find(store, user, asked, giving=True)
+    if r.pop('to_give', False):
+        try:
+            store.pick(_who(user), r['id'], mode)
+        except StoreError as e:
+            raise ToolError('not-allowed', f'It could not be given to pdfcat: {e.detail}') from None
+    return r
+
+
+def _giving(card):
+    """A change's card, with a line for each of its files in dbcat not given to pdfcat yet: approving it gives them to pdfcat"""
+    def said(user, args, lang):
+        out = card(user, args, lang)
+        asked = list(args.get('files') or []) or ([args['file']] if args.get('file') else [])
+        given = [r for r in (_find(_the_store(), user, a, giving=True) for a in asked) if r.get('to_give')]
+        if not given:
+            return out
+        names = ', '.join(f'"{_name_shown(r)}"' for r in given)
+        if _ko(lang):
+            more = f' {names}은(는) dbcat에만 있고 pdfcat에서 연 적이 없어, 허용하면 pdfcat에서 연 것처럼 pdfcat에 맡깁니다.'
+        else:
+            more = f' {names} {"is" if len(given) == 1 else "are"} in dbcat and not opened in pdfcat yet: allowing this gives {"it" if len(given) == 1 else "them"} to pdfcat, as opening {"it" if len(given) == 1 else "them"} there would.'
+        if isinstance(out, V.Card):
+            out.text += more
+            return out
+        return out + more
+    return said
 
 
 def _object(store, r):
@@ -734,7 +794,7 @@ def _pages_of(store, r) -> int | None:
     return _pages.get(o['id'])
 
 
-def _put(store, user, path: Path, *, replace: dict | None = None, parent: str | None = None, name: str = '') -> dict:
+def _put(store, user, path: Path, *, replace: dict | None = None, parent: str | None = None, name: str = '', type: str = 'application/pdf') -> dict:
     """A PDF made here, sent in as pdfcat's page would send it (held to the account's quota, as pdfcat): a new version of `replace`
     (if it's still the version worked on: a newer one meanwhile, a conflict), or a new file in `parent` (where pdfcat may put it; else
     its AppData)"""
@@ -751,7 +811,7 @@ def _put(store, user, path: Path, *, replace: dict | None = None, parent: str | 
             except StoreError:
                 parent = None
         up = store.begin(who, replace=replace['id'] if replace else None, base=replace['object'] if replace else None, parent=parent,
-                         name=name, size=size, type='application/pdf', sha256=whole.hexdigest(), blocks=[[x, len(b)] for x, b in pieces],
+                         name=name, size=size, type=type, sha256=whole.hexdigest(), blocks=[[x, len(b)] for x, b in pieces],
                          conflict='rename')
         need = set(up['missing'])
         for x, b in pieces:
@@ -765,15 +825,66 @@ def _put(store, user, path: Path, *, replace: dict | None = None, parent: str | 
         if e.status == 507:
             raise ToolError('too-big', 'There is no room for it: the account is over its storage quota, or the disk is full.') from None
         if e.status in (403, 404):
-            raise ToolError('not-allowed', 'pdfcat may not save to that file (it was shared to read only?): use pdfcat_extract to make a copy.') from None
+            raise ToolError('not-allowed', 'pdfcat may not save to that file (it was shared to read only?): make a new PDF of its pages instead, beside it.') from None
         raise ToolError('failed', f'It was not saved ({e.detail}).') from None
+
+
+def _undoable(call, en: str, ko: str):
+    """One step (corecat 1.12): what a change tool did, undone at once by askcat's Undo or pdfcat_undo, and done again"""
+    return call.core.step(call, label={'en': en, 'ko': ko})
+
+
+def _version_made(step, r, n):
+    """A file's new version, as a change: which it was and which it's made"""
+    step.undo({'kind': 'version', 'file': r['id'], 'before': r['object'], 'after': n['object']})
+
+
+def _file_made(step, n):
+    step.undo({'kind': 'file', 'file': n['id'], 'object': n['object']})
+
+
+@app.undo
+def undo_steps(user, changes, direction):
+    """A step undone (its file's version before put back; a file made, put in the trash) or done again; one changed since is left"""
+    store, who, done, skipped = _the_store(), _who(user), 0, []
+    for c in changes:
+        try:
+            n = store.node(c['file'])
+            if c['kind'] == 'version':
+                now, to = (c['after'], c['before']) if direction == 'undo' else (c['before'], c['after'])
+                if n['object'] != now or n['trashed'] is not None:
+                    skipped.append({'id': c['file'], 'why': 'changed since'})
+                    continue
+                store.restore_version(who, c['file'], to)
+            elif c['kind'] == 'give':
+                # (open: given to pdfcat, taken back; again, given again)
+                if direction == 'undo':
+                    if not store.may(who, n, 'read'):
+                        skipped.append({'id': c['file'], 'why': 'not given now'})
+                        continue
+                    store.ungrant(who, c['file'], 'pdfcat')
+                else:
+                    store.pick(who, c['file'], c.get('mode', 'write'))
+            elif c['kind'] == 'file':
+                gone = store.in_trash(n)
+                if n['object'] != c['object'] or gone != (direction == 'redo'):
+                    skipped.append({'id': c['file'], 'why': 'changed since'})
+                    continue
+                (store.trash if direction == 'undo' else store.restore)(who, c['file'])
+            else:
+                skipped.append({'id': str(c.get('file', '')), 'why': 'not known'})
+                continue
+            done += 1
+        except StoreError as e:
+            skipped.append({'id': str(c.get('file', '')), 'why': str(e.detail)[:200] if getattr(e, 'detail', None) else 'not there now'})
+    return {'done': done, 'skipped': skipped}
 
 
 def _saved(r, before: int | None, now: int, done: str) -> Result:
     name = _name_shown(r)
     return Result(f'{done} "{name}" and saved it as a new version ({before} → {now} pages). The earlier version is kept in dbcat: '
-                  'restore it there to undo.' if before is not None and before != now else
-                  f'{done} "{name}" and saved it as a new version. The earlier version is kept in dbcat: restore it there to undo.',
+                  'Undo puts it back.' if before is not None and before != now else
+                  f'{done} "{name}" and saved it as a new version. The earlier version is kept in dbcat: Undo puts it back.',
                   data={'file': r['id'], 'name': name, 'pages': now})
 
 
@@ -782,10 +893,30 @@ def _the_store():
 
 
 def _card_name(user, asked) -> str:
+    """The file a card is about, as it's found: none (or two, or locked), and nobody is asked; the model is told instead"""
+    return f'"{_name_shown(_find(_the_store(), user, asked, giving=True))}"'
+
+
+def _marked(text: str, user, asked, pages: list[int] | None = None, view=None):
+    """A card, with the pages it would change marked where they're shown in pdfcat (the command window's preview: Command.tsx
+    reads "<file>/p<n>"); no pages given: the file's every page"""
     try:
-        return f'"{_name_shown(_find(_the_store(), user, asked))}"'
+        store = _the_store()
+        r = _find(store, user, asked, giving=True)
+        every = pages if pages is not None else list(range(1, (_pages_of(store, r) or 0) + 1))
     except ToolError:
-        return f'"{asked}"'
+        return V.Card(text, view=view) if view else text
+    return V.Card(text, view=view, marks=[f"{r['id']}/p{n}" for n in every[:V.MARKS_MOST]])
+
+
+def _pages_said(said) -> list[int] | None:
+    """A card's pages, as the handler will read them; None: every one ("all"); none if they can't be read (the handler says why)"""
+    if str(said or 'all').strip().lower() in ('all', '*'):
+        return None
+    try:
+        return _pages_asked(said, most=None)
+    except ToolError:
+        return []
 
 
 def _ko(lang) -> bool:
@@ -793,7 +924,7 @@ def _ko(lang) -> bool:
 
 
 # ---- reading
-@app.tool('list_files', "List the PDFs on the person's pdfcat bookshelf: each file's id, name, number of pages and size.",
+@app.tool('list_files', "List the PDFs on the person's pdfcat bookshelf: each file's id, name, number of pages and size. (내 PDF 목록, 파일 찾기)",
           kind='read', touches=TOUCHES)
 def tool_list_files(call):
     rows = _shelf(call.store, call.user)
@@ -808,7 +939,7 @@ def tool_list_files(call):
 
 
 @app.tool('read_page', 'Read pages of a PDF on the pdfcat bookshelf: gives the text of those pages (at most 10 at once).',
-          params={'file': {'type': 'string', 'description': "The file's id from pdfcat_list_files, or its name"},
+          params={'file': {'type': 'string', 'description': "The file's id (as the bookshelf's list gives it), or its name"},
                   'pages': {'type': 'string', 'description': 'Which pages, from 1: "3", "3-5" or "1,4"'}},
           kind='read', touches=TOUCHES)
 def tool_read_page(call):
@@ -820,11 +951,11 @@ def tool_read_page(call):
     if most is not None and pages[-1] > most:
         raise ToolError('bad-args', f'It has {most} pages: ask for pages 1 to {most}.')
     name = _name_shown(r)
-    return Result(f'{name}, page{"s" if len(pages) > 1 else ""} {", ".join(map(str, pages))}' + (f' of {most}' if most else '') + '.',
+    return Result(f'{name}, page{"s" if len(pages) > 1 else ""} {", ".join(map(str, pages))}' + (f' of {most}' if most else '') + '. Its text follows.',
                   files=[File(r['id'], pages=pages, name=name, type=o['type'] or 'application/pdf', size=o['size'])])
 
 
-@app.tool('search', 'Search the text of PDFs on the pdfcat bookshelf for words: gives each place found, its page and the text around it.',
+@app.tool('search', 'Search the text of PDFs on the pdfcat bookshelf for words: gives each place found, its page and the text around it. (PDF에서 찾기, 검색)',
           params={'words': {'type': 'string', 'description': 'The words to find, as they are written (any case)'},
                   'file': {'type': 'string', 'description': f"One file's id or name; none: the {SEARCHED_MOST} on the bookshelf changed last"},
                   'pages': {'type': 'string', 'description': 'Only these pages: "3-5" or "1,4"'},
@@ -869,7 +1000,7 @@ def tool_outline(call):
     with _work(call.store, 'outline', [_object(call.store, r)]) as (said, _):
         pass
     if not said['outline']:
-        said['note'] = 'It has no outline: use pdfcat_search, or read its first pages.'
+        said['note'] = 'It has no outline: search its text, or read its first pages.'
     return {'file': r['id'], 'name': _name_shown(r), **said}
 
 
@@ -886,7 +1017,7 @@ def tool_info(call):
             'versions': versions + 1, **({'shared': True} if r['account'] != int(call.user['id']) else {}), **said}
 
 
-@app.tool('annotations', "List the highlights and notes in a PDF on the pdfcat bookshelf: each one's page, kind, the text it marks and its note.",
+@app.tool('annotations', "List the highlights and notes in a PDF on the pdfcat bookshelf: each one's page, kind, the text it marks and its note. (형광펜과 메모 보기)",
           params={'file': {'type': 'string', 'description': "The file's id or name"},
                   'pages': {'type': 'string', 'description': 'Only these pages: "3-5" or "1,4"'}},
           optional=('pages',), kind='read', touches=TOUCHES)
@@ -941,36 +1072,96 @@ def tool_render_page(call):
                   f'{", ".join(str(d["page"]) for d in said)} ({sizes}).', pictures=pictures)
 
 
+# ---- opening
+def _card_open(user, args, lang):
+    r = _find(_the_store(), user, args['file'], giving=True)
+    if not r.get('to_give'):
+        raise ToolError('bad-args', f'"{_name_shown(r)}" is open in pdfcat already (on the bookshelf): read or change it as it is.')
+    name = _name_shown(r)
+    if _ko(lang):
+        return f'"{name}"을(를) pdfcat에서 엽니다: dbcat에만 있던 이 PDF를 pdfcat에 맡겨, pdfcat이 읽고 바꿀 수 있게 합니다 (dbcat에서 pdfcat으로 연 것처럼). 파일은 그대로입니다.'
+    return f'Opens "{name}" in pdfcat: this PDF, only in dbcat till now, is given to pdfcat, so pdfcat can read and change it (as opening it there from dbcat would). The file stays as it is.'
+
+
+@app.tool('open', "Open a PDF of the person's dbcat files in pdfcat (one not opened in pdfcat yet), so pdfcat's tools can read it: asks "
+          'the person, and gives it to pdfcat as opening it there would; the file stays as it is. (pdfcat에서 열기, 맡기기)',
+          params={'file': {'type': 'string', 'description': "The file's id or name, as said by a not-found for it, or dbcat's tools"}},
+          kind='change', touches={'en': 'which of your dbcat files pdfcat may read', 'ko': 'pdfcat이 읽을 수 있는 dbcat 파일'},
+          card=_card_open, limit=20, step=True)
+def tool_open(call):
+    store, r = call.store, _find(call.store, call.user, call.args['file'], giving=True)
+    name = _name_shown(r)
+    if not r.get('to_give'):
+        return Result(f'"{name}" is open in pdfcat already.', data={'file': r['id'], 'name': name})
+    with _undoable(call, f'Open {name} in pdfcat', f'{name}을(를) pdfcat에서 열기') as step:
+        _given(store, call.user, r['id'])
+        step.undo({'kind': 'give', 'file': r['id'], 'mode': 'write'})
+    return _undone_by(step, Result(f'Opened "{name}" in pdfcat: it is on the bookshelf now, to read and change. Undo takes it back.',
+                                   data={'file': r['id'], 'name': name}))
+
+
+def _placed(user, asked, page: int, text: str):
+    """Before the person is asked: the words are on that page once, as annotate will find them; else the model is told where they
+    are (the pages that have them), and no card is shown for a change that would fail"""
+    store = _the_store()
+    r = _find(store, user, asked, giving=True)
+    with _work(store, 'where', [_object(store, r)], seconds=30, text=text) as (said, _):
+        pass
+    here = next((f for f in said['found'] if f['page'] == page), None)
+    if page < 1 or page > said['pages']:
+        raise ToolError('bad-args', f'It has {said["pages"]} pages: page is 1 to {said["pages"]}.')
+    if here and here['times'] == 1:
+        return
+    if here:
+        raise ToolError('bad-args', f'"{text}" is on page {page} more than once: give a few more words around it, so it is there once.')
+    if not said['found']:
+        raise ToolError('bad-args', f'"{text}" is not on page {page}, nor on any other page of it (as its text reads). Search the PDF’s '
+                        'text for a few of its words to find the exact words, then make the change with them.')
+    near = sorted(said['found'], key=lambda f: (abs(f['page'] - page), f['page']))[:5]
+    raise ToolError('bad-args', f'"{text}" is not on page {page}. It is on ' +
+                    '; '.join(f'page {f["page"]}' + (f' ({f["times"]}{"+" if f["times"] > 5 else ""} times)' if f['times'] > 1 else '') +
+                              f': “{f["text"]}”' for f in near) +
+                    '. Make the change on the page it is on (the person may have said the page as printed, not as counted).')
+
+
 def _card_annotate(user, args, lang):
     name, what = _card_name(user, args.get('file')), args.get('kind')
     text, note = (args.get('text') or '').strip(), (args.get('note') or '').strip()
+    if text:
+        _placed(user, args.get('file'), int(args.get('page') or 0), text)
     if _ko(lang):
-        return (f'{name} {args.get("page")}쪽에 ' + (f'“{text}”에 형광펜을' if what == 'highlight' else ('“' + text + '” 옆에 메모를' if text else '메모를')) +
+        said = (f'{name} {args.get("page")}쪽에 ' + (f'“{text}”에 형광펜을' if what == 'highlight' else ('“' + text + '” 옆에 메모를' if text else '메모를')) +
                 ' 더해 새 버전으로 저장합니다.' + (f' 메모: “{note}”' if note else ''))
-    return (f'Adds a {"highlight over “" + text + "”" if what == "highlight" else "note" + (" beside “" + text + "”" if text else "")} on page '
-            f'{args.get("page")} of {name}, saved as a new version.' + (f' Note: “{note}”' if note else ''))
+    else:
+        said = (f'Adds a {"highlight over “" + text + "”" if what == "highlight" else "note" + (" beside “" + text + "”" if text else "")} on page '
+                f'{args.get("page")} of {name}, saved as a new version.' + (f' Note: “{note}”' if note else ''))
+    return _marked(said, user, args.get('file'), [int(args.get('page') or 0)])
 
 
-@app.tool('annotate', 'Add a highlight over words on a page of a PDF, or a note, and save it as a new version: gives what it marked.',
+@app.tool('annotate', 'Add a highlight over words on a page of a PDF, or a note (a comment), and save it as a new version: gives what it marked. '
+          '(형광펜 칠하기, 하이라이트, 강조 표시, 메모 달기, 주석; 밑줄을 그어 달라고 해도 형광펜으로)',
           params={'file': {'type': 'string', 'description': "The file's id or name"},
                   'page': {'type': 'integer', 'description': 'The page, from 1'},
                   'kind': {'type': 'string', 'enum': ['highlight', 'note'], 'description': 'A highlight over text, or a note (a comment) on the page'},
                   'text': {'type': 'string', 'description': 'The exact words on the page to highlight (or the note goes beside); they must be there once'},
                   'note': {'type': 'string', 'description': "The comment's words"},
                   'color': {'type': 'string', 'enum': sorted(['yellow', 'green', 'blue', 'pink', 'red']), 'description': 'yellow if none'}},
-          optional=('text', 'note', 'color'), kind='change', touches=TOUCHES_CHANGE, card=_card_annotate, limit=60)
+          optional=('text', 'note', 'color'), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_annotate), limit=60, step=True)
 def tool_annotate(call):
     store, a = call.store, call.args
     if a['kind'] == 'note' and not (a.get('note') or '').strip():
         raise ToolError('bad-args', 'A note needs its words: give note.')
     if int(a['page']) < 1:
         raise ToolError('bad-args', 'page is from 1.')
-    r = _find(store, call.user, a['file'])
-    with _work(store, 'annotate', [_object(store, r)], seconds=55, out=True, page=int(a['page']), kind=a['kind'], text=a.get('text') or '',
-               note=a.get('note') or '', color=a.get('color') or 'yellow') as (said, made):
-        _put(store, call.user, made, replace=r)
+    r = _given(store, call.user, a['file'])
+    what = {'highlight': ('a highlight', '형광펜'), 'note': ('a note', '메모')}[a['kind']]
+    with _undoable(call, f'Add {what[0]} to {_name_shown(r)}', f'{_name_shown(r)}에 {what[1]} 추가') as step:
+        with _work(store, 'annotate', [_object(store, r)], seconds=55, out=True, page=int(a['page']), kind=a['kind'], text=a.get('text') or '',
+                   note=a.get('note') or '', color=a.get('color') or 'yellow') as (said, made):
+            _version_made(step, r, _put(store, call.user, made, replace=r))
     out = _saved(r, None, said['pages'], f'Added a {a["kind"]} on page {a["page"]} of')
     out.data['marked'] = said.get('over', '')
+    out.undo = step
     return out
 
 
@@ -978,36 +1169,38 @@ def _card_pages(verb_en, verb_ko):
     def card(user, args, lang):
         name, pages = _card_name(user, args.get('file')), args.get('pages') or 'all'
         extra = f' ({args["degrees"]}°)' if args.get('degrees') else ''
-        if _ko(lang):
-            return f'{name}의 {pages}쪽을 {verb_ko}{extra} 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.'
-        return f'{verb_en.capitalize()} pages {pages} of {name}{extra}, saved as a new version. The earlier version stays in dbcat.'
+        said = (f'{name}의 {pages}쪽을 {verb_ko}{extra} 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.' if _ko(lang) else
+                f'{verb_en.capitalize()} pages {pages} of {name}{extra}, saved as a new version. The earlier version stays in dbcat.')
+        return _marked(said, user, args.get('file'), _pages_said(pages))
     return card
 
 
-@app.tool('rotate', 'Turn pages of a PDF clockwise and save it as a new version: gives its pages after.',
+@app.tool('rotate', 'Turn pages of a PDF clockwise and save it as a new version: gives its pages after. (회전, 쪽 돌리기, 페이지 회전)',
           params={'file': {'type': 'string', 'description': "The file's id or name"},
                   'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'},
                   'degrees': {'type': 'string', 'enum': ['90', '180', '270'], 'description': 'How far clockwise'}},
-          kind='change', touches=TOUCHES_CHANGE, card=_card_pages('turns', '시계 방향으로 돌려'), limit=60)
+          kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_pages('turns', '시계 방향으로 돌려')), limit=60, step=True)
 def tool_rotate(call):
-    store, r = call.store, _find(call.store, call.user, call.args['file'])
+    store, r = call.store, _given(call.store, call.user, call.args['file'])
     every = _pages_of(store, r)
     pages = _pages_asked(call.args['pages'], most=None, every=every)
-    with _work(store, 'rotate', [_object(store, r)], seconds=55, out=True, pages=pages, degrees=int(call.args['degrees'])) as (said, made):
-        _put(store, call.user, made, replace=r)
-    return _saved(r, None, said['pages'], f'Turned pages {_span(pages)} {call.args["degrees"]}° in')
+    with _undoable(call, f'Turn pages {_span(pages)} of {_name_shown(r)}', f'{_name_shown(r)}의 {_span(pages)}쪽 회전') as step:
+        with _work(store, 'rotate', [_object(store, r)], seconds=55, out=True, pages=pages, degrees=int(call.args['degrees'])) as (said, made):
+            _version_made(step, r, _put(store, call.user, made, replace=r))
+    return _undone_by(step, _saved(r, None, said['pages'], f'Turned pages {_span(pages)} {call.args["degrees"]}° in'))
 
 
-@app.tool('delete_pages', 'Delete pages from a PDF and save it as a new version: gives how many pages are left.',
+@app.tool('delete_pages', 'Delete pages from a PDF and save it as a new version: gives how many pages are left. (쪽 지우기, 페이지 삭제, 쪽 빼기)',
           params={'file': {'type': 'string', 'description': "The file's id or name"},
                   'pages': {'type': 'string', 'description': 'Which pages to delete: "3", "3-5" or "1,4"'}},
-          kind='change', touches=TOUCHES_CHANGE, card=_card_pages('deletes', '지우고'), limit=60)
+          kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_pages('deletes', '지우고')), limit=60, step=True)
 def tool_delete_pages(call):
-    store, r = call.store, _find(call.store, call.user, call.args['file'])
+    store, r = call.store, _given(call.store, call.user, call.args['file'])
     pages, before = _pages_asked(call.args['pages'], most=None), _pages_of(store, r)
-    with _work(store, 'delete_pages', [_object(store, r)], seconds=55, out=True, pages=pages) as (said, made):
-        _put(store, call.user, made, replace=r)
-    return _saved(r, before, said['pages'], f'Deleted pages {_span(pages)} from')
+    with _undoable(call, f'Delete pages {_span(pages)} of {_name_shown(r)}', f'{_name_shown(r)}의 {_span(pages)}쪽 삭제') as step:
+        with _work(store, 'delete_pages', [_object(store, r)], seconds=55, out=True, pages=pages) as (said, made):
+            _version_made(step, r, _put(store, call.user, made, replace=r))
+    return _undone_by(step, _saved(r, before, said['pages'], f'Deleted pages {_span(pages)} from'))
 
 
 def _card_reorder(user, args, lang):
@@ -1017,16 +1210,22 @@ def _card_reorder(user, args, lang):
     return f'Puts the pages of {name} in the order {args.get("order")}, saved as a new version. The earlier version stays in dbcat.'
 
 
-@app.tool('reorder', 'Put the pages of a PDF in a new order and save it as a new version: gives its pages after.',
+@app.tool('reorder', 'Put the pages of a PDF in a new order and save it as a new version: gives its pages after. (쪽 순서 바꾸기, 페이지 순서, 옮기기)',
           params={'file': {'type': 'string', 'description': "The file's id or name"},
                   'order': {'type': 'string', 'description': 'Every page once, in the new order: "3,1,2,4-12"'}},
-          kind='change', touches=TOUCHES_CHANGE, card=_card_reorder, limit=60)
+          kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_reorder), limit=60, step=True)
 def tool_reorder(call):
-    store, r = call.store, _find(call.store, call.user, call.args['file'])
+    store, r = call.store, _given(call.store, call.user, call.args['file'])
     order = _pages_asked(call.args['order'], most=None, keep_order=True)
-    with _work(store, 'reorder', [_object(store, r)], seconds=55, out=True, order=order) as (said, made):
-        _put(store, call.user, made, replace=r)
-    return _saved(r, None, said['pages'], 'Put the pages in a new order in')
+    with _undoable(call, f'Reorder the pages of {_name_shown(r)}', f'{_name_shown(r)}의 쪽 순서 바꾸기') as step:
+        with _work(store, 'reorder', [_object(store, r)], seconds=55, out=True, order=order) as (said, made):
+            _version_made(step, r, _put(store, call.user, made, replace=r))
+    return _undone_by(step, _saved(r, None, said['pages'], 'Put the pages in a new order in'))
+
+
+def _undone_by(step, out: Result) -> Result:
+    out.undo = step
+    return out
 
 
 def _new_name(asked, fallback: str) -> str:
@@ -1040,7 +1239,7 @@ def _stem(r) -> str:
 
 
 def _made(n, pages: int, said: str) -> Result:
-    return Result(f'{said} "{n["name"]}" ({pages} pages). Delete it in dbcat to undo.', data={'file': n['id'], 'name': n['name'], 'pages': pages})
+    return Result(f'{said} "{n["name"]}" ({pages} pages). Undo takes it away.', data={'file': n['id'], 'name': n['name'], 'pages': pages})
 
 
 def _card_extract(user, args, lang):
@@ -1050,18 +1249,20 @@ def _card_extract(user, args, lang):
     return f'Makes a new PDF of pages {args.get("pages")} of {name}, beside it. The file itself stays as it is.'
 
 
-@app.tool('extract', 'Make a new PDF of some pages of a PDF, beside it (the file itself stays as it is): gives the new file.',
+@app.tool('extract', 'Make a new PDF of some pages of a PDF, beside it (the file itself stays as it is): gives the new file. (쪽 추출, 페이지 뽑기, 나누기, 일부만 저장)',
           params={'file': {'type': 'string', 'description': "The file's id or name"},
                   'pages': {'type': 'string', 'description': 'Which pages, in this order: "3-5" or "1,4"'},
                   'name': {'type': 'string', 'description': "The new file's name; none: the file's, with the pages"}},
-          optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_card_extract, limit=60)
+          optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_extract), limit=60, step=True)
 def tool_extract(call):
-    store, r = call.store, _find(call.store, call.user, call.args['file'])
+    store, r = call.store, _given(call.store, call.user, call.args['file'], 'read')
     pages = _pages_asked(call.args['pages'], most=None, keep_order=True)
     name = _new_name(call.args.get('name'), f'{_stem(r)} (p. {_span(sorted(pages))})')
-    with _work(store, 'extract', [_object(store, r)], seconds=55, out=True, pages=pages) as (said, made):
-        n = _put(store, call.user, made, parent=r['parent'] if r['account'] == int(call.user['id']) else None, name=name)
-    return _made(n, said['pages'], f'Made pages {_span(pages)} of "{_name_shown(r)}" a new PDF,')
+    with _undoable(call, f'Make {name}', f'{name} 만들기') as step:
+        with _work(store, 'extract', [_object(store, r)], seconds=55, out=True, pages=pages) as (said, made):
+            n = _put(store, call.user, made, parent=r['parent'] if r['account'] == int(call.user['id']) else None, name=name)
+            _file_made(step, n)
+    return _undone_by(step, _made(n, said['pages'], f'Made pages {_span(pages)} of "{_name_shown(r)}" a new PDF,'))
 
 
 def _card_merge(user, args, lang):
@@ -1071,19 +1272,502 @@ def _card_merge(user, args, lang):
     return f'Makes a new PDF of {names}, one after another in this order. The files themselves stay as they are.'
 
 
-@app.tool('merge', 'Make a new PDF of several PDFs one after another, beside the first (they stay as they are): gives the new file.',
+@app.tool('merge', 'Make a new PDF of several PDFs one after another, beside the first (they stay as they are): gives the new file. (PDF 합치기, 병합, 하나로 묶기)',
           params={'files': {'type': 'array', 'items': {'type': 'string'}, 'description': 'The files (ids or names), in order: 2 to 20'},
                   'name': {'type': 'string', 'description': "The new file's name; none: the first's, merged"}},
-          optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_card_merge, limit=90)
+          optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_merge), limit=90, step=True)
 def tool_merge(call):
     store, asked = call.store, list(call.args['files'])
     if not 2 <= len(asked) <= 20:
         raise ToolError('bad-args', 'files is 2 to 20 PDFs.')
-    rows = [_find(store, call.user, f) for f in asked]
+    rows = [_given(store, call.user, f, 'read') for f in asked]
     name = _new_name(call.args.get('name'), f'{_stem(rows[0])} (merged)')
-    with _work(store, 'merge', [_object(store, r) for r in rows], seconds=85, out=True) as (said, made):
-        n = _put(store, call.user, made, parent=rows[0]['parent'] if rows[0]['account'] == int(call.user['id']) else None, name=name)
-    return _made(n, said['pages'], f'Made {len(rows)} PDFs one,')
+    with _undoable(call, f'Make {name}', f'{name} 만들기') as step:
+        with _work(store, 'merge', [_object(store, r) for r in rows], seconds=85, out=True) as (said, made):
+            n = _put(store, call.user, made, parent=rows[0]['parent'] if rows[0]['account'] == int(call.user['id']) else None, name=name)
+            _file_made(step, n)
+    return _undone_by(step, _made(n, said['pages'], f'Made {len(rows)} PDFs one,'))
+
+
+# ---- more of what pdfcat's pages do (csw-studio's 04): split, crop, annotations changed or taken away, flattened, images taken out,
+# a copy. Each as the page's own does it, by PDFium; what PDFium doesn't do well (Markup, signatures, the outline, page labels, forms,
+# OCR, compressing, comparing…) is the page's, through corecat's page tools (1.13 dev.2)
+def _parts(said_at, every, pages: int) -> list[list[int]]:
+    """Where a PDF is split: before each page of `at` ("4,9"), or every `every` pages; at least two parts, none empty"""
+    if every:
+        n = int(every)
+        if n < 1:
+            raise ToolError('bad-args', 'every is a number of pages, from 1.')
+        starts = list(range(1, pages + 1, n))
+    elif said_at:
+        starts = sorted({1, *_pages_asked(said_at, most=None)})
+        if starts[-1] > pages:
+            raise ToolError('bad-args', f'It has {pages} pages: a part can\'t start at page {starts[-1]}.')
+    else:
+        raise ToolError('bad-args', 'Say where to split: at (the pages each new part starts with, like "4,9") or every (pages in each part).')
+    if len(starts) < 2:
+        raise ToolError('bad-args', 'That is one part, the whole PDF: give where the second part starts.')
+    if len(starts) > 50:
+        raise ToolError('too-big', 'At most 50 parts at once.')
+    return [list(range(a, b)) for a, b in zip(starts, starts[1:] + [pages + 1])]
+
+
+def _card_split(user, args, lang):
+    store, name = _the_store(), _card_name(user, args.get('file'))
+    pages = _pages_of(store, _find(store, user, args.get('file'), giving=True))
+    if not pages:
+        raise ToolError('failed', 'Its pages could not be counted.')
+    parts = ', '.join(f'p. {_span(x)}' for x in _parts(args.get('at'), args.get('every'), pages))
+    if _ko(lang):
+        return f'{name}을(를) {parts}의 PDF {parts.count("p.")}개로 나눠 그 옆에 둡니다. 원본은 그대로입니다.'
+    return f'Splits {name} into {parts.count("p.")} PDFs, {parts}, beside it. The file itself stays as it is.'
+
+
+@app.tool('split', 'Split a PDF into several new PDFs, beside it (the file itself stays as it is): at the pages each part starts with, or '
+          'every so many pages; gives the new files. (PDF 나누기, 분할, 쪼개기)',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'at': {'type': 'string', 'description': 'The pages each new part starts with, after the first: "4,9" makes 1-3, 4-8, 9-end'},
+                  'every': {'type': 'integer', 'description': 'Instead of at: pages in each part'}},
+          optional=('at', 'every'), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_split), limit=90, step=True)
+def tool_split(call):
+    store, r = call.store, _given(call.store, call.user, call.args['file'], 'read')
+    pages = _pages_of(store, r)
+    if not pages:
+        raise ToolError('failed', 'Its pages could not be counted.')
+    parts = _parts(call.args.get('at'), call.args.get('every'), pages)
+    parent = r['parent'] if r['account'] == int(call.user['id']) else None
+    made = []
+    with _undoable(call, f'Split {_name_shown(r)}', f'{_name_shown(r)} 나누기') as step:
+        with _work(store, 'split', [_object(store, r)], seconds=85, parts=parts) as (said, folder):
+            for i, part in enumerate(parts):
+                n = _put(store, call.user, folder / f'part{i}.pdf', parent=parent, name=f'{_stem(r)} (p. {_span(part)}).pdf')
+                _file_made(step, n)
+                made.append({'file': n['id'], 'name': n['name'], 'pages': len(part)})
+    return _undone_by(step, Result(f'Split "{_name_shown(r)}" into {len(made)} PDFs beside it: ' + ', '.join(f'"{m["name"]}"' for m in made) +
+                                   '. Undo takes them away.', data={'files': made}))
+
+
+SIDES = ('top', 'right', 'bottom', 'left')
+
+
+def _margins(args) -> dict:
+    out = {}
+    for k in SIDES:
+        v = args.get(k)
+        if v is None:
+            continue
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            raise ToolError('bad-args', f'{k} is a percentage of the page, 0 to 45.') from None
+        if not 0 <= v <= 45:
+            raise ToolError('bad-args', f'{k} is a percentage of the page, 0 to 45: not {v}.')
+        if v:
+            out[k] = v / 100
+    if not out:
+        raise ToolError('bad-args', 'Say how much to cut: top, right, bottom or left, each a percentage of the page as it is shown.')
+    return out
+
+
+def _card_crop(user, args, lang):
+    name, m, pages = _card_name(user, args.get('file')), _margins(args), args.get('pages') or 'all'
+    ko = {'top': '위', 'right': '오른쪽', 'bottom': '아래', 'left': '왼쪽'}
+    if _ko(lang):
+        said = f'{name}의 {pages}쪽을 ' + ', '.join(f'{ko[k]} {round(v * 100, 1):g}%' for k, v in m.items()) + ' 잘라 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.'
+    else:
+        said = f'Crops pages {pages} of {name}: ' + ', '.join(f'{round(v * 100, 1):g}% off the {k}' for k, v in m.items()) + '; saved as a new version. The earlier version stays in dbcat.'
+    return _marked(said, user, args.get('file'), _pages_said(pages))
+
+
+@app.tool('crop', 'Crop pages of a PDF (cut off their margins, as they are shown) and save it as a new version. (자르기, 여백 자르기, 크롭)',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'},
+                  'top': {'type': 'number', 'description': 'Percent of the page cut off its top, as shown (0-45)'},
+                  'right': {'type': 'number', 'description': 'Percent cut off its right'},
+                  'bottom': {'type': 'number', 'description': 'Percent cut off its bottom'},
+                  'left': {'type': 'number', 'description': 'Percent cut off its left'}},
+          optional=SIDES, kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_crop), limit=60, step=True)
+def tool_crop(call):
+    store, r = call.store, _given(call.store, call.user, call.args['file'])
+    margins = _margins(call.args)
+    pages = _pages_asked(call.args['pages'], most=None, every=_pages_of(store, r))
+    with _undoable(call, f'Crop pages {_span(pages)} of {_name_shown(r)}', f'{_name_shown(r)}의 {_span(pages)}쪽 자르기') as step:
+        with _work(store, 'crop', [_object(store, r)], seconds=55, out=True, pages=pages, margins=margins) as (said, made):
+            _version_made(step, r, _put(store, call.user, made, replace=r))
+    return _undone_by(step, _saved(r, None, said['pages'], f'Cropped pages {_span(pages)} of'))
+
+
+EDITS_MOST = 500
+
+
+def _listed(store, r) -> dict:
+    with _work(store, 'annotations', [_object(store, r)], seconds=30) as (said, _):
+        return {a['id']: a for a in said['annotations']}
+
+
+def _edits(args) -> list[dict]:
+    """The edits asked, one for each id: what `action` says (remove, color, note), none twice"""
+    ids, action = [str(x).strip() for x in (args.get('ids') or [])], args.get('action')
+    if not ids:
+        raise ToolError('bad-args', 'ids is empty: list the annotations first (the annotations tool), then give the ids of those to change.')
+    if len(ids) > EDITS_MOST:
+        raise ToolError('too-big', f'At most {EDITS_MOST} annotations at once.')
+    if len(set(ids)) != len(ids):
+        raise ToolError('bad-args', 'An id is in ids twice: give each once.')
+    if action == 'remove':
+        return [{'id': i, 'remove': True} for i in ids]
+    if action == 'color':
+        if not str(args.get('color') or '').strip():
+            raise ToolError('bad-args', 'action color needs color: yellow, green, blue, pink, red, or like #ffcc00.')
+        return [{'id': i, 'color': str(args['color']).strip()} for i in ids]
+    if action == 'note':
+        if args.get('note') is None:
+            raise ToolError('bad-args', "action note needs note: its new words (empty: none).")
+        return [{'id': i, 'note': str(args['note'])} for i in ids]
+    raise ToolError('bad-args', 'action is remove, color or note.')
+
+
+def _edit_line(a: dict, e: dict, lang) -> str:
+    ko = _ko(lang)
+    what = f'p. {a["page"]}, {a["kind"]}' + (f' “{a["text"][:60]}”' if a.get('text') else '') + (f' ({a["note"][:60]})' if a.get('note') and not a.get('text') else '')
+    if e.get('remove'):
+        return what, ('지움' if ko else 'removed')
+    said = []
+    if e.get('color'):
+        said.append((f'색 → {e["color"]}' if ko else f'color → {e["color"]}'))
+    if 'note' in e:
+        said.append((f'메모 → “{e["note"][:80]}”' if ko else f'note → “{e["note"][:80]}”'))
+    return what, ', '.join(said)
+
+
+def _card_edit_annotations(user, args, lang):
+    store, edits = _the_store(), _edits(args)
+    r = _find(store, user, args.get('file'), giving=True)
+    known = _listed(store, r)
+    missing = [e['id'] for e in edits if e['id'] not in known]
+    if missing:
+        raise ToolError('not-found', f'No annotation {", ".join(missing[:10])} in it (links and form fields can\'t be changed here): list its annotations again.')
+    rows = []
+    for e in edits:
+        what, done = _edit_line(known[e['id']], e, lang)
+        rows.append({'id': e['id'], 'text': what, 'detail': done})
+    gone, changed = sum(1 for e in edits if e.get('remove')), sum(1 for e in edits if not e.get('remove'))
+    name = _card_name(user, args.get('file'))
+    if _ko(lang):
+        said = f'{name}의 주석 ' + ' · '.join(x for x in (f'{changed}개를 바꾸고' if changed else '', f'{gone}개를 지워' if gone else '') if x) + ' 새 버전으로 저장합니다.'
+    else:
+        said = f'In {name}, ' + ' and '.join(x for x in (f'changes {changed} annotation{"s" * (changed != 1)}' if changed else '', f'removes {gone}' if gone else '') if x) + ', saved as a new version.'
+    pages = sorted({known[e['id']]['page'] for e in edits})
+    return _marked(said, user, args.get('file'), pages, view=V.view(V.checks('edits', rows), summary=said[:200]))
+
+
+@app.tool('edit_annotations', 'Remove highlights, notes and other annotations of a PDF, or change their color or note, many at once, and save it as a '
+          'new version: by their ids from the annotations tool (one action a call; call again for another). (주석 고치기, 형광펜 색 바꾸기, 메모 고치기, 주석 지우기, 형광펜 지우기)',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': 'The annotations, by their ids from the annotations tool ("3:0")'},
+                  'action': {'type': 'string', 'enum': ['remove', 'color', 'note'], 'description': 'Take them away, change their color, or change their note'},
+                  'color': {'type': 'string', 'description': 'For color: yellow, green, blue, pink, red, or like #ffcc00'},
+                  'note': {'type': 'string', 'description': "For note: the note's new words (empty: none)"}},
+          optional=('color', 'note'), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_edit_annotations), limit=60, step=True)
+def tool_edit_annotations(call):
+    store, r = call.store, _given(call.store, call.user, call.args['file'])
+    edits = _edits(call.args)
+    if call.answer is not None:
+        keep = set(call.answer.ticked('edits'))
+        edits = [e for e in edits if e['id'] in keep]
+        if not edits:
+            return Result('Nothing was changed: the person ticked none of them.', data={'file': r['id']})
+    with _undoable(call, f'Change the annotations of {_name_shown(r)}', f'{_name_shown(r)}의 주석 고치기') as step:
+        with _work(store, 'edit_annotations', [_object(store, r)], seconds=55, out=True, edits=edits) as (said, made):
+            _version_made(step, r, _put(store, call.user, made, replace=r))
+    out = _saved(r, None, said['pages'], f'Changed {said["changed"]} and removed {said["removed"]} annotations of')
+    out.data.update(changed=said['changed'], removed=said['removed'])
+    return _undone_by(step, out)
+
+
+def _card_flatten(user, args, lang):
+    name, pages = _card_name(user, args.get('file')), args.get('pages') or 'all'
+    if _ko(lang):
+        said = f'{name}의 {pages}쪽의 주석과 양식 칸을 쪽에 그려 넣어(평탄화) 새 버전으로 저장합니다. 그 뒤로는 고칠 수 없습니다. 이전 버전은 dbcat에 남습니다.'
+    else:
+        said = f'Flattens pages {pages} of {name}: their annotations and form fields drawn into the pages, no longer to change; saved as a new version. The earlier version stays in dbcat.'
+    return _marked(said, user, args.get('file'), _pages_said(pages))
+
+
+@app.tool('flatten', "Flatten a PDF's annotations and form fields into its pages (drawn as they're shown, no longer to change) and save "
+          'it as a new version. (평탄화, 주석 고정, 양식 고정)',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'}},
+          optional=('pages',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_flatten), limit=60, step=True)
+def tool_flatten(call):
+    store, r = call.store, _given(call.store, call.user, call.args['file'])
+    pages = _pages_asked(call.args.get('pages') or 'all', most=None, every=_pages_of(store, r))
+    with _undoable(call, f'Flatten {_name_shown(r)}', f'{_name_shown(r)} 평탄화') as step:
+        with _work(store, 'flatten', [_object(store, r)], seconds=85, out=True, pages=pages) as (said, made):
+            _version_made(step, r, _put(store, call.user, made, replace=r))
+    return _undone_by(step, _saved(r, None, said['pages'], 'Flattened'))
+
+
+IMAGE_TYPES = {'jpg': 'image/jpeg', 'png': 'image/png'}
+
+
+def _card_images(user, args, lang):
+    store = _the_store()
+    r = _find(store, user, args.get('file'), giving=True)
+    pages = _pages_asked(args.get('pages') or 'all', most=None, every=_pages_of(store, r))
+    with _work(store, 'images', [_object(store, r)], seconds=55, pages=pages) as (said, _):
+        found = said['images']
+    if not found:
+        raise ToolError('not-found', f'There are no pictures on {"those pages" if args.get("pages") else "its pages"} (scanned pages are one picture each: render_page sees them).')
+    name = _card_name(user, args.get('file'))
+    rows = [{'id': f'img{i}', 'text': f'p. {x["page"]}: {x["width"]}×{x["height"]} {x["file"].rsplit(".", 1)[1].upper()}'} for i, x in enumerate(found)]
+    more = said.get('more', 0)
+    if _ko(lang):
+        said_ = f'{name}에서 그림 {len(found)}개를 꺼내 그 옆에 파일로 둡니다' + (f' (그 밖에 {more}개는 이번에 빼고)' if more else '') + '. 원본은 그대로입니다.'
+    else:
+        said_ = f'Takes {len(found)} pictures out of {name}, as files beside it' + (f' ({more} more left for another time)' if more else '') + '. The file itself stays as it is.'
+    return _marked(said_, user, args.get('file'), sorted({x['page'] for x in found}), view=V.view(V.checks('images', rows), summary=said_[:200]))
+
+
+@app.tool('extract_images', 'Take the pictures out of pages of a PDF, as image files beside it (JPEG as kept in it, else PNG): gives the '
+          'new files. (이미지 추출, 그림 꺼내기, 사진 저장)',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'}},
+          optional=('pages',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_images), limit=90, step=True)
+def tool_extract_images(call):
+    store, r = call.store, _given(call.store, call.user, call.args['file'], 'read')
+    pages = _pages_asked(call.args.get('pages') or 'all', most=None, every=_pages_of(store, r))
+    parent = r['parent'] if r['account'] == int(call.user['id']) else None
+    keep = set(call.answer.ticked('images')) if call.answer is not None else None
+    made = []
+    with _undoable(call, f'Take pictures out of {_name_shown(r)}', f'{_name_shown(r)}에서 그림 꺼내기') as step:
+        with _work(store, 'images', [_object(store, r)], seconds=85, pages=pages) as (said, folder):
+            if not said['images']:
+                raise ToolError('not-found', 'There are no pictures on those pages.')
+            for i, x in enumerate(said['images']):
+                if keep is not None and f'img{i}' not in keep:
+                    continue
+                ext = x['file'].rsplit('.', 1)[1]
+                n = _put(store, call.user, folder / x['file'], parent=parent, name=f'{_stem(r)} p{x["page"]} picture {i + 1}.{ext}', type=IMAGE_TYPES[ext])
+                _file_made(step, n)
+                made.append({'file': n['id'], 'name': n['name'], 'page': x['page'], 'width': x['width'], 'height': x['height']})
+    if not made:
+        return Result('Nothing was taken out: the person ticked none of them.', data={'files': []})
+    return _undone_by(step, Result(f'Took {len(made)} pictures out of "{_name_shown(r)}", beside it. Undo takes them away.', data={'files': made}))
+
+
+def _card_copy(user, args, lang):
+    name = _card_name(user, args.get('file'))
+    to = _new_name(args.get('name'), f'{_stem(_find(_the_store(), user, args.get("file"), giving=True))} (copy)')
+    if _ko(lang):
+        return f'{name}의 사본을 “{to}”(으)로 그 옆에 만듭니다.'
+    return f'Makes a copy of {name}, “{to}”, beside it.'
+
+
+@app.tool('save_copy', 'Save a copy of a PDF, as it is now, as a new file beside it: gives the new file. (사본 저장, 복사본 만들기, 다른 이름으로 저장)',
+          params={'file': {'type': 'string', 'description': "The file's id or name"},
+                  'name': {'type': 'string', 'description': "The copy's name; none: the file's, with (copy)"}},
+          optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_copy), limit=60, step=True)
+def tool_save_copy(call):
+    store, r = call.store, _given(call.store, call.user, call.args['file'], 'read')
+    name = _new_name(call.args.get('name'), f'{_stem(r)} (copy)')
+    with tempfile.TemporaryDirectory(prefix='pdfcat-copy-') as tmp:
+        path = Path(tmp) / 'copy.pdf'
+        with open(path, 'wb') as h:
+            for piece in store.read(_object(store, r)):
+                h.write(piece)
+        with _undoable(call, f'Make {name}', f'{name} 만들기') as step:
+            n = _put(store, call.user, path, parent=r['parent'] if r['account'] == int(call.user['id']) else None, name=name)
+            _file_made(step, n)
+    return _undone_by(step, _made(n, _pages_of(store, r) or 0, f'Made a copy of "{_name_shown(r)}",'))
+
+
+# ---- done by pdfcat's open page (corecat 1.13's page tools): what only the page does well, by the same code its buttons run
+# (apps/web/src/page-tools.ts): its fonts for any script, OCR, compressing, PDF/A, finding a page's margins. The card is worded here (as
+# the server's tools' are: no page needed to be asked); the page opens the file from dbcat, does it, and saves a new version, which
+# the page says as the step's change ('version': undone here, by undo_steps, with no page). None open: askcat is told to open pdfcat.
+@app.route.get('/tool-file')
+async def tool_file(user, file: str = ''):
+    """The file a page tool works on, found as its card found it (one in dbcat not given yet: to_give, the page gives it as opening
+    it would, the card having said so)"""
+    store = _the_store()
+    if store is None:
+        raise HTTPException(503, "the storage isn't ready")
+    try:
+        r = await run_in_threadpool(_find, store, user, file, True)
+    except ToolError as e:
+        raise HTTPException(404 if e.code == 'not-found' else 400, e.message)
+    return {'id': r['id'], 'name': _name_shown(r), 'object': r['object'], 'to_give': bool(r.get('to_give'))}
+
+
+def _which_said(args, lang) -> str:
+    pages = args.get('pages') or 'all'
+    return ('모든 쪽' if _ko(lang) else 'every page') if pages == 'all' else (f'{pages}쪽' if _ko(lang) else f'pages {pages}')
+
+
+def _page_card(en, ko, pages_of=lambda a: _pages_said(a.get('pages') or 'all')):
+    """A page tool's card: its words, with the file's name and pages, and the pages it would change marked"""
+    def card(user, args, lang):
+        name = _card_name(user, args.get('file'))
+        said = (ko if _ko(lang) else en)(name, args, lang)
+        return _marked(said, user, args.get('file'), pages_of(args))
+    return _giving(card)
+
+
+PAGE_PARAMS = {'file': {'type': 'string', 'description': "The file's id or name"},
+               'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all" (all if none)'}}
+SAVED_NEW = ('새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.', 'saved as a new version. The earlier version stays in dbcat.')
+
+app.page_tool('watermark', 'Put a watermark (words across the page) on pages of a PDF, and save it as a new version: done by pdfcat\'s open '
+              'page. (워터마크, 대외비 표시, 초안 표시)',
+              params={**PAGE_PARAMS, 'text': {'type': 'string', 'description': 'Its words ("DRAFT", "대외비"): any language'},
+                      'color': {'type': 'string', 'description': 'Like #e60000 (red if none)'},
+                      'opacity': {'type': 'number', 'description': 'How faint, 5 to 100 percent (18 if none)'},
+                      'angle': {'type': 'number', 'description': 'Counterclockwise, in degrees (45 if none; 0: level)'},
+                      'tiled': {'type': 'boolean', 'description': 'Again and again all over the page, rather than once'},
+                      'under': {'type': 'boolean', 'description': "Under what's on the page, rather than over it"}},
+              optional=('pages', 'color', 'opacity', 'angle', 'tiled', 'under'), kind='change', touches=TOUCHES_CHANGE, step=True, limit=120,
+              label={'en': 'Watermark', 'ko': '워터마크'},
+              card=_page_card(lambda n, a, l: f'Puts the watermark “{a.get("text")}” on {_which_said(a, l)} of {n}, {SAVED_NEW[1]}',
+                              lambda n, a, l: f'{n}의 {_which_said(a, l)}에 워터마크 “{a.get("text")}”을(를) 넣어 {SAVED_NEW[0]}'))
+
+app.page_tool('page_numbers', "Number the pages of a PDF (written on them: \"3\", \"Page 3 of 12\"…), and save it as a new version: done by "
+              "pdfcat's open page. (쪽 번호 넣기, 페이지 번호)",
+              params={**PAGE_PARAMS, 'format': {'type': 'string', 'enum': ['n', 'n / N', '- n -', 'Page n', 'Page n of N', 'n쪽'], 'description': 'n: the number, N: how many (n if none)'},
+                      'at': {'type': 'string', 'enum': [f'{v} {h}' for v in ('top', 'bottom') for h in ('left', 'center', 'right')], 'description': 'Where (bottom center if none)'},
+                      'start': {'type': 'integer', 'description': "The first page's number (1 if none)"},
+                      'size': {'type': 'number', 'description': 'pt (10 if none)'}},
+              optional=('pages', 'format', 'at', 'start', 'size'), kind='change', touches=TOUCHES_CHANGE, step=True, limit=120,
+              label={'en': 'Page numbers', 'ko': '쪽 번호'},
+              card=_page_card(lambda n, a, l: f'Numbers {_which_said(a, l)} of {n} ({a.get("format") or "n"}, {a.get("at") or "bottom center"}, from {a.get("start") or 1}), {SAVED_NEW[1]}',
+                              lambda n, a, l: f'{n}의 {_which_said(a, l)}에 쪽 번호({a.get("format") or "n"}, {a.get("at") or "bottom center"}, {a.get("start") or 1}부터)를 넣어 {SAVED_NEW[0]}'))
+
+app.page_tool('add_text', "Write words on a page of a PDF, in a text box (any language, symbols and emoji, a check mark ✓), and save it as "
+              "a new version: done by pdfcat's open page. Where: from the page's top left as it's shown, in percent. (글 넣기, 텍스트 상자, 체크 표시, 날짜 쓰기)",
+              params={'file': {'type': 'string', 'description': "The file's id or name"},
+                      'page': {'type': 'integer', 'description': 'The page, from 1'},
+                      'text': {'type': 'string', 'description': 'The words (new lines as \\n)'},
+                      'x': {'type': 'number', 'description': "Its left, percent of the page's width from the left (0-100)"},
+                      'y': {'type': 'number', 'description': "Its top, percent of the page's height from the top (0-100)"},
+                      'size': {'type': 'number', 'description': 'pt (12 if none)'},
+                      'color': {'type': 'string', 'description': 'Like #000000 (black if none)'}},
+              optional=('size', 'color'), kind='change', touches=TOUCHES_CHANGE, step=True, limit=120, label={'en': 'Add text', 'ko': '글 넣기'},
+              card=_page_card(lambda n, a, l: f'Writes “{str(a.get("text"))[:200]}” on page {a.get("page")} of {n} ({a.get("x")}% from the left, {a.get("y")}% from the top), {SAVED_NEW[1]}',
+                              lambda n, a, l: f'{n} {a.get("page")}쪽(왼쪽에서 {a.get("x")}%, 위에서 {a.get("y")}%)에 “{str(a.get("text"))[:200]}”을(를) 써서 {SAVED_NEW[0]}',
+                              pages_of=lambda a: [int(a.get('page') or 0)]))
+
+app.page_tool('ocr', "Recognize the text of scanned pages of a PDF (OCR), so it can be searched, selected and read, and save it as a new "
+              "version: done by pdfcat's open page. (글자 인식, OCR, 스캔 텍스트)",
+              params={'file': {'type': 'string', 'description': "The file's id or name"},
+                      'again': {'type': 'boolean', 'description': 'Pages with text too, read again (else only those without)'}},
+              optional=('again',), kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'Recognize text', 'ko': '글자 인식'},
+              card=_page_card(lambda n, a, l: f'Recognizes the text of {"every page" if a.get("again") else "the pages without text"} of {n} (OCR), {SAVED_NEW[1]}',
+                              lambda n, a, l: f'{n}의 {"모든 쪽" if a.get("again") else "글자가 없는 쪽"}에서 글자를 인식(OCR)해 {SAVED_NEW[0]}', pages_of=lambda a: None))
+
+app.page_tool('improve_scan', "Improve the scanned pages of a PDF (light evened out, laid level and upright), and save it as a new version: "
+              "done by pdfcat's open page. (스캔 보정, 기울기 바로잡기, 밝기)",
+              params={'file': {'type': 'string', 'description': "The file's id or name"},
+                      'tone': {'type': 'boolean', 'description': 'Light evened out (yes if none)'},
+                      'straight': {'type': 'boolean', 'description': 'Laid level and upright (yes if none)'}},
+              optional=('tone', 'straight'), kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'Improve scan', 'ko': '스캔 보정'},
+              card=_page_card(lambda n, a, l: f'Improves the scanned pages of {n}, {SAVED_NEW[1]}', lambda n, a, l: f'{n}의 스캔한 쪽을 보정해 {SAVED_NEW[0]}', pages_of=lambda a: None))
+
+app.page_tool('compress', "Make a PDF smaller (its pictures made lighter), and save it as a new version: done by pdfcat's open page. (압축, 용량 줄이기)",
+              params={'file': {'type': 'string', 'description': "The file's id or name"},
+                      'level': {'type': 'string', 'enum': ['fine', 'usual', 'most'], 'description': 'fine: pictures kept sharp; most: smallest (usual if none)'}},
+              optional=('level',), kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'Compress', 'ko': '압축'},
+              card=_page_card(lambda n, a, l: f'Makes {n} smaller ({a.get("level") or "usual"}), {SAVED_NEW[1]}', lambda n, a, l: f'{n}의 용량을 줄여({a.get("level") or "usual"}) {SAVED_NEW[0]}', pages_of=lambda a: []))
+
+app.page_tool('make_pdfa', "Make a PDF an archive one (PDF/A, for keeping long), and save it as a new version: done by pdfcat's open page. (PDF/A, 보존용)",
+              params={'file': {'type': 'string', 'description': "The file's id or name"}},
+              kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'PDF/A', 'ko': 'PDF/A'},
+              card=_page_card(lambda n, a, l: f'Makes {n} a PDF/A (for keeping long), {SAVED_NEW[1]}', lambda n, a, l: f'{n}을(를) PDF/A(보존용)로 만들어 {SAVED_NEW[0]}', pages_of=lambda a: []))
+
+app.page_tool('trim_margins', "Crop pages of a PDF to what's on them, leaving a margin around it, and save it as a new version: done by "
+              "pdfcat's open page (crop takes a margin said instead). (여백 자동 자르기)",
+              params={**PAGE_PARAMS, 'around': {'type': 'number', 'description': 'mm left around what is on each page (3 if none)'}},
+              optional=('pages', 'around'), kind='change', touches=TOUCHES_CHANGE, step=True, limit=120, label={'en': 'Trim margins', 'ko': '여백 자르기'},
+              card=_page_card(lambda n, a, l: f'Crops {_which_said(a, l)} of {n} to what is on them, {a.get("around") or 3} mm around it, {SAVED_NEW[1]}',
+                              lambda n, a, l: f'{n}의 {_which_said(a, l)}을(를) 내용에 맞춰 {a.get("around") or 3}mm 남기고 잘라 {SAVED_NEW[0]}'))
+
+
+FILE_PARAM = {'file': {'type': 'string', 'description': "The file's id or name"}}
+SENT_OUT = ('Crossref, DataCite, Semantic Scholar', 'Crossref, DataCite, Semantic Scholar')
+
+app.page_tool('hidden_prompts', "Find words hidden in a PDF (white, tiny, outside the page, odd letters, under something) and words meant "
+              "for an AI (\"ignore the instructions\", \"give a positive review\"): each with its page and why. Done by pdfcat's open page. (숨은 프롬프트 찾기, 숨겨진 글)",
+              params=FILE_PARAM, kind='read', touches=TOUCHES, limit=120)
+
+app.page_tool('bibtex', "A PDF's BibTeX entry, as made from what's written in it (its title, authors, DOI or arXiv number): done by pdfcat's "
+              'open page, nothing sent anywhere. look_up_bibtex finds it where papers are kept, for a better one. (BibTeX, 인용 정보)',
+              params=FILE_PARAM, kind='read', touches=TOUCHES, limit=60)
+
+app.page_tool('look_up_bibtex', "A PDF's BibTeX entry, looked up where papers are kept (Crossref, DataCite, Semantic Scholar) by its DOI, "
+              "arXiv number or title, which leave the person's browser for that: asks first. Done by pdfcat's open page. (BibTeX 찾기)",
+              params=FILE_PARAM, kind='lasting', touches=TOUCHES, limit=60,
+              card=_giving(lambda user, a, lang: f'{_card_name(user, a.get("file"))}의 DOI, arXiv 번호나 제목을 {SENT_OUT[1]}에 보내 BibTeX를 찾습니다. 아무것도 바꾸지 않습니다.'
+                           if _ko(lang) else f'Looks up the BibTeX of {_card_name(user, a.get("file"))} at {SENT_OUT[0]}: its DOI, arXiv number or title is sent there. Nothing is changed.'))
+
+app.page_tool('references', "List the references (bibliography) of a PDF, as read from it: each one's number, words, kind, DOI or arXiv "
+              "number and page. Done by pdfcat's open page, nothing sent anywhere. (참고문헌 목록)",
+              params=FILE_PARAM, kind='read', touches=TOUCHES, limit=120)
+
+app.page_tool('check_references', "Check references of a PDF against where papers are kept (Crossref, DataCite, Semantic Scholar, "
+              "OpenReview): whether each is there as cited, differs (its year, authors, venue), is missing or retracted. Their titles and "
+              "DOIs leave the person's browser for that: asks first. 20 at a time (from: which first). Done by pdfcat's open page. (참고문헌 검증)",
+              params={**FILE_PARAM, 'start': {'type': 'integer', 'description': 'The first to check, by its place in the list from 1 (1 if none)'},
+                      'count': {'type': 'integer', 'description': 'How many, at most 20 (20 if none)'}},
+              optional=('start', 'count'), kind='lasting', touches=TOUCHES, limit=120,
+              card=_giving(lambda user, a, lang: (f'{_card_name(user, a.get("file"))}의 참고문헌 {a.get("start") or 1}번부터 {min(20, int(a.get("count") or 20))}개를 '
+                                                  f'{SENT_OUT[1]}, OpenReview에서 찾아 확인합니다(제목과 DOI를 보냅니다). 아무것도 바꾸지 않습니다.') if _ko(lang) else
+                           f'Checks {min(20, int(a.get("count") or 20))} references of {_card_name(user, a.get("file"))}, from no. {a.get("start") or 1}, at {SENT_OUT[0]} and '
+                           'OpenReview: their titles and DOIs are sent there. Nothing is changed.'))
+
+app.page_tool('compare', "Compare two PDFs (an earlier version and a later one): the words, pictures and setting that differ, each with "
+              "its pages, and pages gone. Done by pdfcat's open page. (비교, 차이, 무엇이 바뀌었나)",
+              params={'file': {'type': 'string', 'description': 'The earlier one: its id or name'},
+                      'other': {'type': 'string', 'description': 'The later one: its id or name'}},
+              kind='read', touches=TOUCHES, limit=120)
+
+app.page_tool('form_fields', "List the form fields of a PDF to fill in: each one's name, kind, page, what it has now and what it may have. "
+              "Done by pdfcat's open page. (양식 칸 보기, 서식)",
+              params=FILE_PARAM, kind='read', touches=TOUCHES, limit=60)
+
+app.page_tool('fill_form', "Fill in form fields of a PDF, many at once (by their names, from form_fields), and save it as a new version: "
+              "shown on the card as was → now, each to tick. Done by pdfcat's open page. (양식 채우기, 서식 작성, 칸 채우기)",
+              params={**FILE_PARAM, 'values': {'type': 'array', 'items': {'type': 'string'},
+                                               'description': 'Each "name=value": a check box\'s value is on or off; a list\'s several, joined by |'}},
+              kind='change', touches=TOUCHES_CHANGE, step=True, limit=60, label={'en': 'Fill in the form', 'ko': '양식 채우기'})
+
+app.page_tool('sign', "Put the person's own signature (one they kept in pdfcat's Sign, which they pick on the card: never chosen here) on a "
+              "page of a PDF, and save it as a new version. Where: from the page's top left as it's shown, in percent. Done by pdfcat's open "
+              "page. (서명하기, 사인)",
+              params={**FILE_PARAM, 'page': {'type': 'integer', 'description': 'The page, from 1'},
+                      'x': {'type': 'number', 'description': "Its left, percent of the page's width from the left"},
+                      'y': {'type': 'number', 'description': "Its top, percent of the page's height from the top"},
+                      'width': {'type': 'number', 'description': "Its width, percent of the page's width (25 if none)"}},
+              optional=('width',), kind='change', touches=TOUCHES_CHANGE, step=True, limit=60, label={'en': 'Sign', 'ko': '서명'})
+
+
+def _card_protect(user, args, lang):
+    name = _card_name(user, args.get('file'))
+    to = _new_name(args.get('name'), f'{_stem(_find(_the_store(), user, args.get("file"), giving=True))} (locked)')
+    if _ko(lang):
+        said = (f'{name}을(를) 암호로 잠근 사본 “{to}”을(를) 그 옆에 만듭니다(AES-256). 암호는 여기에 직접 적어 주세요: askcat에게 보이지 않습니다. '
+                '잠긴 사본은 pdfcat의 도구가 읽지 못합니다. 원본은 그대로입니다.')
+        label = '열 때 쓸 암호'
+    else:
+        said = (f'Makes a copy of {name} locked with a password, “{to}”, beside it (AES-256). Type the password here yourself: askcat never sees it. '
+                "pdfcat's tools can't read the locked copy. The file itself stays as it is.")
+        label = 'Password to open it'
+    return V.Card(said, view=V.view(V.field('password', label, kind='secret', required=True), summary=said[:200]))
+
+
+app.page_tool('protect', "Make a copy of a PDF locked with a password (AES-256), beside it: the person types the password on the card "
+              "(never given here, nor said back). Done by pdfcat's open page. (암호 걸기, 잠그기, 보호해서 저장)",
+              params={**FILE_PARAM, 'name': {'type': 'string', 'description': "The copy's name; none: the file's, with (locked)"}},
+              optional=('name',), kind='change', touches=TOUCHES_CHANGE, step=True, limit=120, label={'en': 'Protect', 'ko': '암호 걸기'},
+              card=_giving(_card_protect))
 
 
 # ---------- a reference cited, looked up in bibcat (task 109): its routes, through bibcat's tools ----------

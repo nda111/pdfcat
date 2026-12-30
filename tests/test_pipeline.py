@@ -8,7 +8,7 @@ with editor() as ed:
     page, picker, dialog, shot, names = ed.use('page picker dialog shot names')
     page.add_init_script('delete window.showDirectoryPicker'); page.evaluate('delete window.showDirectoryPicker')
     run, steps, result = dialog.get_by_role('button', name='실행', exact=True), dialog.locator('[data-step]'), dialog.locator('[data-result]'); more = dialog.locator('[data-pipeline-files]')
-    add = lambda kind: (dialog.locator(f'[data-add="{kind}"]').click(), page.wait_for_timeout(450)); box = lambda name: dialog.get_by_role('textbox', name=name, exact=True); number = lambda name: dialog.get_by_role('spinbutton', name=name, exact=True); ports = lambda i: steps.nth(i).locator('[data-ports]').first.locator('.sr-only').all_inner_texts(); wrong = lambda i: steps.nth(i).get_attribute('data-problem')
+    add = lambda kind: (dialog.locator(f'[data-add="{kind}"]').click(), page.wait_for_timeout(450)); box = lambda name: dialog.get_by_role('textbox', name=name, exact=True); number = lambda name: dialog.get_by_role('spinbutton', name=name, exact=True); ports = lambda i: steps.nth(i).locator('[data-ports]').first.evaluate("p => [...p.children].filter((e) => e.tagName === 'SPAN').map((e) => (e.querySelector('.sr-only') || e).textContent)"); wrong = lambda i: steps.nth(i).get_attribute('data-problem')
     def choose(label, value): dialog.get_by_role('button', name=label, exact=True).last.click(); page.get_by_role('menuitemradio', name=value, exact=True).click(); page.wait_for_timeout(250)
     def only(*which): [dialog.get_by_role('checkbox', name=n, exact=True).set_checked(n in which) for n in ('a.pdf', 'b.pdf')]
     def done():

@@ -5,6 +5,7 @@ allowed, calls pdfcat's own change tools through core.tools.call, as askcat does
 - something here unsaved: asked; kept, the document stays as it is here; taken, askcat's version is in, and Undo has the other back
 - suggested highlights: askcat's answer (JSON, not quite right) read, each passage found on its page and shown in askcat's colour,
   one left out, the rest kept as pdfcat's own highlights in one step (Undo takes them all away)
+- the command window: about the PDF in front, its card's pages marked in the page, allowed: followed here
 - a PDF that isn't in My files: the box says askcat can't change it
 Made-up files only. Build first (npm run build), then: uv run python tests/test_ask_changes.py"""
 import hashlib, json, os, re, pathlib, socket, subprocess, tempfile, time, http.server, threading, functools
@@ -62,7 +63,8 @@ class StandIn:
     def state(self, user, app, run, after, tafter):
         r = runs[run]
         if r['now'] == 'card':
-            return {{'at': after, 'text': '', 'done': False, 'card': {{'id': 'k' + run, 'tool': r['plan']['tool'], 'text': self.core.tools.card(user, 'pdfcat', r['plan']['tool'], r['plan']['args'])}}}}
+            cv = self.core.tools.card_view(user, 'pdfcat', r['plan']['tool'], r['plan']['args'])
+            return {{'at': after, 'text': '', 'done': False, 'card': {{'id': 'k' + run, 'app': 'pdfcat', 'tool': r['plan']['tool'], 'args': r['plan']['args'], 'text': cv['text'], 'marks': cv['marks']}}}}
         if r['now'] == 'working': return {{'at': after, 'text': '', 'done': False, 'doing': {{'tool': r['plan']['tool']}}}}
         return {{'at': after, 'text': r['plan']['say'][after:], 'done': True}}
     def stop(self, user, app, run): runs[run]['now'] = 'done'
@@ -142,7 +144,7 @@ try:
         expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000)
         page.click('#shelf-empty'); drive = page.locator('#drive'); expect(drive).to_be_visible()
         drive.get_by_text('tale.pdf').dblclick(); expect(drive).to_have_count(0); pages = page.locator('[data-page]'); expect(pages).to_have_count(3, timeout=15_000); page.wait_for_timeout(1000)
-        tool, unsaved = page.get_by_role('button', name='askcat에게 묻기'), page.get_by_role('img', name='저장 안 됨')
+        tool, unsaved = page.get_by_role('button', name='askcat에게 묻기', exact=True), page.get_by_role('img', name='저장 안 됨')
         done = page.get_by_role('button', name='완료')
         box = page.locator('[data-ask-popover]')
         def asked_by_box(n, words):
@@ -197,9 +199,24 @@ try:
         bar.locator('[data-suggest-keep]').click(); expect(bar).to_have_count(0); expect(card).to_have_count(0); expect(page.get_by_text('형광펜 2개를 더했습니다')).to_be_visible()
         expect(highlights).to_have_count(2); expect(ideas).to_have_count(0)
         done.click(); pages.first.click(); page.keyboard.press('Control+z'); expect(highlights).to_have_count(0)
+        # the command window (corecat 1.13): askcat's cat, about the PDF in front (a scope part: its id, not its contents); a change's
+        # card grows out of its bubble, the pages it would change marked where they are meanwhile; allowed, the PDF here follows
+        plan('rotate', file=node, pages='1', degrees='180')
+        page.locator('[data-command-cat]').click(); cw = page.locator('[data-command-box]'); expect(cw).to_be_visible()
+        expect(cw.locator('[data-command-scope=doc]')).to_contain_text('tale.pdf'); cw.locator('[data-command-field]').fill('Turn the first page over'); page.keyboard.press('Enter')
+        cc = page.locator('[data-command-card]'); expect(cc).to_be_visible(timeout=15_000); expect(cc).to_contain_text('"tale.pdf"'); expect(cw).to_have_count(0)
+        scope = [c for c in seen()['asked'][-1]['context'] if c['kind'] == 'scope']
+        assert len(scope) == 1 and scope[0]['of'] == 'place' and scope[0]['items'] == [{'id': node, 'label': 'tale.pdf'}] and node in scope[0].get('ref', ''), scope
+        outline = lambda i: pages.nth(i).evaluate('e => getComputedStyle(e).outlineStyle')
+        assert outline(0) == 'solid' and outline(1) != 'solid', (outline(0), outline(1)); shot(page, 'ask-command-card')
+        cc.locator('[data-ask-allow]').click(); expect(cc).to_have_count(0)
+        expect(changed).to_be_visible(timeout=15_000); page.click('#ask-changed-take'); expect(pages).to_have_count(1, timeout=15_000); assert versions() == 4
+        assert outline(0) != 'solid', 'the marks gone with the card'
+        # (the stand-in says what was done in words, without its step: the window opens with them, as for any answer; closed)
+        expect(cw.locator('[data-command-answer]')).to_contain_text('Turned pages 1', timeout=15_000); page.keyboard.press('Escape'); expect(cw).to_have_count(0)
         # a PDF that isn't in My files: askcat can't change it, and the box says so; nothing of the file named
         f = pathlib.Path(tempfile.mkdtemp()) / 'local.pdf'; f.write_bytes(tale()); picker.set_input_files(str(f)); page.wait_for_timeout(1500)
-        asked_by_box(1, 'Delete page 2'); expect(box.locator('[data-ask-no-changes]')).to_have_text('이 PDF는 내 파일에 있어야 askcat이 바꿀 수 있습니다.'); expect(box.locator('[data-ask-chip=file]')).to_have_count(0)
+        asked_by_box(1, 'Delete page 2'); expect(box.locator('[data-ask-no-changes]')).to_have_text('이 PDF는 dbcat에 있어야 askcat이 바꿀 수 있습니다.'); expect(box.locator('[data-ask-chip=file]')).to_have_count(0)
         assert not any(c['kind'] == 'file' for c in seen()['asked'][-1]['context'])
         ed.problems[:] = [m for m in ed.problems if not m.startswith('Failed to load resource: the server responded with a status of 404')]
     print('all passed')

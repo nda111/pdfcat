@@ -87,7 +87,41 @@ with editor() as ed:
     assert middle[0] < middle[1] and middle[0] < middle[2], ('its red turned towards cyan', middle)
     assert min(corner) > 245, ('outside the ellipse, the page', corner)
 
-    # Opened again: it's there, as it was shown
-    picker.set_input_files([file('그림 다시.pdf', made)]); page.wait_for_timeout(1500)
-    expect(page.locator('[data-preview]').first).to_be_visible(); shot(page, 'picture-reopened')
+    # (what it was made from is kept with it, whole, with how it was changed)
+    original = stamp['/PdfcatPicture'].get_object(); assert (original['/Width'], original['/Height']) == (240, 120), (original['/Width'], original['/Height'])
+
+    def reopened(name, data):
+        """The file opened again, in Markup, its picture picked"""
+        ed.esc(); ed.esc(); ed.esc()
+        picker.set_input_files([file(name, data)]); page.wait_for_timeout(1500)
+        doc = page.locator('[data-preview]').first; expect(doc).to_be_visible()
+        page.keyboard.press('h'); expect(bar).to_be_visible(); page.wait_for_timeout(800)
+        return doc
+
+    # Opened again: it's there, and it's changed again from what it was made from, as it was changed: the colours, the crop and the shape
+    doc = reopened('그림 다시.pdf', made); shot(page, 'picture-reopened')
+    rect_px = lambda: doc.locator('canvas').first.bounding_box()
+    box = rect_px(); px = lambda x, y: (box['x'] + x / 400 * box['width'], box['y'] + y / 500 * box['height'])
+    page.mouse.click(*px(cx, cy)); page.wait_for_timeout(400)
+    expect(edits).to_be_visible()
+    edits.get_by_role('button', name='색 조정').click(); expect(panel).to_be_visible()
+    expect(panel.get_by_role('slider', name='밝기')).to_have_value('10'); expect(panel.get_by_role('slider', name='대비')).to_have_value('30'); expect(panel.get_by_role('slider', name='색조')).to_have_value('180')
+    expect(panel.locator('[data-tone-curve] [data-curve-point]')).to_have_count(3)
+    page.keyboard.press('Escape'); expect(panel).to_have_count(0)
+    hit(doc.locator('[data-markup=picture]').first); expect(edits).to_be_visible()
+    edits.get_by_role('button', name='자르기와 모양').click(); expect(dialog).to_be_visible(); page.wait_for_timeout(400)
+    expect(dialog.get_by_role('radio', name='타원')).to_be_checked()
+    # (the whole picture again, from what it was made from)
+    dialog.get_by_role('button', name='이미지 전체').click(); dialog.get_by_role('button', name='자르기', exact=True).click(); expect(dialog).to_have_count(0); page.wait_for_timeout(500)
+    again = save(); r = PdfReader(io.BytesIO(again), strict=True); stamps = [a.get_object() for a in r.pages[0].get('/Annots', []) if a.get_object()['/Subtype'] == '/Stamp']
+    assert len(stamps) == 1, len(stamps)
+    im = stamps[0]['/AP']['/N']['/Resources']['/XObject']['/Im'].get_object(); assert (im['/Width'], im['/Height']) == (240, 120), ('whole again', im['/Width'], im['/Height'])
+
+    # One saved before (or changed elsewhere since), without what it was made from: it's picked and changed from the image it is
+    w = PdfWriter(clone_from=io.BytesIO(made)); a = [x.get_object() for x in w.pages[0]['/Annots'] if x.get_object()['/Subtype'] == '/Stamp'][0]
+    del a['/PdfcatPicture']; del a['/PdfcatMark']; out = io.BytesIO(); w.write(out)
+    doc = reopened('그림 예전.pdf', out.getvalue()); box = rect_px()
+    page.mouse.click(*px(cx, cy)); page.wait_for_timeout(400); expect(edits).to_be_visible()
+    edits.get_by_role('button', name='색 조정').click(); expect(panel.get_by_role('slider', name='밝기')).to_have_value('0'); page.keyboard.press('Escape')
+    picked = doc.locator('[data-markup=picture]').first.bounding_box(); assert abs(picked['width'] - box['width'] * (rect[2] - rect[0] - 2) / 400) < 4, ('where it was, as big', picked, box)
 print('all passed')

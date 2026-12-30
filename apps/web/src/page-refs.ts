@@ -1,5 +1,5 @@
 // Pages an answer of askcat's names ("p. 7", "pages 3–5", "7쪽", "3~5페이지"), to be gone to with a click: corecat's Markdown draws
-// the spans found as buttons (AskBox's `refs`, AskPanel.tsx), in plain text only, never in code or maths.
+// the spans found as buttons (the command window's `refs`, Command.tsx), in plain text only, never in code or maths.
 export type Named = { start: number; end: number; page: number }
 
 const EN = /\b(?:pp?\.|pages?|Pages?|P\.)\s*(\d{1,4})(?:\s*[–—-]\s*(\d{1,4}))?/g

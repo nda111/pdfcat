@@ -107,8 +107,9 @@ try:
         # the PDF opened from My files
         page.click('#shelf-empty'); drive = page.locator('#drive'); expect(drive).to_be_visible()
         drive.get_by_text('tale.pdf').dblclick(); expect(drive).to_have_count(0); expect(page.locator('[data-page]').first).to_be_visible(timeout=15_000); page.wait_for_timeout(1000)
-        tool = page.get_by_role('button', name='askcat에게 묻기')
+        tool = page.get_by_role('button', name='askcat에게 묻기', exact=True)
         expect(tool).to_be_visible(timeout=15_000)
+        assert tool.get_attribute('title') == 'askcat에게 묻기' and not page.locator('[title*="undefined"]').count(), 'no shortcut: no brackets'
         assert 'rgb(74, 114, 216)' in tool.locator('svg').first.evaluate('e => getComputedStyle(e).color'), 'the mark in askcat ink'
         # a box drawn over the first line: askcat's box by it, a picture of that part and its words
         tool.click(); expect(page.locator('[data-ask-bar]')).to_be_visible()
@@ -150,7 +151,7 @@ try:
         v = pop.value; v.wait_for_load_state('load')
         words = v.locator('[data-text] span', has_text='Whiskers grow at night').first; expect(words).to_be_attached(timeout=20_000)
         words.evaluate('e => { const r = document.createRange(); r.selectNodeContents(e); getSelection().removeAllRanges(); getSelection().addRange(r) }')
-        v.get_by_role('button', name='askcat에게 묻기').click(); vbox = v.locator('[data-ask-popover]'); expect(vbox).to_be_visible(timeout=15_000)
+        v.get_by_role('button', name='askcat에게 묻기', exact=True).click(); vbox = v.locator('[data-ask-popover]'); expect(vbox).to_be_visible(timeout=15_000)
         expect(vbox.locator('[data-ask-chip=text]')).to_contain_text('1쪽 선택한 텍스트'); v.wait_for_timeout(600); assert vbox.bounding_box()['y'] >= words.bounding_box()['y'] + words.bounding_box()['height'], (vbox.bounding_box(), words.bounding_box()); expect(vbox.locator('[data-ask-chip=picture]')).to_have_count(0)
         vbox.locator('[data-ask-field]').fill('Why?'); v.keyboard.press('Enter'); expect(vbox.locator('[data-ask-answer] strong')).to_be_visible(timeout=15_000)
         asked = seen()['asked'][-1]; assert [p['kind'] for p in asked['context']] == ['text', 'file'] and asked['context'][0]['text'].strip() == 'Whiskers grow at night' and asked['context'][1]['pages'] == [1], asked  # (the PDF itself named too: task 109)

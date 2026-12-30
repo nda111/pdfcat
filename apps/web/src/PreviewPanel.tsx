@@ -314,10 +314,11 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
               {suggesting.card}
             </CrossFade>
             {layout === 'view' && <Jobs />}
-            {<footer className={cn('bg-card text-muted-foreground grid h-9 shrink-0 items-center gap-3 border-t px-3 text-xs', compact && width < 600 ? 'grid-cols-[0_auto_minmax(0,1fr)] gap-2' : 'grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]')}>
+            {<footer className={cn('bg-card text-muted-foreground grid h-9 shrink-0 items-center gap-3 border-t px-3 text-xs', compact && width < 600 ? 'grid-cols-[0_auto_minmax(0,1fr)] gap-2' : 'grid-cols-[minmax(0,1fr)_auto_minmax(min-content,1fr)]')}>
               <div className="flex min-w-0 items-center gap-3 overflow-hidden">{(!compact || width >= 600) && reading?.foot}</div>
-              <div>{reading?.middle}</div>
-              {<ZoomControl zoom={zoom} {...PREVIEW_ZOOM} label={t('previewSize')} text={{ zoom: t('zoom'), reset: t('zoomReset') }} className={cn('justify-self-end', compact && 'w-full min-w-0 justify-end')} onChange={setZoom} />}
+              <div data-foot-middle>{reading?.middle}</div>
+              {/* (as wide as its column, its slider shorter when that's narrow: never over what's in the middle) */}
+              {<ZoomControl zoom={zoom} {...PREVIEW_ZOOM} label={t('previewSize')} text={{ zoom: t('zoom'), reset: t('zoomReset') }} className="w-full min-w-0 justify-end justify-self-end" onChange={setZoom} />}
             </footer>}
           </>
         )}

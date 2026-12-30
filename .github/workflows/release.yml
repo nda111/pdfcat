@@ -64,6 +64,9 @@ jobs:
         if: env.PUBLISH == 'true' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload "${GITHUB_REF_NAME}" apps/extension/.output/*-chrome.zip dist/*.whl --clobber \
-            || gh release create "${GITHUB_REF_NAME}" apps/extension/.output/*-chrome.zip dist/*.whl --title "pdfcat ${GITHUB_REF_NAME}" --notes-file notes.md
+          TAG: ${{ github.ref_name }}
+        # (a release that has the wheel already, put there from the local stage before the tag (2.4.0 on: a draft, published after),
+        # keeps it: hubcat locks that wheel's sha256, and its suite ran on those bytes. This build's wheel is then only compared with
+        # it, by what it holds (RECORD and WHEEL left out): the job fails if they differ, or if none of this build's files is on it. A file
+        # the release hasn't (the store zip, when the extension isn't released) is left off)
+        run: bash .github/release-files.sh "$TAG" "pdfcat $TAG" notes.md apps/extension/.output/*-chrome.zip dist/*.whl

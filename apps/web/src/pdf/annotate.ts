@@ -32,7 +32,10 @@ export function forgetNames(context: PDFContext) {
 export const OWN = 'PdfcatMark'
 export type Own = { mark: Markup; /** what its date was */ date: string; /** where the page's corner, and those to its right and below, were */ place: (readonly [number, number])[]; rotate: number }
 
-const STALE = ['RC', 'DS', 'BE', 'LE', 'IC', 'RD', 'QuadPoints', 'Vertices', 'Path', 'L', 'InkList', 'Border', 'BS', 'Rotate', 'AS', 'Q', 'C', OWN]
+/** A picture's own, before its colours were changed or it was cut: an image of it, for it to be changed again from that */
+export const ORIGINAL = 'PdfcatPicture'
+
+const STALE = [ORIGINAL, 'RC', 'DS', 'BE', 'LE', 'IC', 'RD', 'QuadPoints', 'Vertices', 'Path', 'L', 'InkList', 'Border', 'BS', 'Rotate', 'AS', 'Q', 'C', OWN]
 
 /** Gives the form's fields among them, and what they're called. `without`: annotations it has that are changed (they're among the markups) or taken away */
 export function annotate(context: PDFContext, catalog: PDFDict, page: PDFDict, markups: Markup[], without: readonly string[], { at, size, rotate, ref }: OnPage, written: Written, writer: ReturnType<typeof textWriter>, images: PDFRef[]) {
@@ -155,6 +158,9 @@ export function annotate(context: PDFContext, catalog: PDFDict, page: PDFDict, m
       const [x, y, w, h] = [m.box.left * size.width, m.box.top * size.height, m.box.width * size.width, m.box.height * size.height], corners: Point[] = [[x, y + h], [x + w, y + h], [x + w, y], [x, y]], [o, e, , u] = [0, 1, 2, 3].map((i) => pt(corners[(i + m.way) % 4]!)) as [readonly [number, number], readonly [number, number], unknown, readonly [number, number]]
       code = `${[e[0] - o[0], e[1] - o[1], u[0] - o[0], u[1] - o[1], o[0], o[1]].map(n).join(' ')} cm /Im Do`
       resources.XObject = { Im: images[written.stamps[m.id]!]! }
+      // (and what it was made from, with how: for it to be changed again as it was here, not from what was made of it)
+      fields[ORIGINAL] = images[written.originals[m.id] ?? written.stamps[m.id]!]!
+      own = true
     }
     if (m.kind === 'note') {
       // (its sign is as big whichever way the page is turned)
@@ -166,7 +172,7 @@ export function annotate(context: PDFContext, catalog: PDFDict, page: PDFDict, m
       Type: 'XObject', Subtype: 'Form', BBox: frame, Resources: { ...resources, ExtGState: { GS: { Type: 'ExtGState', CA: m.opacity, ca: m.opacity, ...(m.kind === 'highlight' ? { BM: 'Multiply' } : {}) } } } as never, ...(m.kind === 'highlight' ? { Group: { S: 'Transparency' } } : {}),
     } as never))
     const place = m.kind === 'note' ? noteRect(pt([b.x + b.w / 2, b.y + b.h / 2])) : rect, date = PDFString.fromDate(new Date(m.time))
-    if (own) fields[OWN] = PDFHexString.fromText(JSON.stringify({ mark: { ...m, annot: undefined }, date: date.asString(), place: [at(0, 0), at(1, 0), at(0, 1)], rotate } satisfies Own))
+    if (own) fields[OWN] = PDFHexString.fromText(JSON.stringify({ mark: { ...m, annot: undefined, ...(m.kind === 'picture' && { picture: { ...m.picture, blob: undefined } }) } as Markup, date: date.asString(), place: [at(0, 0), at(1, 0), at(0, 1)], rotate } satisfies Own))
     const all = context.obj({
       Type: 'Annot', Subtype: subtype, Rect: place.map((v) => Math.round(v * 1000) / 1000), CA: m.opacity, F: m.kind === 'note' ? 28 : 4, P: ref, M: date, AP: { N: look }, ...(m.kind === 'text' ? { Rotate: (((rotate + 90 * m.turn) % 360) + 360) % 360 } : {}), ...fields,
     } as never) as unknown as PDFDict

@@ -53,8 +53,8 @@ wheels = [
 
 [[package]]
 name = "corecat-server"
-version = "1.8.0"
-source = { url = "https://github.com/nda111/corecat/releases/download/v1.8.0/corecat_server-1.8.0-py3-none-any.whl" }
+version = "1.13.0.dev4+gc079c1b.dc59077e"
+source = { path = "/home/airlab/.cache/csw-studio/stage/corecat/v1.13-dev/corecat_server-1.13.0.dev4+gc079c1b.dc59077e-py3-none-any.whl" }
 dependencies = [
     { name = "fastapi" },
     { name = "packaging" },
@@ -67,7 +67,7 @@ dependencies = [
     { name = "zeroconf" },
 ]
 wheels = [
-    { url = "https://github.com/nda111/corecat/releases/download/v1.8.0/corecat_server-1.8.0-py3-none-any.whl", hash = "sha256:5bdf9ac87aca7743bd47c5b6b8dad8af2f7f50a4567ac56b750b4caf5e639a2b" },
+    { filename = "corecat_server-1.13.0.dev4+gc079c1b.dc59077e-py3-none-any.whl", hash = "sha256:76b08783e0a5233372a38866e7b870df55397c28252bf12c95368a1f224e735a" },
 ]
 
 [package.metadata]
@@ -312,7 +312,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "corecat-server", url = "https://github.com/nda111/corecat/releases/download/v1.8.0/corecat_server-1.8.0-py3-none-any.whl" },
+    { name = "corecat-server", path = "/home/airlab/.cache/csw-studio/stage/corecat/v1.13-dev/corecat_server-1.13.0.dev4+gc079c1b.dc59077e-py3-none-any.whl" },
     { name = "httpx" },
     { name = "nodejs-wheel", specifier = ">=24,<25" },
     { name = "pdfcat-server", editable = "apps/plugin" },
@@ -328,7 +328,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "corecat-server", url = "https://github.com/nda111/corecat/releases/download/v1.8.0/corecat_server-1.8.0-py3-none-any.whl" }]
+requires-dist = [{ name = "corecat-server", path = "../../../.cache/csw-studio/stage/corecat/v1.13-dev/corecat_server-1.13.0.dev4+gc079c1b.dc59077e-py3-none-any.whl" }]
 
 [[package]]
 name = "pillow"

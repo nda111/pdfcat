@@ -110,7 +110,7 @@ try:
         page.click('#shelf-empty'); drive = page.locator('#drive'); expect(drive).to_be_visible()
         drive.get_by_text('tale.pdf').dblclick(); expect(drive).to_have_count(0); expect(page.locator('[data-page]').first).to_be_visible(timeout=15_000); page.wait_for_timeout(1000)
         # the Ask tool's bar: Translate, the page in sight (page 1), into Korean, in a panel at the right
-        tool = page.get_by_role('button', name='askcat에게 묻기'); expect(tool).to_be_visible(timeout=15_000); tool.click()
+        tool = page.get_by_role('button', name='askcat에게 묻기', exact=True); expect(tool).to_be_visible(timeout=15_000); tool.click()
         bar = page.locator('[data-ask-bar]'); expect(bar).to_be_visible(); bar.locator('[data-translate-button]').click()
         panel = page.locator('[data-translation=page]'); expect(panel).to_be_visible(timeout=15_000)
         expect(panel.locator('[data-translation-text] strong')).to_have_text('밤에 자랍니다', timeout=15_000); expect(panel.locator('[data-translation-text] li')).to_have_count(2)

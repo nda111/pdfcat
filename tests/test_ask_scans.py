@@ -108,7 +108,7 @@ try:
         expect(account).to_have_attribute('aria-label', 'boss', timeout=15_000)
         page.click('#shelf-empty'); drive = page.locator('#drive'); expect(drive).to_be_visible()
         drive.get_by_text('ledger.pdf').dblclick(); expect(drive).to_have_count(0); expect(page.locator('[data-page]').first).to_be_visible(timeout=15_000); page.wait_for_timeout(1000)
-        tool = page.get_by_role('button', name='askcat에게 묻기'); expect(tool).to_be_visible(timeout=15_000); tool.click(); expect(page.locator('[data-ask-bar]')).to_be_visible()
+        tool = page.get_by_role('button', name='askcat에게 묻기', exact=True); expect(tool).to_be_visible(timeout=15_000); tool.click(); expect(page.locator('[data-ask-bar]')).to_be_visible()
         layer = page.locator('[data-ask-layer]').first; expect(layer).to_be_visible(); page.wait_for_timeout(700); b = layer.bounding_box()
         page.mouse.move(b['x'] + b['width'] * 0.1, b['y'] + b['height'] * 0.15); page.mouse.down(); page.mouse.move(b['x'] + b['width'] * 0.9, b['y'] + b['height'] * 0.4, steps=6); page.mouse.up()
         box = page.locator('[data-ask-popover]'); expect(box).to_be_visible(timeout=15_000)

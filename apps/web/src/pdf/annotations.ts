@@ -1,9 +1,9 @@
 // The annotations a file has, as what's marked up here: to be moved, changed and taken away like those made here. What this app can't
 // draw as it is (a stamp, a cloud) can only be taken away. A form's fields are among them too, those for text to be changed; links aren't.
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRef, PDFString, type PDFObject } from '@cantoo/pdf-lib'
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, PDFRef, PDFString, type PDFObject } from '@cantoo/pdf-lib'
 import { around, mapped, NOTE, type Box, type Markup, type Point } from '../markup'
 import { shapeIn, type Contour } from '../shapes'
-import { nameOf, OWN, type Own } from './annotate'
+import { nameOf, ORIGINAL, OWN, type Own } from './annotate'
 import { fullName, inherited, stateText } from './form-fields'
 import { placeOn } from './arrange'
 
@@ -16,7 +16,7 @@ const hex = (v: number[]) => `#${v.map((c) => Math.round(Math.max(0, Math.min(1,
 
 /** Each page's, by its index */
 export async function readAnnotations(file: ArrayBuffer): Promise<Map<number, Markup[]>> {
-  const doc = await PDFDocument.load(file, { updateMetadata: false }), found = new Map<number, Markup[]>()
+  const doc = await PDFDocument.load(file, { updateMetadata: false }), found = new Map<number, Markup[]>(), pictures: Promise<void>[] = []
   doc.getPages().forEach(({ node }, index) => {
     const list = node.lookup(N('Annots'))
     if (!(list instanceof PDFArray)) return
@@ -31,12 +31,59 @@ export async function readAnnotations(file: ArrayBuffer): Promise<Map<number, Ma
       if (!(a instanceof PDFDict)) continue
       try {
         const mark = read(a, nameOf(ref as PDFRef), part, size, rotate)
-        if (mark) marks.push(mark)
+        if (!mark) continue
+        marks.push(mark)
+        // (a picture's image is read as it is in the file, after the rest)
+        if (mark.kind === 'picture') pictures.push(pictureIn(a).then((made) => {
+          if (made) mark.picture = { ...mark.picture, ...made }
+          else marks.splice(marks.indexOf(mark), 1, { id: mark.id, annot: mark.annot, kind: 'other', box: mark.box, color: '#000000', opacity: mark.opacity, time: mark.time })
+        }))
       } catch { /* not as it should be: it's left alone */ }
     }
     if (marks.length) found.set(index, marks)
   })
+  await Promise.all(pictures)
   return found
+}
+
+/** A picture this app put on a page: what it was made from if that's there, else the image it is (as a file the browser shows) */
+async function pictureIn(a: PDFDict): Promise<{ blob: Blob; width: number; height: number } | null> {
+  const original = a.lookup(N(ORIGINAL)), ap = a.lookup(N('AP')), look = ap instanceof PDFDict ? ap.lookup(N('N')) : undefined
+  const resources = look instanceof PDFRawStream ? look.dict.lookup(N('Resources')) : undefined, xobjects = resources instanceof PDFDict ? resources.lookup(N('XObject')) : undefined
+  for (const image of [original, xobjects instanceof PDFDict ? xobjects.lookup(N('Im')) : undefined]) {
+    const made = image instanceof PDFRawStream ? await fileOf(image).catch(() => null) : null
+    if (made) return made
+  }
+  return null
+}
+
+/** An image of a file as a file again: a JPEG as it is, one of RGB or grey (with what shows through, or not) as a PNG */
+async function fileOf(image: PDFRawStream): Promise<{ blob: Blob; width: number; height: number } | null> {
+  const get = (key: string, from = image.dict) => from.lookup(N(key)), num = (o?: PDFObject) => (o instanceof PDFNumber ? o.asNumber() : 0)
+  const filter = get('Filter'), filters = filter instanceof PDFArray ? filter.asArray().map((_, i) => filter.lookup(i)) : filter ? [filter] : [], width = num(get('Width')), height = num(get('Height'))
+  const names = filters.map((f) => (f instanceof PDFName ? f.decodeText() : '')), mask = get('SMask')
+  if (!width || !height || get('Subtype') !== N('Image')) return null
+  if (names.length === 1 && names[0] === 'DCTDecode' && !mask) return { blob: new Blob([image.contents.slice()], { type: 'image/jpeg' }), width, height }
+  const channels = (stream: PDFRawStream) => {
+    const space = get('ColorSpace', stream.dict), count = space === N('DeviceRGB') ? 3 : space === N('DeviceGray') ? 1 : 0, parms = get('DecodeParms', stream.dict)
+    if (!count || num(get('BitsPerComponent', stream.dict)) !== 8 || parms || num(get('Width', stream.dict)) !== width || num(get('Height', stream.dict)) !== height) return null
+    const v = (get('Filter', stream.dict) ? decodePDFRawStream(stream).decode() : stream.contents)
+    return v.length >= width * height * count ? { v, count } : null
+  }
+  if (!names.every((f) => f === 'FlateDecode') || names.length > 1) return null
+  const colour = channels(image), alpha = mask instanceof PDFRawStream ? channels(mask) : null
+  if (!colour || (mask && alpha?.count !== 1)) return null
+  const pixels = new Uint8ClampedArray(width * height * 4)
+  for (let i = 0; i < width * height; i++) {
+    const c = colour.v, k = colour.count
+    pixels[i * 4] = c[i * k]!
+    pixels[i * 4 + 1] = c[i * k + (k > 1 ? 1 : 0)]!
+    pixels[i * 4 + 2] = c[i * k + (k > 1 ? 2 : 0)]!
+    pixels[i * 4 + 3] = alpha ? alpha.v[i]! : 255
+  }
+  const canvas = new OffscreenCanvas(width, height)
+  canvas.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0)
+  return { blob: await canvas.convertToBlob({ type: 'image/png' }), width, height }
 }
 
 function read(a: PDFDict, annot: string, part: (x: number, y: number) => Point, size: { width: number; height: number }, rotate: number): Markup | null {
@@ -77,7 +124,7 @@ function read(a: PDFDict, annot: string, part: (x: number, y: number) => Point, 
     if (own.date === date || text(get('M')) === own.date) {
       const [o, r, d] = own.place as [[number, number], [number, number], [number, number]], to = ([x, y]: Point) => part(o[0] + x * (r[0] - o[0]) + y * (d[0] - o[0]), o[1] + x * (r[1] - o[1]) + y * (d[1] - o[1])), mark = { ...mapped(own.mark, to), id: annot, annot }
       // (its page may have been turned as it was saved: it's upright when that's turned back)
-      return mark.kind === 'text' ? { ...mark, turn: (((mark.turn - turns) % 4) + 4) % 4 } : mark
+      return mark.kind === 'text' ? { ...mark, turn: (((mark.turn - turns) % 4) + 4) % 4 } : mark.kind === 'picture' ? { ...mark, way: (((mark.way - turns) % 4) + 4) % 4 } : mark
     }
   }
   if (subtype === 'Highlight' || subtype === 'Underline' || subtype === 'StrikeOut') {
@@ -114,6 +161,7 @@ function read(a: PDFDict, annot: string, part: (x: number, y: number) => Point, 
     const list = get('InkList'), strokes = list instanceof PDFArray ? list.asArray().map((_, i) => points(nums(list.lookup(i)))).filter((s) => s.length) : []
     return strokes.length && !dashed ? { ...common, kind: 'ink', strokes, width } : other
   }
+  if (subtype === 'Stamp' && name(get('Name')) === 'pdfcat') return stampOf(a, common, part, size) ?? other
   if (subtype === 'Text') return { ...common, kind: 'note', color: colorOf(get('C')) ?? '#ffd83b', text: text(get('Contents')).replace(/\r\n?/g, '\n'), bare: !a.has(N('AP')), at: [box.left + box.width / 2 - NOTE / 2 / size.width, box.top + box.height / 2 - NOTE / 2 / size.height] }
   if (subtype === 'FreeText') {
     const said = text(get('Contents')).replace(/\r\n?/g, '\n')
@@ -127,4 +175,21 @@ function read(a: PDFDict, annot: string, part: (x: number, y: number) => Point, 
     }
   }
   return other
+}
+
+/** A picture put on a page by this app before it said what it was (or changed elsewhere since): where it is, from how it's drawn */
+function stampOf(a: PDFDict, common: { id: string; annot: string; color: string; opacity: number; time: number }, part: (x: number, y: number) => Point, size: { width: number; height: number }): Markup | null {
+  const ap = a.lookup(N('AP')), look = ap instanceof PDFDict ? ap.lookup(N('N')) : undefined
+  if (!(look instanceof PDFRawStream)) return null
+  const code = new TextDecoder().decode(look.dict.has(N('Filter')) ? decodePDFRawStream(look).decode() : look.contents), matrix = /((?:-?[\d.]+\s+){6})cm\s*\/Im\s+Do/.exec(code)?.[1]?.trim().split(/\s+/).map(Number)
+  if (!matrix || matrix.length !== 6 || matrix.some((v) => !Number.isFinite(v))) return null
+  // (its corners as it's shown, in pt: where it starts, and those to its right and above it, as it's up)
+  const [ma, mb, mc, md, me, mf] = matrix as [number, number, number, number, number, number], shown = (x: number, y: number) => { const [px, py] = part(x, y); return [px * size.width, py * size.height] as const }
+  const o = shown(me, mf), e = shown(me + ma, mf + mb), u = shown(me + mc, mf + md), across = [e[0] - o[0], e[1] - o[1]] as const, up = [u[0] - o[0], u[1] - o[1]] as const
+  const long = Math.hypot(...across), high = Math.hypot(...up), angle = (Math.atan2(across[1], across[0]) * 180) / Math.PI
+  if (long < 0.5 || high < 0.5) return null
+  // (turned a quarter at a time, and by what's left, clockwise)
+  const way = (((Math.round(-angle / 90) % 4) + 4) % 4), rest = ((((angle + 90 * way) % 360) + 540) % 360) - 180, [w, h] = way % 2 ? [high, long] : [long, high], middle = [(e[0] + u[0]) / 2, (e[1] + u[1]) / 2]
+  const box = { left: (middle[0]! - w / 2) / size.width, top: (middle[1]! - h / 2) / size.height, width: w / size.width, height: h / size.height }
+  return { ...common, kind: 'picture', box, way, ...(Math.abs(rest) > 0.01 && { turned: rest }), picture: { blob: new Blob(), width: 1, height: 1, name: 'picture' } }
 }

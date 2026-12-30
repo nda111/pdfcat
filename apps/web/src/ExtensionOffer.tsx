@@ -9,6 +9,10 @@ import { NO_EXTENSIONS } from './compact'
 
 const KEY = 'pdfcat:extension-asked', WAIT = 2500 // (the extension tells of itself a moment after the page is there)
 const asked = () => { try { return localStorage.getItem(KEY) === '1' } catch { return true } }
+// (shown once in a while, not in each tab: the viewer opens in another, and that's still the same visit)
+const SHOWN = 'pdfcat:extension-offered', AGAIN = 12 * 3600_000
+const shownLately = () => { try { return Date.now() - Number(localStorage.getItem(SHOWN) ?? 0) < AGAIN } catch { return true } }
+const nowShown = () => { try { localStorage.setItem(SHOWN, String(Date.now())) } catch { /* not allowed */ } }
 const AFTER = 600 // (once another window has closed: a moment's rest before this one)
 // (one that's there but put away, as the phone's closed drawer, inert or unseen, isn't open)
 const another = () => [...document.querySelectorAll<HTMLElement>('[role=dialog], [role=alertdialog]')]
@@ -32,11 +36,26 @@ function whenAlone(then: () => void) {
 export function ExtensionOffer({ ready }: { ready: boolean }) {
   const there = !!useExtensionVersion(), [open, setOpen] = useState(false), [never, setNever] = useState(false), go = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (!ready || there || FRAMED || NO_EXTENSIONS || asked()) return
-    // (and while another window is open, this one waits till it has closed)
-    let stop = () => {}
-    const timer = setTimeout(() => { stop = whenAlone(() => setOpen(true)) }, WAIT)
-    return () => { clearTimeout(timer); stop() }
+    if (!ready || there || FRAMED || NO_EXTENSIONS || asked() || shownLately()) return
+    // (and while another window is open, this one waits till it has closed; and while the person is doing something, till they've
+    // rested a while: one that came as they reached for a button would take that click, only to close)
+    let stop = () => {}, timer = 0, last = performance.now(), down = false
+    const busy = (e: Event) => { last = performance.now(); if (e.type === 'pointerdown') down = true; else if (e.type !== 'keydown') down = false }
+    const rested = () => !down && performance.now() - last >= WAIT
+    const later = () => {
+      clearTimeout(timer)
+      if (!rested()) { timer = window.setTimeout(later, Math.max(100, WAIT - (performance.now() - last))); return }
+      stop = whenAlone(() => {
+        if (!rested()) return later()
+        if (shownLately()) return // (another tab showed it meanwhile)
+        nowShown()
+        setOpen(true)
+      })
+    }
+    const kinds = ['pointerdown', 'pointerup', 'pointercancel', 'keydown'] as const
+    kinds.forEach((k) => window.addEventListener(k, busy, true))
+    timer = window.setTimeout(later, WAIT)
+    return () => { clearTimeout(timer); stop(); kinds.forEach((k) => window.removeEventListener(k, busy, true)) }
   }, [ready, there])
   useEffect(() => { if (there) setOpen(false) }, [there])
   const close = () => {

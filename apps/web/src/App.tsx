@@ -30,7 +30,8 @@ import { type Moved, moveOn, readPdf, readWeb, isDefault, setUpDefault, takeFrom
 import { chooseFiles, isImage, isPdf, isWriting, type Opened } from './files'
 import { HiddenDialog } from './HiddenDialog'
 import { OutlinePanel } from './OutlinePanel'
-import { AskPanel } from './AskPanel'
+import { Command } from './Command'
+import { closeCommand, openCommand } from '@corecat/ui/ask'
 import { currentLang, t, useLang } from './i18n'
 import { PagesIcon } from './icons'
 import { inTurn, isAbort, job, jobStore } from './jobs'
@@ -73,6 +74,7 @@ import { BreaksDialog, ProtectDialog, UnlockDialog, type Locked } from './Locks'
 import type { Tone } from './scan/flatten'
 import { scanned } from './scan/scan'
 import { runPipeline } from './pipeline'
+import { servePdfcatTools } from './page-tools'
 import { PipelineDialog, type Run } from './PipelineDialog'
 import { WebDialog } from './WebDialog'
 import { CompressDialog } from './Compress'
@@ -111,6 +113,10 @@ const asked = (key: string) => { try { return !!localStorage.getItem(key) } catc
 /** The server has no room left for it (the account's quota, or its disk) */
 const isFull = (e: unknown) => e instanceof FilesError && e.status === 507
 type Asking = { what: 'fix'; how: 'scan' | 'tilt'; id: string; picked: ReadonlySet<string>; at?: string } | { what: 'close'; ids: string[] } | { what: 'breaks'; ids: string[]; how: SaveHow } | { what: 'split'; id: string; picked: ReadonlySet<string> } | { what: 'merge' | 'pipeline' | 'web' | 'address' | 'shelf' | 'drive' } | { what: 'properties' | 'protect' | 'compress' | 'flatten' | 'hidden'; id: string; /** what's to be pointed out in it */ point?: Hidden['field'] } | { what: 'compare'; ids: readonly [string, string] } | { what: 'link'; url: string } | { what: 'code'; code: Code } | { what: 'references' | 'bibtex'; id: string } | { what: 'export'; picked: ReadonlySet<string>; /** those alone, rather than the ones shown */ ids?: string[] }
+
+
+// (this page answers askcat's page tools while it's open: page-tools.ts)
+servePdfcatTools()
 
 export function App() {
   useLang()
@@ -1152,9 +1158,10 @@ export function App() {
   const [keptLayout, setKeptLayout] = useKept<'auto' | 'workspace' | 'both' | 'view'>('layout', 'auto')
   // (on a small screen there's no room for both side by side: one or the other)
   const compact = useCompact(), phone = usePhone(), mostPerRow = phone ? 3 : 5, [drawer, setDrawer] = useState<'tools' | 'side' | null>(null), [drawerTab, setDrawerTab] = useState<'tools' | 'side'>('tools')
-  // (the askcat panel beside the pages, in the viewer: AskPanel.tsx. Not on a small screen, where there's no room beside them)
-  const [askPanel, setAskPanel] = useKept<'open' | 'shut'>('ask-panel', 'shut'), askSide = useRef<HTMLDivElement>(null)
-  if (viewing && active && !compact) actions.askPanel = () => setAskPanel((now) => (now === 'open' ? 'shut' : 'open'))
+  // (askcat's window, Command.tsx: in the viewer pinned beside the pages, whether it was open kept for the next visit. Not on a small
+  //  screen, where there's no room beside them: there it's the sheet it is everywhere)
+  const [askPanel, setAskPanel] = useKept<'open' | 'shut'>('ask-panel', 'shut')
+  if (viewing && active && !compact) actions.askPanel = () => (askPanel === 'open' ? closeCommand() : openCommand())
   const chosenLayout = compact && keptLayout === 'both' ? 'view' : keptLayout !== 'auto' ? keptLayout : room >= 760 && !compact ? 'both' : 'workspace'
   // (the page view needed for something, though only the workspace was chosen: it's there until another is chosen, or the tool is done. What was chosen stays, for the next visit.)
   const [needed, setNeeded] = useState<'tool' | 'page' | null>(null)
@@ -1183,11 +1190,10 @@ export function App() {
     // (as it'll be, with a panel on its way: but for those within, which share it)
     // (after the first time in its own time: a panel dragged wider has it change at every step, and all the pages fitted to it)
     // (the list dragged wider beside both: the workspace takes that up, and the page view follows once it's let go of)
-    const measure = (first?: unknown) => draggedPanel() === 'documents' && latestLayout.current === 'both' ? undefined : (first === true ? (set: () => void) => set() : startTransition)(() => setRoom(Math.round(work.current!.getBoundingClientRect().width - side.current!.getBoundingClientRect().width - (askSide.current?.getBoundingClientRect().width ?? 0) + roomToCome() - roomToCome(work.current))))
+    const measure = (first?: unknown) => draggedPanel() === 'documents' && latestLayout.current === 'both' ? undefined : (first === true ? (set: () => void) => set() : startTransition)(() => setRoom(Math.round(work.current!.getBoundingClientRect().width - side.current!.getBoundingClientRect().width + roomToCome() - roomToCome(work.current))))
     const resized = new ResizeObserver(measure)
     resized.observe(work.current!)
     resized.observe(side.current!)
-    if (askSide.current) resized.observe(askSide.current)
     measure(true)
     const stop = onFolding(measure)
     return () => {
@@ -1248,7 +1254,10 @@ export function App() {
   )
   return (
     <SaveRoom.Provider value={saveRoom(toDrive)}>
-    <div data-compact={compact ? (working && (tool || !viewing) ? 'two' : 'one') : undefined} className="flex h-dvh flex-col overflow-hidden">
+    <div data-compact={compact ? (working && (tool || !viewing) ? 'two' : 'one') : undefined} className="flex h-dvh flex-col overflow-hidden transition-[padding] duration-200"
+      style={viewing && !compact ? { paddingRight: 'var(--corecat-ask-pinned-width, 0px)' } : undefined}>
+      {ready && <Command docs={shown} active={active} reading={viewing && !compact && toRead ? toRead : undefined} onPage={goToPage} startOpen={askPanel === 'open'}
+        onOpen={(open) => setAskPanel(open ? 'open' : 'shut')} onSave={toRead && toDrive ? () => void saveAs('drive', [toRead]) : undefined} />}
       <input
         ref={picker} type="file" multiple hidden disabled={!ready}
         onChange={(e) => {
@@ -1305,7 +1314,6 @@ export function App() {
                         foot: <ReadingFoot spread={spread} onSpread={setSpread} paper={paper} onPaper={(to) => changeSmoothly(() => setPaper(to), false)} onTurn={(by) => setTurned((all) => ({ ...all, [toRead.id]: (all[toRead.id] ?? 0) + by }))} />,
                       } : undefined} reveal={reveal} spots={spots} onSpotGone={(id) => setSpots((all) => all.filter((p) => p.id !== id))} tool={tool} onLay={(pageId, over, made) => { if (kept) void keepSource(made).catch(notKept); dispatch({ type: 'lay', over: new Map([[pageId, over]]) }) }} onCrop={(crops) => dispatch({ type: 'crop', crops })} onMark={(ids, marks) => dispatch({ type: 'mark', ids, marks })} onProperties={(doc) => setAsking({ what: 'properties', id: doc.id })} onFill={(pageId, name, value) => dispatch({ type: 'fill', pageId, name, value })} signing={signing} onNeeded={() => showView('page')} onClearMarks={(without) => dispatch({ type: 'clearMarks', without })} onMarkup={(pageId, markups, without) => dispatch({ type: 'markup', pageId, markups, without })} onToolEnd={endTool} onGo={goTo} onLink={(url) => setAsking({ what: 'link', url })} onCode={(code) => setAsking({ what: 'code', code })} />}
                   </motion.div>
-                  <div ref={askSide} className="flex">{toRead && !compact && <AskPanel doc={toRead} open={askPanel === 'open'} onClose={() => setAskPanel('shut')} onPage={goToPage} />}</div>
                 </motion.div>
               ) : loading ? (
                 // (corecat's loading look: the circle with pdfcat's logo; it takes over from index.html's own without a blink. While the file's on its

@@ -1,0 +1,377 @@
+// pdfcat's page tools (corecat 1.13; csw-studio's 04): what only this page does well, given to askcat as tools all the same, done by the
+// code pdfcat's own buttons run. The plugin says them and words their cards (plugin.py: app.page_tool); the account's newest open page
+// of pdfcat answers. Each: the file found as its card found it (the plugin's /tool-file: one in dbcat not given yet is given now, as
+// opening it here would, its card having said so), read from dbcat, opened here apart from what's shown (the person's documents stay
+// as they are), changed as the pipeline's steps (pipeline.ts) or as Markup does it, built as Save builds it, and saved as a new version
+// of the same file. What's said back as the step's change ('version': before and after) is undone by the plugin, with no page needed;
+// a document open here takes the new version in as with any of askcat's changes (AskChanges.tsx). Locked files: not here (the plugin
+// finds none). Words for the model in English; it answers the person in theirs.
+import { hub, PageToolError, servePageTools, type PageTool, type PageToolAnswer } from '@corecat/client'
+import { FilesError, type Node } from '@corecat/client/files'
+import { newDocument, type OpenDocument, type Page } from './documents'
+import { files } from './drive'
+import { FORMATS, NUMBERING, WATERMARK, type Numbering } from './marks'
+import type { Markup } from './markup'
+import { newStep, runPipeline, type Step, type Which } from './pipeline'
+import { build } from './pdf/save'
+import { write } from './pdf/write'
+import { closeSource, getSource, openSource } from './pdf/source'
+import { textOfPage } from './pdf/save'
+import { findHidden } from './pdf/hidden'
+import { compare } from './pdf/compare'
+import { fieldsOn, type Field } from './pdf/fields'
+import { entryOf } from './references/bibtex'
+import { foundFor, seenIn } from './references/paper'
+import { referencesIn, type Reference } from './references/list'
+import { check } from './references/check'
+import { accountDoc } from './account'
+
+const LONGEST = 115_000 // (ms: within corecat's 120 s for a tool)
+const LONGER = 590_000 // (ms: a long one's, OCR say, within the 600 s a page tool has while it says it's working: servePageTools does)
+
+/** The file asked for, as its card found it; given to pdfcat now if it wasn't yet */
+async function fileFor(asked: unknown): Promise<Node> {
+  const r = await hub.api('GET', `/api/pdfcat/tool-file?${new URLSearchParams({ file: String(asked ?? '') })}`)
+  if (r.status !== 200) {
+    const said = (r.body && typeof r.body === 'object' && 'detail' in r.body ? String((r.body as { detail: unknown }).detail) : '') || 'That file could not be found.'
+    throw new PageToolError(r.status === 404 ? 'not-found' : 'bad-args', said)
+  }
+  const f = r.body as { id: string; to_give: boolean }
+  return f.to_give ? files.pick(f.id, 'write') : files.get(f.id)
+}
+
+/** The file opened here as a document of its own (not one shown), and its closing */
+async function opened(node: Node, signal: AbortSignal): Promise<{ doc: OpenDocument; close: () => void }> {
+  const blob = await files.read(node.id, { version: node.object })
+  const source = await openSource(new Blob([blob], { type: 'application/pdf' }), undefined, undefined, signal)
+  return { doc: newDocument(node.name, source.id, source.sizes.length), close: () => closeSource(source.id) }
+}
+
+/** Saved as a new version of it (`done`: what was done, the file's name where {name} is) (the one worked on still the latest: else the person is told it changed meanwhile), as the step's change */
+async function saved(node: Node, blob: Blob, done: string, label: { en: string; ko: string }, pages: number): Promise<PageToolAnswer> {
+  let now: Node
+  try {
+    now = await files.upload(blob, { replace: node.id, base: node.object, type: 'application/pdf' })
+  } catch (e) {
+    if (e instanceof FilesError && e.status === 409) throw new PageToolError('busy', 'The file changed meanwhile: read it again, then try again.')
+    if (e instanceof FilesError && e.status === 507) throw new PageToolError('too-big', 'There is no room for it: the account is over its storage quota, or the disk is full.')
+    if (e instanceof FilesError && (e.status === 403 || e.status === 404)) throw new PageToolError('not-allowed', 'pdfcat may not save to that file (shared to read only?).')
+    throw e
+  }
+  return {
+    text: `${done.replace('{name}', `"${node.name}"`)} and saved it as a new version. The earlier version is kept in dbcat: Undo puts it back.`,
+    data: { file: node.id, name: node.name, pages },
+    undo: { label, changes: [{ kind: 'version', file: node.id, before: node.object, after: now.object }] },
+  }
+}
+
+/** Which pages, as the pipeline's steps take them ("all", or "1-3, 5") */
+function which(said: unknown): Which {
+  const s = String(said ?? 'all').trim()
+  return !s || s.toLowerCase() === 'all' ? { of: 'all', some: '' } : { of: 'some', some: s }
+}
+
+const num = (v: unknown, fallback: number, low: number, high: number, what: string) => {
+  if (v === undefined || v === null || v === '') return fallback
+  const n = Number(v)
+  if (!Number.isFinite(n) || n < low || n > high) throw new PageToolError('bad-args', `${what} is ${low} to ${high}: not ${String(v)}.`)
+  return n
+}
+const colour = (v: unknown, fallback: string) => {
+  if (v === undefined || v === null || v === '') return fallback
+  const s = String(v).trim(), hex = /^#?([0-9a-f]{6})$/i.exec(s)
+  if (!hex) throw new PageToolError('bad-args', `A color is like #e60000: not ${s}.`)
+  return `#${hex[1]!.toLowerCase()}`
+}
+
+/** A file's pages changed by one of the pipeline's steps, saved as a new version */
+function byStep(make: (args: Record<string, unknown>) => Step, done: (args: Record<string, unknown>) => string, label: { en: string; ko: string }, unchanged?: string, longest = LONGEST): PageTool {
+  return {
+    run: async (args) => {
+      const step = make(args), node = await fileFor(args.file), signal = AbortSignal.timeout(longest)
+      const { doc, close } = await opened(node, signal)
+      try {
+        const [out] = await runPipeline({ id: 'askcat', name: '', steps: [step] }, [], [doc], doc.name, () => {}, signal)
+        if (!out) throw new PageToolError('failed', 'Nothing came of it.')
+        if (unchanged && out.blob.size >= (await files.read(node.id, { version: node.object })).size) return { text: unchanged.replace('{name}', node.name), data: { file: node.id, name: node.name } }
+        return await saved(node, out.blob, done(args), label, doc.pages.length)
+      } finally { close() }
+    },
+  }
+}
+
+/** A text box written on a page as Markup writes one: upright, as big as its words, in their own fonts whatever the script */
+const addText: PageTool = {
+  run: async (args) => {
+    const text = String(args.text ?? '').replace(/\\n/g, '\n')
+    if (!text.trim()) throw new PageToolError('bad-args', 'text is empty: give the words to write.')
+    const x = num(args.x, 0, 0, 100, 'x') / 100, y = num(args.y, 0, 0, 100, 'y') / 100, size = num(args.size, 12, 4, 200, 'size'), color = colour(args.color, '#000000')
+    const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGEST)
+    const { doc, close } = await opened(node, signal)
+    try {
+      const at = Number(args.page) - 1, page = doc.pages[at]
+      if (!page) throw new PageToolError('bad-args', `It has ${doc.pages.length} pages: page is 1 to ${doc.pages.length}.`)
+      const box: Markup = { id: crypto.randomUUID(), color, opacity: 1, time: Date.now(), kind: 'text', box: { left: x, top: y, width: Math.max(0.05, Math.min(0.9, 1 - x)), height: 0 }, text, size, align: 'top left', turn: 0, hugs: true }
+      const pages: Page[] = doc.pages.map((p, i) => (i === at ? { ...p, markups: [...(p.markups ?? []), box] } : p))
+      return await saved(node, await build({ ...doc, pages }), `Wrote on page ${at + 1} of {name}`, { en: 'Add text', ko: '글 넣기' }, pages.length)
+    } finally { close() }
+  },
+}
+
+/** The file asked for, opened for reading (`then`), closed after */
+async function reading<T>(asked: unknown, then: (doc: OpenDocument, node: Node, signal: AbortSignal) => Promise<T>): Promise<T> {
+  const node = await fileFor(asked), signal = AbortSignal.timeout(LONGEST)
+  const { doc, close } = await opened(node, signal)
+  try { return await then(doc, node, signal) } finally { close() }
+}
+const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
+
+const hiddenPrompts: PageTool = {
+  run: (args) => reading(args.file, async (doc, node, signal) => {
+    const { found, bare } = await findHidden(doc, () => {}, signal)
+    const out = found.slice(0, 100).map((h) => ({ ...(h.number ? { page: h.number } : {}), where: h.where, ...(h.field && { field: h.field }), text: cut(h.text, 400), why: h.why, for_an_ai: h.asks }))
+    return { data: { file: node.id, name: node.name, found: out, total: found.length, ...(bare && { pages_without_text: bare, note: 'Pages without text (scans) were not looked at: recognize their text first (ocr).' }) } }
+  }),
+}
+
+const bibtex: PageTool = {
+  run: (args) => reading(args.file, async (doc, node) => {
+    const seen = await seenIn(doc)
+    return { text: entryOf(seen), data: { file: node.id, name: node.name, guessed_title: seen.guessed, ...(seen.doi && { doi: seen.doi }), ...(seen.arxiv && { arxiv: seen.arxiv }) } }
+  }),
+}
+const lookUpBibtex: PageTool = {
+  run: (args) => reading(args.file, async (doc, node, signal) => {
+    const seen = await seenIn(doc)
+    if (!seen.doi && !seen.arxiv && !seen.title) throw new PageToolError('not-found', 'Nothing in it to look it up by (no DOI, arXiv number or title).')
+    const found = await foundFor(seen, signal)
+    return found ? { text: entryOf(found), data: { file: node.id, name: node.name, found: true } } : { text: `Not found where papers are kept; as written in it:\n${entryOf(seen)}`, data: { file: node.id, name: node.name, found: false } }
+  }),
+}
+
+async function refsOf(doc: OpenDocument): Promise<Reference[]> {
+  const pages: { pieces: Awaited<ReturnType<typeof textOfPage>>; height: number }[] = []
+  for (const page of doc.pages) pages.push({ pieces: await textOfPage(page), height: getSource(page.sourceId)!.sizes[page.index]![page.rotation % 180 ? 'width' : 'height'] })
+  return referencesIn(pages)
+}
+const refRow = (r: Reference, i: number) => ({ n: i + 1, ...(r.label && { label: r.label }), text: cut(r.text, 600), kind: r.kind, page: r.at.page + 1, ...(r.doi && { doi: r.doi }), ...(r.arxiv && { arxiv: r.arxiv }) })
+const references: PageTool = {
+  run: (args) => reading(args.file, async (doc, node) => {
+    const refs = await refsOf(doc)
+    if (!refs.length) return { text: `No list of references was found in "${node.name}".`, data: { file: node.id, name: node.name, references: [] } }
+    return { data: { file: node.id, name: node.name, references: refs.slice(0, 300).map(refRow), total: refs.length } }
+  }),
+}
+const checkReferences: PageTool = {
+  run: (args) => reading(args.file, async (doc, node, signal) => {
+    const refs = await refsOf(doc), start = Math.max(1, Math.floor(num(args.start, 1, 1, 100000, 'start'))), count = Math.floor(num(args.count, 20, 1, 20, 'count'))
+    if (!refs.length) throw new PageToolError('not-found', `No list of references was found in "${node.name}".`)
+    const some = refs.slice(start - 1, start - 1 + count), out: Record<string, unknown>[] = new Array(some.length)
+    // (four at a time, as the reference check does)
+    let next = 0
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let i = next++; i < some.length; i = next++) {
+        const r = some[i]!, c = await check(r, signal).catch(() => null)
+        out[i] = { ...refRow(r, start - 1 + i), verdict: c?.verdict ?? 'unsure', ...(c?.differences.length && { differences: c.differences }), ...(c?.why && { why: c.why }), ...(c?.published && { published_as: c.published }), ...(c?.wrongId && { wrong_id: c.wrongId }) }
+      }
+    }))
+    return { data: { file: node.id, name: node.name, checked: out, total: refs.length, ...(start - 1 + count < refs.length && { next: start + count }) } }
+  }),
+}
+
+const compared: PageTool = {
+  run: (args) => reading(args.file, async (a, first, signal) => {
+    const node = await fileFor(args.other), { doc: b, close } = await opened(node, signal)
+    try {
+      const c = await compare(a.pages, b.pages, () => {}, signal)
+      const side = (x: { text: string; at: { page: number }[] } | null) => (x ? { text: cut(x.text, 300), pages: [...new Set(x.at.map((p) => p.page + 1))] } : null)
+      return { data: {
+        earlier: { file: first.id, name: first.name }, later: { file: node.id, name: node.name }, total: c.changes.length,
+        changes: c.changes.slice(0, 150).map((x) => ({ ...(x.look && { look: x.look }), before: side(x.before), after: side(x.after) })),
+        ...(c.gone.length && { pages_gone: c.gone.map((n) => n + 1) }), ...(c.bare && { pages_without_text: c.bare }),
+      } }
+    } finally { close() }
+  }),
+}
+
+// ---- forms
+async function fieldsIn(doc: OpenDocument): Promise<{ field: Field; page: number }[]> {
+  const out: { field: Field; page: number }[] = [], seen = new Set<string>()
+  for (const [i, p] of doc.pages.entries()) for (const field of await fieldsOn(getSource(p.sourceId)!, p.index)) {
+    if (seen.has(field.name) && field.kind !== 'radio') continue
+    seen.add(field.name); out.push({ field, page: i + 1 })
+  }
+  return out
+}
+const fieldRow = ({ field: f, page }: { field: Field; page: number }) => ({
+  name: f.name, kind: f.kind, page, value: f.value, ...(f.hint && { hint: f.hint }), ...(f.readOnly && { read_only: true }), ...(f.required && { required: true }),
+  ...((f.kind === 'check' || f.kind === 'radio') && { on: f.on }), ...((f.kind === 'choice' || f.kind === 'list') && { options: f.options.map((o) => o.value), several: f.several }),
+})
+const formFields: PageTool = {
+  run: (args) => reading(args.file, async (doc, node) => {
+    const all = await fieldsIn(doc)
+    return { data: { file: node.id, name: node.name, fields: all.slice(0, 500).map(fieldRow), total: all.length } }
+  }),
+}
+/** "name=value" said, as the fields have them (a check box's on or off as its own values; a list's several, by |) */
+function valuesFor(args: Record<string, unknown>, all: { field: Field; page: number }[]): { name: string; was: string; now: string | string[]; page: number }[] {
+  const said = Array.isArray(args.values) ? args.values.map(String) : []
+  if (!said.length) throw new PageToolError('bad-args', 'values is empty: give "name=value" for each field (form_fields lists them).')
+  return said.map((line) => {
+    const at = line.indexOf('='), name = at < 0 ? '' : line.slice(0, at).trim(), value = at < 0 ? '' : line.slice(at + 1)
+    const there = all.filter((x) => x.field.name === name)
+    if (!there.length) throw new PageToolError('not-found', `No field called ${JSON.stringify(name || line)}: form_fields lists them.`)
+    const f = there[0]!.field
+    if (f.readOnly) throw new PageToolError('bad-args', `${name} can't be filled in (it's read-only).`)
+    let now: string | string[] = value
+    if (f.kind === 'check') now = /^(on|yes|true|1|checked|✓|x)$/i.test(value.trim()) ? f.on : 'Off'
+    else if (f.kind === 'radio') {
+      const onOf = (x: Field) => ('on' in x ? x.on : ''), pick = there.find((x) => onOf(x.field).toLowerCase() === value.trim().toLowerCase())
+      if (!pick) throw new PageToolError('bad-args', `${name} is one of ${there.map((x) => onOf(x.field)).join(', ')}.`)
+      now = onOf(pick.field)
+    }
+    else if (f.kind === 'choice' || f.kind === 'list') {
+      const picked = f.several ? value.split('|').map((v) => v.trim()) : [value.trim()], known = new Set(f.options.map((o) => o.value))
+      const wrong = picked.find((v) => !known.has(v) && f.kind === 'list')
+      if (wrong !== undefined) throw new PageToolError('bad-args', `${name} has no option ${JSON.stringify(wrong)}: it's one of ${[...known].join(', ')}.`)
+      now = f.several ? picked : picked[0]!
+    } else if (f.kind === 'sign') throw new PageToolError('bad-args', `${name} is a place for a signature: use sign there instead.`)
+    const was = Array.isArray(f.value) ? f.value.join(' | ') : f.value
+    return { name, was, now, page: there[0]!.page }
+  })
+}
+const fillForm: PageTool = {
+  card: (args, lang) => reading(args.file, async (doc, node) => {
+    const v = valuesFor(args, await fieldsIn(doc)), shown = (x: string | string[]) => (Array.isArray(x) ? x.join(' | ') : x)
+    const text = lang === 'ko' ? `"${node.name}"의 양식 칸 ${v.length}개를 채워 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.` : `Fills in ${v.length} field${v.length === 1 ? '' : 's'} of "${node.name}", saved as a new version. The earlier version stays in dbcat.`
+    return {
+      text, marks: [...new Set(v.map((x) => `${node.id}/p${x.page}`))],
+      view: { v: 1, summary: text.slice(0, 200), blocks: [{ type: 'changes', id: 'fields', fields: [{ key: 'value', label: lang === 'ko' ? '값' : 'Value' }],
+        rows: v.map((x) => ({ id: `f${v.indexOf(x)}`, text: cut(x.name, 200), aside: lang === 'ko' ? `${x.page}쪽` : `p. ${x.page}`, cells: { value: { was: cut(x.was, 200), now: cut(shown(x.now), 200) } } })) }] },
+    }
+  }),
+  run: (args, { answer }) => {
+    const node_ = fileFor(args.file)
+    return node_.then(async (node) => {
+      const signal = AbortSignal.timeout(LONGEST), { doc, close } = await opened(node, signal)
+      try {
+        let v = valuesFor(args, await fieldsIn(doc))
+        // (the card's ticks: only those still ticked)
+        const ticked = answer?.fields as Record<string, unknown> | undefined
+        if (ticked && typeof ticked === 'object') v = v.filter((_, i) => Array.isArray(ticked[`f${i}`]) && (ticked[`f${i}`] as unknown[]).length > 0)
+        if (!v.length) return { text: 'Nothing was filled in: the person ticked none of them.', data: { file: node.id } }
+        const fields = Object.fromEntries(v.map((x) => [x.name, x.now]))
+        const pages: Page[] = doc.pages.map((p) => ({ ...p, fields: { ...p.fields, ...fields } }))
+        return await saved(node, await build({ ...doc, pages }), `Filled in ${v.length} field${v.length === 1 ? '' : 's'} of {name}`, { en: 'Fill in the form', ko: '양식 채우기' }, pages.length)
+      } finally { close() }
+    })
+  },
+}
+
+// ---- a signature: one of the person's own, picked on the card (never chosen by the model); locked ones aren't offered (they need the vault)
+/** A data: URL's picture, read here (the page's CSP lets fetch take no data: URL) */
+function blobOf(url: string): Blob {
+  const at = url.indexOf(','), head = url.slice(5, at), body = url.slice(at + 1)
+  if (!url.startsWith('data:') || at < 0) throw new PageToolError('failed', 'That signature could not be read.')
+  const bytes = head.endsWith(';base64') ? Uint8Array.from(atob(body), (c) => c.charCodeAt(0)) : new TextEncoder().encode(decodeURIComponent(body))
+  return new Blob([bytes], { type: head.split(';')[0] || 'image/png' })
+}
+/** A signature small enough for the card (a data: WebP, under corecat's 48 KB), to be seen as it's picked; null: it couldn't be made so */
+async function small(url: string): Promise<string | null> {
+  const bitmap = await createImageBitmap(blobOf(url))
+  try {
+    for (const wide of [320, 220, 140]) {
+      const w = Math.min(wide, bitmap.width), h = Math.max(1, Math.round((bitmap.height * w) / bitmap.width)), canvas = new OffscreenCanvas(w, h)
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0, w, h)
+      const blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.8 })
+      if (blob.size <= 46 * 1024) return await new Promise<string>((done, fail) => { const r = new FileReader(); r.onload = () => done(String(r.result)); r.onerror = fail; r.readAsDataURL(blob) })
+    }
+    return null
+  } finally { bitmap.close() }
+}
+const kept = () => (accountDoc()?.signatures ?? []).filter((x) => !!x.url).map((x) => ({ id: x.id, url: x.url! }))
+const sign: PageTool = {
+  card: async (args, lang) => {
+    const list = kept(), name = (await fileFor(args.file)).name, page = Number(args.page)
+    if (!list.length) throw new PageToolError('not-found', "No signature is kept in pdfcat's Sign (or only locked ones): the person makes one there first.")
+    const text = lang === 'ko' ? `"${name}" ${page}쪽에 서명을 넣어 새 버전으로 저장합니다. 넣을 서명을 고르세요.` : `Signs page ${page} of "${name}" with the signature picked here, saved as a new version.`
+    return { text, view: { v: 1, summary: text.slice(0, 200), blocks: [{ type: 'choice', id: 'signature', label: lang === 'ko' ? '서명 (서명하기 목록의 순서대로)' : 'Signature (in the order of Sign\'s list)', required: true,
+      options: await Promise.all(list.map(async (x, i) => ({ id: x.id, text: lang === 'ko' ? `${i + 1}번째 서명` : `Signature ${i + 1}`, ...(await small(x.url).then((picture) => (picture ? { picture } : {}), () => ({}))) }))),
+      ...(list.length === 1 && { value: list[0]!.id }) }] } }
+  },
+  run: async (args, { answer }) => {
+    const picked = typeof answer?.signature === 'string' ? answer.signature : '', one = kept().find((x) => x.id === picked)
+    if (!one) throw new PageToolError('bad-args', 'No signature was picked on the card: only the person picks one.')
+    const x = num(args.x, 0, 0, 100, 'x') / 100, y = num(args.y, 0, 0, 100, 'y') / 100, w = num(args.width, 25, 2, 100, 'width') / 100
+    const blob = blobOf(one.url), bitmap = await createImageBitmap(blob), ratio = bitmap.height / bitmap.width
+    const size = { width: bitmap.width, height: bitmap.height }
+    bitmap.close()
+    const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGEST), { doc, close } = await opened(node, signal)
+    try {
+      const at = Number(args.page) - 1, page = doc.pages[at]
+      if (!page) throw new PageToolError('bad-args', `It has ${doc.pages.length} pages: page is 1 to ${doc.pages.length}.`)
+      const sheet = getSource(page.sourceId)!.sizes[page.index]!, h = (w * sheet.width * ratio) / sheet.height
+      const mark: Markup = { id: crypto.randomUUID(), color: '#000000', opacity: 1, time: Date.now(), kind: 'picture', box: { left: x, top: y, width: w, height: h }, picture: { blob, ...size, name: 'signature' }, way: 0 }
+      const pages: Page[] = doc.pages.map((p, i) => (i === at ? { ...p, markups: [...(p.markups ?? []), mark] } : p))
+      return await saved(node, await build({ ...doc, pages }), `Signed page ${at + 1} of {name}`, { en: 'Sign', ko: '서명' }, pages.length)
+    } finally { close() }
+  },
+}
+
+// ---- a copy locked with a password: typed by the person on the card (a secret field: masked, never shown back, never kept by askcat),
+// as Protect makes one; the password is never in what's said back
+const protect: PageTool = {
+  run: async (args, { answer }) => {
+    const password = typeof answer?.password === 'string' ? answer.password : ''
+    if (!password) throw new PageToolError('bad-args', 'No password was typed on the card: only the person types it there.')
+    const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGEST), { doc, close } = await opened(node, signal)
+    try {
+      const stem = node.name.replace(/\.pdf$/i, ''), asked = String(args.name ?? '').trim().replace(/[\\/]/g, '_').slice(0, 200)
+      const name = /\.pdf$/i.test(asked || 'x') && asked ? asked : `${asked || `${stem} (locked)`}.pdf`
+      const blob = await write({ blobs: [await build(doc)], protect: { lock: { algorithm: 'AES-256', open: password, owner: '', may: { printing: true, copying: true, changing: true } }, signing: null }, cover: null })
+      let made: Node
+      try { made = await files.upload(blob, { parent: node.parent ?? undefined, name, type: 'application/pdf', conflict: 'rename' }) }
+      catch (e) {
+        if (e instanceof FilesError && e.status === 507) throw new PageToolError('too-big', 'There is no room for it: the account is over its storage quota, or the disk is full.')
+        throw e
+      }
+      return {
+        text: `Made "${made.name}", a copy of "${node.name}" locked with the password the person typed (AES-256), beside it. Undo takes it away. pdfcat's tools can't read the locked copy.`,
+        data: { file: made.id, name: made.name, of: node.id },
+        undo: { label: { en: 'Protect', ko: '암호 걸기' }, changes: [{ kind: 'file', file: made.id, object: made.object }] },
+      }
+    } finally { close() }
+  },
+}
+
+export const PAGE_TOOLS: Record<string, PageTool> = {
+  watermark: byStep((a) => {
+    const text = String(a.text ?? '').trim()
+    if (!text) throw new PageToolError('bad-args', 'text is empty: give the watermark\'s words.')
+    return { ...newStep('watermark'), mark: { ...WATERMARK, text, color: colour(a.color, WATERMARK.color), opacity: num(a.opacity, WATERMARK.opacity * 100, 5, 100, 'opacity') / 100, angle: num(a.angle, WATERMARK.angle, -360, 360, 'angle'), tiled: !!a.tiled, under: !!a.under }, which: which(a.pages) } as Step
+  }, (a) => `Put the watermark "${String(a.text)}" on {name}`, { en: 'Watermark', ko: '워터마크' }),
+  page_numbers: byStep((a) => {
+    const format = (a.format ?? NUMBERING.format) as Numbering['format'], at = (a.at ?? NUMBERING.at) as Numbering['at']
+    if (!FORMATS.includes(format)) throw new PageToolError('bad-args', `format is one of ${FORMATS.join(', ')}.`)
+    return { ...newStep('numbering'), mark: { ...NUMBERING, format, at, start: num(a.start, 1, -100000, 100000, 'start'), size: num(a.size, NUMBERING.size, 4, 72, 'size') }, which: which(a.pages) } as Step
+  }, () => 'Numbered the pages of {name}', { en: 'Page numbers', ko: '쪽 번호' }),
+  ocr: byStep((a) => ({ ...newStep('ocr'), again: !!a.again }) as Step, () => 'Recognized the text of {name}', { en: 'Recognize text', ko: '글자 인식' }, undefined, LONGER),
+  improve_scan: byStep((a) => ({ ...newStep('scan'), tone: a.tone !== false, straight: a.straight !== false }) as Step, () => 'Improved the scanned pages of {name}', { en: 'Improve scan', ko: '스캔 보정' }, undefined, LONGER),
+  compress: byStep((a) => {
+    const level = String(a.level ?? 'usual')
+    if (!['fine', 'usual', 'most'].includes(level)) throw new PageToolError('bad-args', 'level is fine, usual or most.')
+    return { ...newStep('compress'), level } as Step
+  }, (a) => `Made {name} smaller (${String(a.level ?? 'usual')})`, { en: 'Compress', ko: '압축' }, '"{name}" is as small as it gets at that level already: nothing was saved.', LONGER),
+  make_pdfa: byStep(() => newStep('archive'), () => 'Made {name} a PDF/A', { en: 'PDF/A', ko: 'PDF/A' }, undefined, LONGER),
+  trim_margins: byStep((a) => ({ ...newStep('trim'), around: num(a.around, 3, 0, 50, 'around'), which: which(a.pages) }) as Step, () => 'Trimmed the margins of {name}', { en: 'Trim margins', ko: '여백 자르기' }),
+  add_text: addText,
+  hidden_prompts: hiddenPrompts, bibtex, look_up_bibtex: lookUpBibtex, references, check_references: checkReferences, compare: compared,
+  form_fields: formFields, fill_form: fillForm, sign, protect,
+}
+
+let serving: (() => void) | null = null
+/** This page answers pdfcat's page tools (while it's open; the newest of the account's is asked) */
+export function servePdfcatTools() {
+  serving ??= servePageTools('pdfcat', { tools: PAGE_TOOLS })
+  return serving
+}

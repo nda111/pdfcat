@@ -7,7 +7,32 @@ const at = (name: string) => `${import.meta.env.BASE_URL}news/${name}`
 
 export const NEWS: News[] = [
   {
-    version: '2.3.0', date: '2026-12-18', // (the release's day, set as it's released)
+    version: '2.4.0', date: '2026-12-30', // (the release's day, set as it's released)
+    items: [
+      {
+        en: { title: 'Edit images where they are', text: 'In Markup, change an image’s brightness, contrast, hue, gamma and tone curve, or crop it and cut it to a shape. Opened again, it’s changed from the original.' },
+        ko: { title: '이미지를 그 자리에서 편집', text: '마크업에서 이미지의 밝기, 대비, 색조, 감마, 톤 곡선을 바꾸고, 자르거나 원하는 모양으로 오릴 수 있습니다. 다시 열어도 원본에서부터 고칩니다.' },
+        picture: at('images.webp'),
+      },
+      {
+        en: { title: 'Any language, kept when saved', text: 'Text you write stays as written in any language when you save: Japanese, Chinese, Arabic, Hindi and more, with symbols and emoji, in other viewers too.' },
+        ko: { title: '어떤 언어든 저장해도 그대로', text: '일본어, 중국어, 아랍어, 힌디어 등 어떤 언어로 쓴 글도, 기호와 이모지까지 저장한 그대로 다른 뷰어에서도 보입니다.' },
+        picture: at('scripts.webp'),
+      },
+      {
+        en: { title: 'askcat in pdfcat', text: 'With askcat on your server, click its cat or press Ctrl+K: ask about a paper, or have it watermark, sign, fill in, split or tidy your PDFs, each change asked first. In the viewer, its window stays beside the pages.' },
+        ko: { title: 'pdfcat 안의 askcat', text: '서버에 askcat이 있으면 고양이를 누르거나 Ctrl+K를 눌러 논문을 묻거나, 워터마크, 서명, 양식 채우기, 나누기 같은 PDF 일을 시킬 수 있습니다. 바꾸기 전에는 늘 먼저 묻고, 뷰어에서는 창이 페이지 옆에 열려 있습니다.' },
+        picture: at('ask.webp'),
+      },
+      {
+        en: { title: 'Extract images', text: 'Point at a picture or figure on a page to take it out as a PNG, or save every image in the document at once, in a ZIP.' },
+        ko: { title: '이미지 추출', text: '페이지의 사진이나 그림을 가리켜 PNG로 꺼내거나, 문서의 모든 이미지를 ZIP 하나로 한 번에 저장할 수 있습니다.' },
+        picture: at('extract.webp'),
+      },
+    ],
+  },
+  {
+    version: '2.3.0', date: '2026-12-18',
     items: [
       {
         en: { title: 'Add to bibcat, where you want it', text: 'Choose the library, your collections or a new one. The paper’s PDF goes along, as you last saved it.' },

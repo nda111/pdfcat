@@ -8,6 +8,7 @@ import ctypes
 import json
 import re
 import sys
+import unicodedata
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as c
@@ -118,14 +119,19 @@ def search(job):
             text = _flat(page.get_textpage().get_text_range())
             page.close()
             hay, needle = (text, _flat(words)) if case else (text.casefold(), _flat(words).casefold())
+            places = []
             at = hay.find(needle)
             while at >= 0 and needle:
+                places.append((at, at + len(needle)))
+                at = hay.find(needle, at + len(needle))
+            if not places and not case:
+                places = _loosely(text, words)
+            for at, end in places:
                 total += 1
                 found_here += 1
                 if len(hits) < HITS_MOST:
-                    a, b = max(0, at - AROUND), min(len(text), at + len(needle) + AROUND)
+                    a, b = max(0, at - AROUND), min(len(text), end + AROUND)
                     hits.append({'file': path, 'page': p, 'text': ('…' if a else '') + text[a:b] + ('…' if b < len(text) else '')})
-                at = hay.find(needle, at + len(needle))
         searched.append(found_here)
         doc.close()
     return {'hits': hits, 'total': total, 'searched': searched}
@@ -158,7 +164,7 @@ def annotations(job):
                 total += 1
                 if len(out) >= ANNOTS_MOST:
                     continue
-                a = {'page': p, 'kind': kind}
+                a = {'id': f'{p}:{k}', 'page': p, 'kind': kind}  # (the id: its page and its place among the page's annotations, for changing it)
                 if note := _string(annot, 'Contents').strip():
                     a['note'] = note
                 if by := _string(annot, 'T').strip():
@@ -281,6 +287,81 @@ def merge(job):
     return {'pages': len(new)}
 
 
+_DASHES = set('-\u00ad\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe63\uff0d\x02\ufffe')
+_QUOTES = str.maketrans({'\u2018': "'", '\u2019': "'", '\u201a': "'", '\u201b': "'", '\u2032': "'", '`': "'",
+                         '\u201c': '"', '\u201d': '"', '\u201e': '"', '\u201f': '"', '\u2033': '"'})
+
+
+def _loose(ch: str) -> str:
+    """A character as words are matched loosely: any case, ligatures and full widths as their letters (NFKC), curly quotes straight;
+    spaces, hyphens and dashes (and PDFium's line-break hyphen) left out, so "pre-trained", "pretrained" and "pre-\ntrained" are one"""
+    if ch in _DASHES or ch.isspace():
+        return ''
+    return ''.join(x for x in unicodedata.normalize('NFKC', ch).casefold().translate(_QUOTES) if x not in _DASHES and not x.isspace())
+
+
+def _loosely(text: str, words: str) -> list:
+    """Where the words are in a text, matched loosely (_loose): (start, end) each"""
+    if not (needle := ''.join(map(_loose, words))):
+        return []
+    hay, at = [], []
+    for k, ch in enumerate(text):
+        for x in _loose(ch):
+            hay.append(x)
+            at.append(k)
+    hay, out, i = ''.join(hay), [], 0
+    while (i := hay.find(needle, i)) >= 0:
+        out.append((at[i], at[i + len(needle) - 1] + 1))
+        i += len(needle)
+    return out
+
+
+def _matches(tp, words: str, most: int = 20) -> list:
+    """Where the words are in a page's text, as annotate finds them: (start, count) each, at most most + 1. As written first (any
+    case); if they aren't there so, loosely (_loose), each match the page's characters from its first to its last"""
+    found, s = [], tp.search(words, match_case=False)
+    while (m := s.get_next()) is not None:
+        found.append(m)
+        if len(found) > most:
+            return found
+    if found or not (needle := ''.join(map(_loose, words))):
+        return found
+    hay, at = [], []
+    for k in range(tp.count_chars()):
+        u = c.FPDFText_GetUnicode(tp.raw, k)
+        for x in _loose(chr(u)) if 0 < u < 0x110000 and not 0xD800 <= u < 0xE000 else '':
+            hay.append(x)
+            at.append(k)
+    hay, i = ''.join(hay), 0
+    while (i := hay.find(needle, i)) >= 0:
+        found.append((at[i], at[i + len(needle) - 1] - at[i] + 1))
+        if len(found) > most:
+            break
+        i += len(needle)
+    return found
+
+
+def where(job):
+    """How many times the words are on each page that has them, as annotate finds them, and the text around the first: so a card
+    can say, before it's approved, that they aren't on the page asked"""
+    doc, words, out = _open(job['in'][0]), _flat(job['text']), []
+    for p in range(1, len(doc) + 1):
+        page = doc[p - 1]
+        tp = page.get_textpage()
+        if found := _matches(tp, words, 5):
+            i, n = found[0]
+            text, over = _flat(tp.get_text_range()), _flat(tp.get_text_range(i, n))
+            at = text.casefold().find(over.casefold())
+            a, b = max(0, at - AROUND), min(len(text), at + len(over) + AROUND)
+            out.append({'page': p, 'times': len(found),
+                        'text': (('…' if a else '') + text[a:b] + ('…' if b < len(text) else '')) if at >= 0 else over})
+        tp.close()
+        page.close()
+    pages = len(doc)
+    doc.close()
+    return {'found': out, 'pages': pages}
+
+
 def annotate(job):
     doc = _open(job['in'][0])
     _check_pages(doc, [job['page']])
@@ -289,14 +370,9 @@ def annotate(job):
     w, h = page.get_size()
     rects, over = [], ''
     if words := _flat(job.get('text') or ''):
-        found = []
-        s = tp.search(words, match_case=False)
-        while (m := s.get_next()) is not None:
-            found.append(m)
-            if len(found) > 20:
-                break
+        found = _matches(tp, words)
         if not found:
-            raise Fail('bad-args', f'"{words}" is not on page {job["page"]} (as its text reads). Use pdfcat_search to find where it is.')
+            raise Fail('bad-args', f'"{words}" is not on page {job["page"]} (as its text reads). Search the PDF’s text to find where it is.')
         if len(found) > 1:
             raise Fail('bad-args', f'"{words}" is on page {job["page"]} {len(found) if len(found) <= 20 else "more than 20"} times: give a few more words around it, so it is there once.')
         i, n = found[0]
@@ -343,9 +419,152 @@ def count(job):
     return out
 
 
+def split(job):
+    """The PDF in parts, each its pages (lists from 1): written as part0.pdf, part1.pdf… in the job's folder"""
+    src = _open(job['in'][0])
+    out = []
+    for i, pages in enumerate(job['parts']):
+        _check_pages(src, pages)
+        new = pdfium.PdfDocument.new()
+        new.import_pages(src, [p - 1 for p in pages])
+        new.save(f"{job['dir']}/part{i}.pdf")
+        out.append(len(new))
+        new.close()
+    return {'parts': out}
+
+
+# (a page turned, where each side as it's shown is on the page as it's kept: shown top, right, bottom, left)
+_SIDES = {0: ('top', 'right', 'bottom', 'left'), 90: ('left', 'top', 'right', 'bottom'), 180: ('bottom', 'left', 'top', 'right'), 270: ('right', 'bottom', 'left', 'top')}
+
+
+def crop(job):
+    """Pages cut by margins, parts of the page as it's shown (top, right, bottom, left: 0 to 0.45 each), from what's shown now"""
+    doc = _open(job['in'][0])
+    pages = job.get('pages') or list(range(1, len(doc) + 1))
+    _check_pages(doc, pages)
+    cut = job['margins']
+    for p in pages:
+        page = doc[p - 1]
+        l, b, r, t = page.get_cropbox()
+        w, h = r - l, t - b
+        kept = dict(zip(_SIDES[page.get_rotation() % 360], (cut.get(k, 0) for k in ('top', 'right', 'bottom', 'left'))))
+        page.set_cropbox(l + kept['left'] * w, b + kept['bottom'] * h, r - kept['right'] * w, t - kept['top'] * h)
+        page.close()
+    _save(doc, job)
+    return {'pages': len(doc)}
+
+
+def flatten(job):
+    """Annotations and form fields drawn into the pages, as they're shown: no longer to change"""
+    doc = _open(job['in'][0])
+    pages = job.get('pages') or list(range(1, len(doc) + 1))
+    _check_pages(doc, pages)
+    done = 0
+    for p in pages:
+        page = doc[p - 1]
+        rc = c.FPDFPage_Flatten(page.raw, c.FLAT_NORMALDISPLAY)  # (PDFium's own: its fields' and annotations' appearances, into the page)
+        if rc == c.FLATTEN_FAIL:
+            raise Fail('failed', f'Page {p} could not be flattened.')
+        if rc == c.FLATTEN_SUCCESS:
+            done += 1
+        page.close()
+    _save(doc, job)
+    return {'pages': len(doc), 'flattened': done}
+
+
+def _hex(color: str):
+    if color in COLORS:
+        return COLORS[color]
+    m = re.fullmatch(r'#?([0-9a-fA-F]{6})', color or '')
+    if not m:
+        raise Fail('bad-args', f'color is one of {", ".join(COLORS)} or like #ffcc00: not {color!r}.')
+    return tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def edit_annotations(job):
+    """Annotations changed (color, note) or taken away, each by its id from `annotations` ("page:place"): all there, or none done"""
+    doc = _open(job['in'][0])
+    by_page: dict[int, list] = {}
+    for e in job['edits']:
+        p, _, k = str(e.get('id', '')).partition(':')
+        if not p.isdigit() or not k.isdigit():
+            raise Fail('bad-args', f'An annotation id is like "3:0" (from the annotations tool): not {e.get("id")!r}.')
+        by_page.setdefault(int(p), []).append((int(k), e))
+    _check_pages(doc, list(by_page))
+    changed = removed = 0
+    for p, edits in by_page.items():
+        page = doc[p - 1]
+        count = c.FPDFPage_GetAnnotCount(page.raw)
+        for k, e in edits:
+            if k >= count:
+                raise Fail('not-found', f'There is no annotation {p}:{k}: list them again (the file may have changed).')
+            annot = c.FPDFPage_GetAnnot(page.raw, k)
+            try:
+                if SUBTYPES.get(c.FPDFAnnot_GetSubtype(annot)) is None:
+                    raise Fail('bad-args', f'{p}:{k} is not a highlight, note or other mark a person made (a link or a form field?).')
+                if e.get('remove'):
+                    continue
+                if e.get('color'):
+                    r, g, b = _hex(e['color'])
+                    c.FPDFAnnot_SetAP(annot, c.FPDF_ANNOT_APPEARANCEMODE_NORMAL, None)  # (drawn again in its new color)
+                    if not c.FPDFAnnot_SetColor(annot, c.FPDFANNOT_COLORTYPE_Color, r, g, b, 255):
+                        raise Fail('failed', f'The color of {p}:{k} could not be changed.')
+                if 'note' in e and e['note'] is not None:
+                    _set_string(annot, 'Contents', str(e['note']))
+                changed += 1
+            finally:
+                c.FPDFPage_CloseAnnot(annot)
+        for k, e in sorted(edits, key=lambda x: -x[0]):
+            if e.get('remove'):
+                if not c.FPDFPage_RemoveAnnot(page.raw, k):
+                    raise Fail('failed', f'{p}:{k} could not be taken away.')
+                removed += 1
+        c.FPDFPage_GenerateContent(page.raw)
+        page.close()
+    _save(doc, job)
+    return {'pages': len(doc), 'changed': changed, 'removed': removed}
+
+
+IMAGES_MOST = 60   # (images: taken out at most, at once)
+IMAGE_LEAST = 32   # (images: px of the shorter side, at least: smaller ones are bits of the layout, not pictures)
+
+
+def images(job):
+    """The pictures on pages, each as it's kept in the PDF where it can be (a JPEG as it is), else as a PNG: written in the job's
+    folder as image<n>.<ext>; with each its page and size"""
+    doc = _open(job['in'][0])
+    pages = job.get('pages') or list(range(1, len(doc) + 1))
+    _check_pages(doc, pages)
+    out, more = [], 0
+    for p in pages:
+        page = doc[p - 1]
+        for obj in page.get_objects(filter=[c.FPDF_PAGEOBJ_IMAGE], max_depth=4):
+            w, h = obj.get_px_size()
+            if min(w, h) < IMAGE_LEAST:
+                continue
+            if len(out) >= IMAGES_MOST:
+                more += 1
+                continue
+            base = f"{job['dir']}/image{len(out)}"
+            try:
+                if obj.get_filters() == ['DCTDecode']:
+                    with open(base + '.jpg', 'wb') as f:
+                        f.write(bytes(obj.get_data(decode_simple=False)))
+                    ext = 'jpg'
+                else:
+                    obj.get_bitmap(render=False).to_pil().save(base + '.png')
+                    ext = 'png'
+            except Exception:  # noqa: BLE001
+                continue  # (one that can't be read: left out)
+            out.append({'page': p, 'file': f'image{len(out)}.{ext}', 'width': w, 'height': h})
+        page.close()
+    return {'images': out, **({'more': more} if more else {})}
+
+
 from .passages import passages  # noqa: E402 (search by meaning: each PDF's text in passages, for the index: index.py)
 
-OPS = {f.__name__: f for f in (info, outline, search, annotations, render, rotate, delete_pages, reorder, extract, merge, annotate, count, passages)}
+OPS = {f.__name__: f for f in (info, outline, search, annotations, render, rotate, delete_pages, reorder, extract, merge, annotate, where, count, passages,
+                               split, crop, flatten, edit_annotations, images)}
 
 
 def main():

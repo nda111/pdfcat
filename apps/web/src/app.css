@@ -81,3 +81,6 @@ aside[data-folded] [data-rail-label] { opacity: 0; }
 
 /* Pages askcat's answers name ("p. 7"), marked over the words where they are (page-refs.ts): askcat's ink, underlined, to be clicked */
 ::highlight(pdfcat-page) { color: light-dark(#4a72d8, #8fb0f3); text-decoration: underline; text-decoration-color: light-dark(#4a72d8, #8fb0f3); }
+
+/* askcat's cat (Command.tsx) sits above the pages' footers (36px high), not over their zoom */
+:root { --corecat-cat-bottom: 44px; --corecat-cat-right: 16px; }

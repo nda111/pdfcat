@@ -3,7 +3,7 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
-## 2.4.0 (not released yet)
+## 2.4.0 (2026-12-30)
 
 **New**
 
@@ -12,17 +12,27 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
 - Opening a PDF in the viewer shows how far that's got, as a ring filling and a per cent (corecat 1.10).
 - askcat can work with your pdfcat bookshelf, on your server: list the PDFs opened in pdfcat, read up to 10 pages at a time,
   search their text, see a PDF's outline, details and highlights, look at pages (or a part of one) as pictures; and, as you allow it, highlight words or add a note, turn,
-  delete or reorder pages (each saved as a new version, so it's undone in dbcat), or make a new PDF of some pages or of several
-  PDFs. Locked files stay unread.
+  delete, reorder or crop pages, change the color or note of highlights and notes or remove them (many at once), flatten them into
+  the pages (each saved as a new version, so it's undone in dbcat), or make a new PDF of some pages or of several PDFs, split one
+  into parts, take its pictures out as image files, or save a copy. A card that asks about pictures or annotations lists each, to
+  tick the ones you want. With pdfcat open in a tab, askcat can also do what only pdfcat's page does, by the same code as its
+  buttons: a watermark, page numbers, words written in a text box (any language, ✓), recognize text (OCR), improve scans, compress,
+  PDF/A, trim margins, fill in a form (each field shown as it was and will be, to tick), sign with a signature you kept and pick on
+  the card (askcat never picks one); and find hidden words meant for an AI, make a paper's BibTeX, list its references, compare two
+  PDFs. Looking a paper or its references up outside (Crossref and others) asks first, saying what's sent. Locked files stay unread.
 - Ask askcat (on your server, if it has askcat): draw a box on a page, or select text, and ask about it in askcat's box beside it;
   it sees that part as a picture, with its words. A change it wants to make is always asked about first, and the chat goes on in
   askcat. An answer can be kept as a note beside the PDF in your files (Paper.pdf: Paper.notes.md), and the tool shows the notes
   found there. Locked PDFs aren't sent.
-- An askcat panel in the viewer, beside the pages: one chat for each PDF, kept with it and gone on with when it's opened again,
+- askcat's cat, holding a PDF, sits at the bottom right in pdfcat: click it, or press Ctrl+K (⌘K), to tell askcat what to do
+  about the PDF in front, the pages picked or every PDF open. A change it wants to make grows out of its bubble as a card, the pages
+  it would change marked where they are, and is done only when you allow it.
+- In the viewer, askcat's window stays open at the right while you read, the pages fitting beside it (the askcat panel button, or
+  the cat), open again on the next visit if it was: one chat for each PDF, kept with it and gone on with when it's opened again,
   with Continue in askcat. Quick asks about the whole document (summary, method, limitations, contributions, a summary by section
   following its outline) have askcat read a PDF in your files page by page through pdfcat's tools, never pasted whole. "My
   highlights and notes" gathers yours into a summary. Pages an answer names ("p. 7", "7쪽") are buttons that go to that page.
-  The panel is askcat's own box, the same as everywhere in CSW Studio; the last answer is kept as a note from its head.
+  The window is askcat's own, the same as everywhere in CSW Studio; the last answer is kept as a note from its head.
 - Translate with askcat: a selection, or a whole page, into English or Korean, from the pages' menu or the Ask askcat tool. A
   selection's translation shows by it, a page's in a panel beside it. Nothing is written into the PDF; copy it, or keep it as a note.
 - In Ask askcat, a box drawn on a page also offers Table (the table in it as a table, to copy as Markdown or CSV, or download) and
@@ -46,7 +56,9 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
   was by itself), a tone curve, and Crop and shape: the part kept chosen by a frame with handles (Shift keeps its proportions),
   cut to a rectangle, a rounded one, an ellipse, a triangle, a diamond, a pentagon, a hexagon, a star or a heart. The image itself is
   kept while you work, so any of it can be changed again or taken back, each change one Undo; saved, the PDF has the image as it's
-  shown (cropped, see-through outside its shape, its colours changed, its opacity), for other programs too.
+  shown (cropped, see-through outside its shape, its colours changed, its opacity), for other programs too. The PDF also keeps the
+  image as it was, with what was changed, so opened again in pdfcat, it's changed again from that, not from what was made of it.
+  Images put on pages by earlier versions of pdfcat can now be picked and changed too, from the image as they are.
 - Text boxes in Markup: the size is typed in, or chosen from a list of the usual sizes, instead of a slider; Ctrl+Shift+> and <
   make it a size larger or smaller, while writing too.
 - Text you write (text boxes, watermarks, page numbers, headers and footers, form fields) is kept in any language when the PDF is
@@ -59,14 +71,31 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
 
 **Changed**
 
+- A change askcat makes to your PDFs (a highlight or note, pages turned, deleted or reordered, a PDF made of some pages or of
+  several) is now one step that Undo in askcat takes back at once, and that can be done again; one changed since is left as it is.
+- A question typed in the viewer's askcat panel now has the page you're looking at with it, so "this table" or "here" means that
+  page, not the first.
+- The askcat panel says a PDF has to be in dbcat (not "your files"), with Save to dbcat right there.
+- Open in viewer says it opens a new tab; the offer to add pdfcat to Chrome comes at most once in 12 hours, not in each new tab.
+- askcat finds pdfcat's tools when asked in Korean (형광펜, 메모, 회전, 쪽 지우기, 순서, 추출, 합치기), and what they answer
+  is in plain words, without the tools' names.
 - Less memory with several documents open in one tab: fewer of those not looked at are kept ready (about 15% less with four).
 - The arrow beside Save opens its menu as a finger or pen lets go, not as it goes down.
 - Ctrl (⌘) and + or - make the pages in the page view a step bigger or smaller, and Ctrl+0 brings them back to 100%, instead of
   zooming the browser's whole page.
 - Marks picked in Markup move 2 pt with the arrow keys (they moved 1 pt), a quarter of a point with Ctrl (⌘), 10 pt with Shift.
+- A PDF that's only in dbcat, never opened in pdfcat, can be changed by askcat: the card says it gives the file to pdfcat, as
+  opening it there would, and allowing it does. To only read one, askcat asks to open it in pdfcat first, with a card of its
+  own; Undo takes it back. pdfcat still doesn't read the rest of your files.
 
 **Fixed**
 
+- In the viewer with the askcat panel open, the size slider at the bottom ran over the page number and its next-page button.
+- askcat asked to approve a change to a PDF that isn't on your bookshelf (a name said loosely, such as "Paper.pdf (LoRA)"), and
+  failed only once it was approved. Now a file is found before anyone is asked, the card names the file found, and a name with a
+  note in brackets, or without .pdf, finds its file when it's the only one; if none is found, askcat is told to look, not you.
+- The offer to add pdfcat to Chrome could come just as you clicked something on the page (Open from dbcat), and take that click
+  only to close. It now waits until you've stopped for a moment.
 - A signature from an image that's see-through already (a PNG with no paper) was all taken off with the paper: nothing showed, and
   adding it said there was nothing yet. Such an image is now used as it is.
 - Zooming (Ctrl and the wheel, a trackpad's pinch, two fingers, the size slider, the size typed in, Back to 100%): pages no longer go
@@ -75,6 +104,13 @@ with how to install and update, are on [GitHub Releases](https://github.com/nda1
   view does (the page there went elsewhere).
 - Your server: a deleted account's bookshelf files were shown to the next account made, if it was given the same number before the
   hourly tidy. Each folder now says whose it is; one that's another's is put aside for a week, then deleted.
+
+- askcat asked to approve a highlight on a page that doesn't have the words (a page said as printed, not as counted), and it
+  failed only once approved. Now the words are looked for first: askcat is told the pages they are on, and the card you see is for
+  the right one.
+- A highlight or a search asked for with "pre-trained" missed "pretrained" in the PDF. Words are now found as written first, then
+  also with hyphens, spaces, case, ligatures (ﬁ) and a word broken over two lines not counted.
+- The Ask askcat tool's tip said "askcat에게 묻기 (undefined)": a tool with no shortcut now shows its name alone.
 
 ## 2.3.0 (2026-12-18)
 
