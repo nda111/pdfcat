@@ -82,7 +82,7 @@ function previewIn(docs: () => OpenDocument[]) {
     const style = document.createElement('style')
     style.dataset.askMarked = ''
     const of = ids.map((id) => CSS.escape(id)).flatMap((id) => [`[data-page="${id}"]`, `[data-preview="${id}"]`])
-    style.textContent = `${of.join(',')}{outline:3px solid #6495ed;outline-offset:2px;border-radius:4px}`
+    style.textContent = `${of.join(',')}{outline:3px solid light-dark(#4a72d8,#8fb0f3);outline-offset:2px;border-radius:4px}`
     document.head.append(style)
     document.documentElement.classList.add(MARKED)
     return () => { style.remove(); document.documentElement.classList.remove(MARKED) }

@@ -209,6 +209,13 @@ try:
         assert len(scope) == 1 and scope[0]['of'] == 'place' and scope[0]['items'] == [{'id': node, 'label': 'tale.pdf'}] and node in scope[0].get('ref', ''), scope
         outline = lambda i: pages.nth(i).evaluate('e => getComputedStyle(e).outlineStyle')
         assert outline(0) == 'solid' and outline(1) != 'solid', (outline(0), outline(1)); shot(page, 'ask-command-card')
+        # (the mark reads on the page's ground in light and dark alike: at least 3:1, as a mark that holds no text)
+        for scheme in ('light', 'dark'):
+            page.emulate_media(color_scheme=scheme)
+            got = pages.nth(0).evaluate('''e => { const lum = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map((x) => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4 }); return .2126 * r + .7152 * g + .0722 * b }
+              const a = lum(getComputedStyle(e).outlineColor), b = lum(getComputedStyle(document.documentElement).backgroundColor); return (Math.max(a, b) + .05) / (Math.min(a, b) + .05) }''')
+            assert got >= 3, (scheme, got)
+        page.emulate_media(color_scheme='light')
         cc.locator('[data-ask-allow]').click(); expect(cc).to_have_count(0)
         expect(changed).to_be_visible(timeout=15_000); page.click('#ask-changed-take'); expect(pages).to_have_count(1, timeout=15_000); assert versions() == 4
         assert outline(0) != 'solid', 'the marks gone with the card'
