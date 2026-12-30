@@ -181,6 +181,15 @@ try:
         assert asked['chat'] == 'c1' and asked['prompt'] == 'And then?' and len(files) == 1 and files[0]['node'] == node and files[0]['pages'] == [here], (here, asked)
         assert any(p['kind'] == 'text' and f'looking at p. {here} ' in p['text'] for p in asked['context']), asked
         expect(answers.last).to_be_visible(timeout=15_000)
+        # (words selected in the pages while the window is open: they become what it's about, as a chip, and go with the next question)
+        expect(box.locator('[data-command-scope=selection]')).to_have_count(0)
+        words = v.locator('[data-text] span', has_text='Whiskers grow at night').first; expect(words).to_be_attached(timeout=20_000)
+        words.evaluate('e => { const r = document.createRange(); r.selectNodeContents(e); getSelection().removeAllRanges(); getSelection().addRange(r) }')
+        expect(box.locator('[data-command-scope=selection]')).to_contain_text('선택한 글', timeout=5_000)
+        box.locator('[data-command-field]').fill('Why?'); v.keyboard.press('Enter'); expect(box.locator('[data-ask-asked]').last).to_have_text('Why?', timeout=15_000)
+        asked = told(5); said = [p for p in asked['context'] if p['kind'] == 'text' and p.get('label', '').startswith('Selected on p. 1 ')]
+        assert said and 'Whiskers grow at night' in said[0]['text'], asked
+        expect(answers.last).to_be_visible(timeout=15_000); v.evaluate('getSelection().removeAllRanges()')
         # my highlights and notes: the file's own gathered, summarized, kept as a note
         quick(5).click(); expect(box.locator('[data-ask-asked]').last).to_have_text('내 형광펜과 메모', timeout=15_000)
         for _ in range(50):
