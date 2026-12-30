@@ -7,7 +7,7 @@ const at = (name: string) => `${import.meta.env.BASE_URL}news/${name}`
 
 export const NEWS: News[] = [
   {
-    version: '2.4.0', date: '2026-12-30', // (the release's day, set as it's released)
+    version: '2.4.0', date: '2027-01-01', // (the release's day, set as it's released)
     items: [
       {
         en: { title: 'Edit images where they are', text: 'In Markup, change an image’s brightness, contrast, hue, gamma and tone curve, or crop it and cut it to a shape. Opened again, it’s changed from the original.' },

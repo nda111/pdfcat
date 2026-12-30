@@ -3,7 +3,7 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
-## 2.4.0 (2026-12-30)
+## 2.4.0 (2027-01-01)
 
 **New**
 
