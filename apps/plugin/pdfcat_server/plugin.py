@@ -1970,3 +1970,22 @@ async def passages(user, q: str = '', limit: int = 12):
         return await run_in_threadpool(_index.find, store, user, q, limit, 8)
     except ToolError as e:
         raise HTTPException(400, e.message)
+
+
+# ---- what each tool is shown as (corecat 1.13: a group's head in the one card of an answer, "형광펜 · tale.pdf", and the card's words
+# when it has none of its own): those declared without one, in both languages
+LABELS = {
+    'list_files': ('List PDFs', 'PDF 목록'), 'read_page': ('Read pages', '쪽 읽기'), 'search': ('Search PDFs', 'PDF에서 찾기'),
+    'outline': ('Outline', '목차'), 'info': ('PDF details', 'PDF 정보'), 'annotations': ('List annotations', '주석 목록'),
+    'render_page': ('Look at a page', '쪽 보기'), 'open': ('Open in pdfcat', 'pdfcat에서 열기'), 'annotate': ('Highlight or note', '형광펜·메모'),
+    'rotate': ('Rotate pages', '쪽 회전'), 'delete_pages': ('Delete pages', '쪽 삭제'), 'reorder': ('Reorder pages', '쪽 순서 바꾸기'),
+    'extract': ('Extract pages', '쪽 추출'), 'merge': ('Merge PDFs', 'PDF 합치기'), 'split': ('Split a PDF', 'PDF 나누기'),
+    'crop': ('Crop pages', '쪽 자르기'), 'edit_annotations': ('Change annotations', '주석 고치기'), 'flatten': ('Flatten', '평탄화'),
+    'extract_images': ('Extract images', '이미지 추출'), 'save_copy': ('Save a copy', '사본 저장'), 'find_passages': ('Find passages', '구절 찾기'),
+    'hidden_prompts': ('Find hidden prompts', '숨은 프롬프트 찾기'), 'bibtex': ('BibTeX', 'BibTeX'), 'look_up_bibtex': ('Look up BibTeX', 'BibTeX 찾아보기'),
+    'references': ('References', '참고문헌'), 'check_references': ('Check references', '참고문헌 검증'), 'compare': ('Compare PDFs', 'PDF 비교'),
+    'form_fields': ('Form fields', '양식 칸'),
+}
+for _tool, _words in LABELS.items():  # (not _ko: that's the module's own)
+    if _tool in app.tools and not app.tools[_tool].label:
+        app.tools[_tool].label = dict(zip(('en', 'ko'), _words))
