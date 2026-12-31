@@ -118,6 +118,10 @@ export function useFinding({ pages, onOpen, onShow }: Props) {
     /** what's found on a page, and which is the one gone to */
     on: (pageId: string) => ({ matches: byPage.get(pageId) ?? [], now }),
     open: () => setOpen(true),
+    /** (askcat's find, view-control.ts) the words looked for, the bar open; gone on to another found one; how many, and which */
+    seek: (words: string) => { setOpen(true); setSought(words) },
+    step: (by: 1 | -1) => go(by),
+    found: () => ({ count: matches.length, at: Math.max(0, at) + 1, looking }),
     bar: (
       <AnimatePresence>
         {open && (

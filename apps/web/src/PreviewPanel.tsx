@@ -16,6 +16,7 @@ import { easeOutSoft, fade, stillNow, transitions } from '@corecat/ui/motion'
 import { Copy, ExternalLink, Highlighter, Info, Link2, MoveHorizontal, MoveVertical, Scaling, Search, Strikethrough, Underline } from 'lucide-react'
 import { animate, AnimatePresence, motion, motionValue, type MotionValue } from 'motion/react'
 import { flushSync } from 'react-dom'
+import { setControls } from './view-control'
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { toast } from 'sonner'
 import { useOcrReview } from './OcrReview'
@@ -67,7 +68,7 @@ const PILL = 100 // (px, the choice of fits)
 const REAL = 96 / 72 // (px for a point, at 100%: as big as on paper)
 
 /** Each page as wide as the panel, or as high; or all at one zoom, whatever the panel's size */
-type Fit = 'width' | 'height' | 'free'
+export type Fit = 'width' | 'height' | 'free'
 
 /** A page to go to (`time` tells one request from the next for the same page) */
 export type Reveal = { pageId: string; /** how far down it (0 to 1) */ down?: number; /** that place is to be well in sight, not at the top */ within?: boolean; /** it's there at once, not slid to */ still?: boolean; /** marked there for a moment, in parts of the page */ flash?: Spot['parts']; time: number }
@@ -221,6 +222,13 @@ export function PreviewPanel({ layout, level, leave, controls, docs, room, revea
   useEffect(() => { leave.current = () => leaveCrop() || leaveMark() || up.leave() })
   const [shelf, setShelf] = useState(0)
   const finding = useFinding({ pages: docs.flatMap((d) => d.pages), onOpen: onNeeded, onShow: (pageId, down) => onGo(pageId, down, true) })
+  // (lent to askcat's view tools, view-control.ts: the zoom, the fit and find, as they are now)
+  const lent = useRef({ zoom, fitTo, finding })
+  lent.current = { zoom, fitTo, finding }
+  useEffect(() => setControls({
+    zoom: (to) => setZoom(to), fit: (to) => setFitTo(to), zoomNow: () => lent.current.zoom, fitNow: () => lent.current.fitTo,
+    seek: (words) => lent.current.finding.seek(words), step: (by) => lent.current.finding.step(by), found: () => lent.current.finding.found(),
+  }), [])
   const seen = groups.map(({ doc, pages }) => {
     const numbers = numbersOf(doc.pages.map(marked))
     return { doc, pages: pages.map(({ page, number }) => ({ page: marked(page), number, counted: numbers.get(page.id) })) }

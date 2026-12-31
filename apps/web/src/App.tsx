@@ -30,6 +30,7 @@ import { type Moved, moveOn, readPdf, readWeb, isDefault, setUpDefault, takeFrom
 import { chooseFiles, isImage, isPdf, isWriting, type Opened } from './files'
 import { HiddenDialog } from './HiddenDialog'
 import { OutlinePanel } from './OutlinePanel'
+import { addViewTools, setControls } from './view-control'
 import { Command } from './Command'
 import { closeCommand, openCommand } from '@corecat/ui/ask'
 import { currentLang, t, useLang } from './i18n'
@@ -879,6 +880,15 @@ export function App() {
   }
   const otherPicker = useRef<HTMLInputElement>(null)
   const goToPage = (number: number) => { const page = active?.pages[number - 1]; if (page) setReveal({ pageId: page.id, down: 0, time: performance.now() }) }
+  // (lent to askcat's view tools, view-control.ts: a place shown, a document in front, the layout, the outline; and the tools, while it's here)
+  const viewing_ = useRef({ toRead: null as OpenDocument | null, compact: false })
+  useEffect(() => setControls({
+    reveal: (pageId, down, flash) => { showView('page'); setReveal({ pageId, down, within: down > 0, ...(flash?.length && { flash }), time: performance.now() }) },
+    show: (id) => dispatch({ type: 'show', id, mode: 'only' }),
+    layout: (to) => { setNeeded(null); setKeptLayout(to) },
+    outline: () => { if (!viewing_.current.toRead) return false; if (viewing_.current.compact) { setDrawer('side'); setDrawerTab('side') } return true },
+  }), [])
+  useEffect(() => addViewTools(), [])
 
   /** What can be done, to some pages (those selected, or the one a menu is open for) and besides */
   function actionsFor(picked: ReadonlySet<string>): Actions {
@@ -1166,6 +1176,7 @@ export function App() {
   const [askPanel, setAskPanel] = useState<'open' | 'shut'>('shut')
   if (viewing && active && !compact) actions.askPanel = () => (askPanel === 'open' ? closeCommand() : openCommand())
   const chosenLayout = compact && keptLayout === 'both' ? 'view' : keptLayout !== 'auto' ? keptLayout : room >= 760 && !compact ? 'both' : 'workspace'
+  viewing_.current = { toRead, compact }
   // (the page view needed for something, though only the workspace was chosen: it's there until another is chosen, or the tool is done. What was chosen stays, for the next visit.)
   const [needed, setNeeded] = useState<'tool' | 'page' | null>(null)
   const layout = viewing ? 'view' : chosenLayout === 'workspace' && needed ? (room >= 540 && !compact ? 'both' : 'view') : chosenLayout
