@@ -30,7 +30,18 @@ import { marksInFile, readMarks } from './pdf/marked'
 import { parseRanges } from './ranges'
 import { highlightOf, placed } from './suggestions'
 import { fromShown, toShown } from './turns'
-import { askWindow, changeOpen, isHandle, onAsked, openHere, pagesOf, undoOpen, where } from './ask-open'
+import { askWindow, changeOpen, handleOf, isHandle, madeOpen, onAsked, openHere, pagesOf, pipelinesChanged, undoOpen, where } from './ask-open'
+import { merge as mergeDocs, partOf } from './documents'
+import { fix, plansFor } from './fixing'
+import { shapeIn, type ShapeName } from './shapes'
+import { pointFrom, turnedBack } from './markup'
+import { exportAs, NoTextError, type Export } from './pdf/save'
+import { fixedWords, wordsIn } from './pdf/write'
+import { readWeb } from './extension'
+import { readImages } from './pdf/read-pages'
+import { isImage, isWriting } from './files'
+import { store } from './store'
+import { keepPipelines, keptPipelines, STEP_KINDS, type Pipeline, type StepKind } from './pipeline'
 
 const LONGEST = 115_000 // (ms: within corecat's 120 s for a tool)
 const LONGER = 590_000 // (ms: a long one's, OCR say, within the 600 s a page tool has while it says it's working: servePageTools does)
@@ -480,6 +491,293 @@ async function changeAsked(d: Record<string, unknown>): Promise<Record<string, u
   return { change: changeOpen(here, next), pages: next.length }
 }
 
+// ======== the rest of pdfcat's Tools, given to askcat as tools (the user, 2026-12-31: "도구에 있는 것들 전부"), each with its panel's own
+// options and defaults: export, straighten, draw a shape, make a PDF of files, a word OCR read wrong written right, a web page as a
+// PDF, extract/split/merge/save a copy of a document open here, and the pipelines (list, read, make, change, delete, run)
+
+/** Pages said ("3", "2-5", "all", "odd", "even"), in the order said */
+function pagesIn(said: unknown, count: number): number[] {
+  const s = String(said ?? 'all').trim().toLowerCase()
+  if (!s || s === 'all' || s === '*') return Array.from({ length: count }, (_, i) => i + 1)
+  if (s === 'odd' || s === 'even') return Array.from({ length: count }, (_, i) => i + 1).filter((n) => n % 2 === (s === 'odd' ? 1 : 0))
+  return pagesSaid(said, count)
+}
+/** A file written by the page's own saving code, caught here instead of going to the device */
+function caught(name: string): { handle: FileSystemFileHandle; blob: () => Blob } {
+  const parts: BlobPart[] = []
+  const handle = { kind: 'file', name, createWritable: async () => ({ write: async (p: BlobPart | Blob) => { parts.push(p) }, close: async () => {}, abort: async () => { parts.length = 0 } }) }
+  return { handle: handle as unknown as FileSystemFileHandle, blob: () => new Blob(parts) }
+}
+/** A file made, put in dbcat beside the one it's of (the person's My files, for one open here only), as the step's change */
+async function putBeside(node: Node, blob: Blob, name: string, type: string): Promise<{ made: Node; change: { kind: 'file'; file: string; object: string | null } }> {
+  try {
+    const made = await files.upload(blob, { parent: isHandle(node.id) ? undefined : node.parent ?? undefined, name, type, conflict: 'rename' })
+    return { made, change: { kind: 'file', file: made.id, object: made.object ?? null } }
+  } catch (e) {
+    if (e instanceof FilesError && e.status === 507) throw new PageToolError('too-big', 'There is no room for it: the account is over its storage quota, or the disk is full.')
+    throw e
+  }
+}
+const stemOf = (name: string) => name.replace(/\.pdf$/i, '')
+
+// ---- Export to (the dialog's: PNG at 150 dpi first; Word and PowerPoint with tables as tables, PowerPoint editable)
+const EXPORTS: Record<string, { as: string; ending: string; mime: string }> = {
+  png: { as: 'image/png', ending: 'png', mime: 'image/png' }, jpeg: { as: 'image/jpeg', ending: 'jpg', mime: 'image/jpeg' }, jpg: { as: 'image/jpeg', ending: 'jpg', mime: 'image/jpeg' },
+  docx: { as: 'docx', ending: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+  pptx: { as: 'pptx', ending: 'pptx', mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
+  xlsx: { as: 'xlsx', ending: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+  md: { as: 'markdown', ending: 'md', mime: 'text/markdown' }, markdown: { as: 'markdown', ending: 'md', mime: 'text/markdown' },
+  html: { as: 'html', ending: 'html', mime: 'text/html' }, txt: { as: 'text', ending: 'txt', mime: 'text/plain' }, text: { as: 'text', ending: 'txt', mime: 'text/plain' },
+  pdfa: { as: 'pdfa', ending: 'pdf', mime: 'application/pdf' },
+}
+const exportTo: PageTool = {
+  run: async (args) => {
+    const f = EXPORTS[String(args.format ?? 'png').toLowerCase()]
+    if (!f) throw new PageToolError('bad-args', `format is one of ${Object.keys(EXPORTS).join(', ')}.`)
+    const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGER), w = await workOn(node, signal, args), { doc, close } = w
+    try {
+      const numbers = pagesIn(args.pages, doc.pages.length), from = [{ doc, pages: numbers.map((n) => ({ page: doc.pages[n - 1]!, number: n })) }]
+      const image = f.as === 'image/png' || f.as === 'image/jpeg', digits = String(doc.pages.length).length
+      const name = image ? (numbers.length === 1 ? `${stemOf(node.name)}-${String(numbers[0]).padStart(digits, '0')}.${f.ending}` : `${stemOf(node.name)}.zip`) : f.as === 'pdfa' ? `${stemOf(node.name)} (PDF-A).pdf` : `${stemOf(node.name)}.${f.ending}`
+      const what = (image ? { as: f.as, dpi: num(args.dpi, 150, 36, 600, 'dpi'), from } : f.as === 'pptx' ? { as: 'pptx', editable: args.editable !== false, tables: args.tables !== false, from } : f.as === 'docx' ? { as: 'docx', tables: args.tables !== false, from } : { as: f.as, from }) as Export
+      const out = caught(name)
+      try { await exportAs(what, { handle: out.handle, name }, () => {}, signal) } catch (e) { if (e instanceof NoTextError) throw new PageToolError('bad-args', 'Nothing is written on those pages to take out (scans?): recognize their text first (ocr), or export them as images.'); throw e }
+      const { made, change } = await putBeside(node, out.blob(), name, image && numbers.length > 1 ? 'application/zip' : f.mime)
+      return { text: `Exported ${numbers.length === doc.pages.length ? 'all of' : `pages ${numbers.join(', ')} of`} "${node.name}" as "${made.name}", beside it in dbcat. Undo takes it away.`, data: { file: made.id, name: made.name }, undo: { label: { en: 'Export', ko: '내보내기' }, changes: [change] } }
+    } finally { close() }
+  },
+}
+
+// ---- Straighten (tilt): each page laid level, by the angle said or as found (the dialog's first guess); light kept as it is
+const straighten: PageTool = {
+  run: async (args) => {
+    const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGER), w = await workOn(node, signal, args), { doc, close } = w
+    try {
+      const numbers = pagesIn(args.pages, doc.pages.length), pages = numbers.map((n) => doc.pages[n - 1]!)
+      const angle = args.angle === undefined || args.angle === null || args.angle === '' ? null : num(args.angle, 0, -45, 45, 'angle')
+      const set = angle === null ? undefined : new Map(pages.map((p) => [p.id, { turn: 0, angle: -angle }]))
+      const plans = await plansFor(pages, { straight: true, set }, () => {}, signal)
+      const { pages: fixed } = await fix(doc, plans, signal)
+      if (!fixed.size) return { text: `The pages of "${node.name}" are level already: nothing was changed.`, data: { file: node.id, name: node.name } }
+      const next = doc.pages.map((p) => fixed.get(p.id) ?? p)
+      return await finished(w, w.here ? { pages: next } : { blob: await build({ ...doc, pages: next }) }, `Straightened ${fixed.size} page${fixed.size === 1 ? '' : 's'} of {name}`, { en: 'Straighten', ko: '기울기 바로잡기' })
+    } finally { close() }
+  },
+}
+
+// ---- Draw a shape (Markup's: a rectangle, an ellipse, a check mark, a cross, a line, an arrow), in red as Markup's ink, 2 pt
+const DRAWN = ['rectangle', 'ellipse', 'triangle', 'star', 'heart', 'check', 'cross', 'line', 'arrow'] as const
+const draw: PageTool = {
+  run: async (args) => {
+    const shape = String(args.shape ?? 'rectangle') as (typeof DRAWN)[number]
+    if (!DRAWN.includes(shape)) throw new PageToolError('bad-args', `shape is one of ${DRAWN.join(', ')}.`)
+    const x = num(args.x, 10, 0, 100, 'x') / 100, y = num(args.y, 10, 0, 100, 'y') / 100, wd = num(args.width, 20, 0.5, 100, 'width') / 100, ht = num(args.height, shape === 'line' || shape === 'arrow' ? 0 : 10, 0, 100, 'height') / 100
+    const color = colour(args.color, '#e60000'), line = num(args.line_width, 2, 0.25, 40, 'line_width'), fill = args.fill ? colour(args.fill, color) : undefined
+    const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGEST), w = await workOn(node, signal, args), { doc, close } = w
+    try {
+      const at = Number(args.page) - 1, page = doc.pages[at]
+      if (!page) throw new PageToolError('bad-args', `It has ${doc.pages.length} pages: page is 1 to ${doc.pages.length}.`)
+      const sheet = getSource(page.sourceId)!.sizes[page.index]!, common = { id: crypto.randomUUID(), color, opacity: 1, time: Date.now() }
+      // (its box is as shown, from the page's top left; kept in parts of the page as it is in its file)
+      const box = turnedBack({ left: x, top: y, width: wd, height: ht }, page.rotation)
+      let mark: Markup
+      if (shape === 'line' || shape === 'arrow') {
+        const [a, b] = [pointFrom([x, y], page.rotation), pointFrom([x + wd, y + ht], page.rotation)]
+        mark = { ...common, kind: shape, from: a, to: b, width: line }
+      } else if (shape === 'cross') {
+        mark = { ...common, kind: 'ink', strokes: [[[box.left, box.top], [box.left + box.width, box.top + box.height]], [[box.left + box.width, box.top], [box.left, box.top + box.height]]], width: line }
+      } else {
+        const name: ShapeName = shape === 'rectangle' ? 'rect' : shape
+        mark = { ...common, kind: 'shape', shape: name, contours: shapeIn(name, box, (box.width * sheet.width) / Math.max(1e-6, box.height * sheet.height)), width: line, ...(fill && { fill }), way: Math.round(page.rotation / 90) % 4 }
+      }
+      const pages: Page[] = doc.pages.map((p, i) => (i === at ? { ...p, markups: [...(p.markups ?? []), mark] } : p))
+      return await finished(w, { pages }, `Drew ${shape === 'ellipse' || shape === 'arrow' ? 'an' : 'a'} ${shape} on page ${at + 1} of {name}`, { en: 'Draw', ko: '도형 그리기' })
+    } finally { close() }
+  },
+}
+
+// ---- Correct a word OCR read wrong (the review's): on a page whose text pdfcat recognized here
+const correctOcr: PageTool = {
+  run: async (args) => {
+    const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGEST), w = await workOn(node, signal, args), { doc, close } = w
+    try {
+      if (!w.here) throw new PageToolError('bad-args', 'Only a document open in pdfcat whose text pdfcat recognized (ocr) there can have its words written right: open it there first.')
+      const at = Number(args.page) - 1, page = doc.pages[at], wrong = String(args.wrong ?? '').trim(), right = String(args.right ?? '').trim()
+      if (!page) throw new PageToolError('bad-args', `It has ${doc.pages.length} pages: page is 1 to ${doc.pages.length}.`)
+      if (!page.over) throw new PageToolError('bad-args', `Page ${at + 1} has no text recognized in pdfcat (ocr it first, or its text is the file's own).`)
+      if (!wrong || !right) throw new PageToolError('bad-args', 'wrong (the word as read) and right (as it should be) are both needed.')
+      const words = await wordsIn(getSource(page.over.sourceId)!.blob, page.over.index), there = words.flatMap((x, k) => (x.text === wrong ? [k] : []))
+      if (!there.length) throw new PageToolError('not-found', `"${wrong}" is not among the words read on page ${at + 1}.`)
+      const made = await openSource(await fixedWords(getSource(page.over.sourceId)!.blob, page.over.index, Object.fromEntries(there.map((k) => [k, right]))))
+      const pages = doc.pages.map((p, i) => (i === at ? { ...p, over: { sourceId: made.id, index: page.over!.index } } : p))
+      return await finished(w, { pages }, `Wrote "${right}" for "${wrong}" (${there.length} time${there.length === 1 ? '' : 's'}) in the text read on page ${at + 1} of {name}`, { en: 'Correct OCR text', ko: 'OCR 글자 고치기' })
+    } finally { close() }
+  },
+}
+
+// ---- Make a PDF of files in dbcat: pictures into one (the Images dialog's: each page as big as its picture, no margin; read too
+// only if asked), and each Word, PowerPoint, Excel, Markdown or HTML file into one of its own; beside the first in dbcat
+async function anyFile(asked: unknown): Promise<Node> {
+  const r = await hub.api('GET', `/api/pdfcat/tool-any-file?${new URLSearchParams({ file: String(asked ?? '') })}`)
+  if (r.status !== 200) throw new PageToolError(r.status === 404 ? 'not-found' : 'bad-args', (r.body && typeof r.body === 'object' && 'detail' in r.body ? String((r.body as { detail: unknown }).detail) : '') || 'That file could not be found.')
+  const f = r.body as { id: string; to_give: boolean }
+  return f.to_give ? files.pick(f.id, 'read') : files.get(f.id)
+}
+const makePdf: PageTool = {
+  run: async (args) => {
+    const asked = Array.isArray(args.files) ? args.files.map(String) : []
+    if (!asked.length) throw new PageToolError('bad-args', 'files is empty: give the pictures or documents (their ids or names in dbcat).')
+    const nodes = await Promise.all(asked.map(anyFile)), signal = AbortSignal.timeout(LONGER)
+    const read = await Promise.all(nodes.map(async (n) => new File([await files.read(n.id, { version: n.object })], n.name, { type: n.type ?? '' })))
+    const pictures = read.filter((f) => isImage(f)), writing = read.filter((f) => !isImage(f) && isWriting(f)), other = read.filter((f) => !isImage(f) && !isWriting(f))
+    if (other.length) throw new PageToolError('bad-args', `${other.map((f) => `"${f.name}"`).join(', ')}: not a picture, nor a Word, PowerPoint, Excel, Markdown or HTML file.`)
+    const layout = { paper: args.paper === 'a4' ? 'a4' : 'image', margin: num(args.margin, 0, 0, 50, 'margin') } as const
+    const made: { made: Node; change: { kind: 'file'; file: string; object: string | null } }[] = []
+    if (pictures.length) {
+      const words = args.ocr ? await readImages(pictures, () => {}, signal) : undefined
+      const first = stemOf(pictures[0]!.name.replace(/\.\w+$/, '')), name = `${pictures.length > 1 ? `${first} (+${pictures.length - 1})` : first}.pdf`
+      made.push(await putBeside(nodes[read.indexOf(pictures[0]!)]!, await write({ blobs: pictures, layout, words }), name, 'application/pdf'))
+    }
+    for (const f of writing) made.push(await putBeside(nodes[read.indexOf(f)]!, await (await import('./pdf/sheets')).fileToPdf(f, () => {}, signal), `${f.name.replace(/\.\w+$/, '')}.pdf`, 'application/pdf'))
+    return { text: `Made ${made.map((m) => `"${m.made.name}"`).join(', ')} in dbcat, beside ${made.length === 1 ? 'the first file' : 'their files'}. Undo takes ${made.length === 1 ? 'it' : 'them'} away.`, data: { files: made.map((m) => ({ file: m.made.id, name: m.made.name })) }, undo: { label: { en: 'Make a PDF', ko: 'PDF 만들기' }, changes: made.map((m) => m.change) } }
+  },
+}
+
+// ---- A web page as a PDF (the extension reads it, in the person's browser; it opens here, unsaved, as the page's own Web does)
+const webToPdf: PageTool = {
+  run: async (args) => {
+    const url = String(args.url ?? '').trim()
+    if (!/^https?:\/\/\S+$/i.test(url) || !URL.canParse(url)) throw new PageToolError('bad-args', 'url is a web address, from http:// or https://.')
+    const before = new Set(store.get().docs.map((d) => d.id))
+    readWeb(url)
+    const doc = await new Promise<OpenDocument | null>((done) => {
+      const timer = setTimeout(() => { off(); done(null) }, 90_000)
+      const off = store.subscribe(() => { const d = store.get().docs.find((x) => !before.has(x.id)); if (d) { clearTimeout(timer); off(); done(d) } })
+    })
+    if (!doc) throw new PageToolError('failed', "The page wasn't read: pdfcat's browser extension reads web pages, and it isn't there, or the page couldn't be reached.")
+    return { text: `Read ${url} as "${doc.name}" (${doc.pages.length} pages), open in pdfcat, not saved yet. For tools its file is ${handleOf(doc)}.`, data: { file: handleOf(doc), name: doc.name, pages: doc.pages.length } }
+  },
+}
+
+// ---- Extract, split, merge, save a copy, of documents open here (by their handles): as the page does them, in the workspace
+async function openMake(d: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const what = String(d.make ?? ''), docOf = (f: unknown) => { const x = openHere(String(f ?? '')); if (!x) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.'); return x }
+  if (what === 'extract') {
+    const doc = docOf(d.file), numbers = pagesIn(d.pages, doc.pages.length), part = partOf(doc, numbers)
+    if (typeof d.name === 'string' && d.name.trim()) part.name = d.name.trim().replace(/[\\/]/g, '_').replace(/(?<!\.pdf)$/i, '.pdf')
+    return { change: madeOpen([part], [doc]), text: `Made "${part.name}" of pages ${numbers.join(', ')} of "${doc.name}", open in pdfcat under it, not saved yet. For tools its file is ${handleOf(part)}. Undo takes it away.`, data: { file: handleOf(part), name: part.name, pages: part.pages.length } }
+  }
+  if (what === 'split') {
+    const doc = docOf(d.file), n = doc.pages.length, at = String(d.at ?? '').trim(), every = Number(d.every ?? 0)
+    const starts = at ? [...new Set([1, ...pagesSaid(at, n)])].sort((a, b) => a - b) : every >= 1 ? Array.from({ length: Math.ceil(n / every) }, (_, i) => i * every + 1) : null
+    if (!starts) throw new PageToolError('bad-args', 'Say where the parts start (at: "4,9") or how many pages each has (every).')
+    const parts = starts.map((s, i) => partOf(doc, Array.from({ length: (starts[i + 1] ?? n + 1) - s }, (_, k) => s + k)))
+    if (parts.length < 2) throw new PageToolError('bad-args', 'That makes one part only: nothing to split.')
+    return { change: madeOpen(parts, [doc]), text: `Split "${doc.name}" into ${parts.length} documents (${parts.map((p) => `"${p.name}"`).join(', ')}), open in pdfcat under it, not saved yet. Undo takes them away.`, data: { files: parts.map((p) => ({ file: handleOf(p), name: p.name, pages: p.pages.length })) } }
+  }
+  if (what === 'merge') {
+    const docs = (Array.isArray(d.files) ? d.files : []).map(docOf)
+    if (docs.length < 2) throw new PageToolError('bad-args', 'Merging takes two documents or more.')
+    const name = typeof d.name === 'string' && d.name.trim() ? d.name.trim().replace(/[\\/]/g, '_').replace(/(?<!\.pdf)$/i, '.pdf') : `${stemOf(docs[0]!.name)} (merged).pdf`
+    const one = mergeDocs(docs, name)
+    return { change: madeOpen([one], docs), text: `Merged ${docs.map((x) => `"${x.name}"`).join(', ')} into "${name}", open in pdfcat, not saved yet. For tools its file is ${handleOf(one)}. Undo takes it away.`, data: { file: handleOf(one), name, pages: one.pages.length } }
+  }
+  if (what === 'save_copy') {
+    const doc = docOf(d.file), name = typeof d.name === 'string' && d.name.trim() ? d.name.trim().replace(/[\\/]/g, '_').replace(/(?<!\.pdf)$/i, '.pdf') : doc.name
+    const { made, change } = await putBeside({ id: handleOf(doc), name: doc.name } as unknown as Node, await build(doc), name, 'application/pdf')
+    return { change, text: `Saved a copy of "${doc.name}" as it is here in dbcat, as "${made.name}" (in My files). Undo takes it away.`, data: { file: made.id, name: made.name } }
+  }
+  throw new PageToolError('bad-args', `Not done here: ${what}.`)
+}
+
+// ---- Pipelines (the Pipelines dialog's): kept with the account (account.ts), every step with the dialog's defaults
+const STEP_OPTIONS = 'merge{name, order: listed|name}, split{by: every|parts|ranges, every: 1, parts: 2, ranges: "1-3, 4-6"}, pick{pages: "1"}, rotate{by: 90|180|270 (90), pages: all}, trim{around: 3 (mm), pages}, watermark{text, size: 0.7, angle: 45, opacity: 0.18, color: #e60000, under: false, tiled: false, pages}, numbering{format: n, at: bottom center, start: 1, size: 10, color: #333333, pages}, ocr{again: false}, scan{tone: true, straight: true}, compress{level: fine|usual|most (usual)}, flatten, archive (PDF/A), each{steps}, if{when: more|fewer|name, than: 10, text, steps}, call{pipeline: its name}, note{text}'
+function stepFrom(o: unknown, all: Pipeline[]): Step {
+  if (!o || typeof o !== 'object') throw new PageToolError('bad-args', `A step is an object with its kind: ${STEP_OPTIONS}.`)
+  const g = o as Record<string, unknown>, kind = String(g.kind ?? '') as StepKind
+  if (!STEP_KINDS.includes(kind)) throw new PageToolError('bad-args', `A step's kind is one of ${STEP_KINDS.join(', ')}: not ${JSON.stringify(g.kind)}.`)
+  const s = newStep(kind) as Record<string, unknown>
+  const pick = (v: unknown): Which => { const t = String(v ?? 'all').trim().toLowerCase(); return !t || t === 'all' ? { of: 'all', some: '' } : t === 'odd' || t === 'even' ? { of: t, some: '' } : { of: 'some', some: String(v) } }
+  if ('which' in s && (g.pages !== undefined || g.which !== undefined)) s.which = pick(g.pages ?? g.which)
+  if (kind === 'watermark' || kind === 'numbering') { const m = { ...(s.mark as Record<string, unknown>) }; for (const k of Object.keys(m)) if (g[k] !== undefined) m[k] = typeof m[k] === 'number' ? Number(g[k]) : typeof m[k] === 'boolean' ? !!g[k] : String(g[k]); s.mark = m }
+  if (kind === 'call') { const p = all.find((x) => x.id === g.pipeline || x.name === g.pipeline); if (!p) throw new PageToolError('not-found', `No pipeline called ${JSON.stringify(g.pipeline)} to call.`); s.pipeline = p.id }
+  for (const k of Object.keys(s)) if (!['id', 'kind', 'which', 'mark', 'steps', 'pipeline'].includes(k) && g[k] !== undefined) s[k] = typeof s[k] === 'number' ? Number(g[k]) : typeof s[k] === 'boolean' ? !!g[k] : String(g[k])
+  if ('steps' in s) s.steps = (Array.isArray(g.steps) ? g.steps : []).map((x) => stepFrom(x, all))
+  return s as Step
+}
+const stepsFrom = (said: unknown, all: Pipeline[]): Step[] => {
+  let list: unknown = said
+  if (typeof said === 'string') try { list = JSON.parse(said) } catch { throw new PageToolError('bad-args', `steps is a JSON list of steps: ${STEP_OPTIONS}.`) }
+  if (!Array.isArray(list) || !list.length) throw new PageToolError('bad-args', `steps is a list of one step or more: ${STEP_OPTIONS}.`)
+  return list.map((x) => stepFrom(x, all))
+}
+/** A step as the model reads it: its kind and options, no ids */
+const shownStep = (s: Step, all: Pipeline[]): Record<string, unknown> => {
+  const { id: _, ...rest } = s as Step & Record<string, unknown>
+  if (s.kind === 'call') return { kind: 'call', pipeline: all.find((p) => p.id === s.pipeline)?.name ?? s.pipeline }
+  if ('steps' in s) return { ...rest, steps: s.steps.map((x) => shownStep(x, all)) }
+  return rest
+}
+const pipelineOf = (asked: unknown, all = keptPipelines()) => {
+  const p = all.find((x) => x.id === asked) ?? all.find((x) => x.name === String(asked ?? '')) ?? all.find((x) => x.name.toLowerCase() === String(asked ?? '').trim().toLowerCase())
+  if (!p) throw new PageToolError('not-found', `No pipeline called ${JSON.stringify(asked)}: list_pipelines lists them.`)
+  return p
+}
+const nowPipelines = () => keptPipelines()
+const listPipelines: PageTool = { run: () => { const all = keptPipelines(); return { data: { pipelines: all.map((p) => ({ name: p.name, steps: p.steps.map((s) => s.kind) })) }, ...(!all.length && { text: 'No pipelines are kept yet.' }) } } }
+const readPipeline: PageTool = { run: (args) => { const all = keptPipelines(), p = pipelineOf(args.pipeline, all); return { data: { name: p.name, steps: p.steps.map((s) => shownStep(s, all)) } } } }
+const makePipeline: PageTool = {
+  run: (args) => {
+    const all = keptPipelines(), name = String(args.name ?? '').trim()
+    if (!name) throw new PageToolError('bad-args', 'name is the pipeline\'s name.')
+    if (all.some((p) => p.name === name)) throw new PageToolError('bad-args', `A pipeline is called "${name}" already: change that one (edit_pipeline), or give another name.`)
+    const p: Pipeline = { id: crypto.randomUUID(), name, steps: stepsFrom(args.steps, all) }
+    return { text: `Made the pipeline "${name}" (${p.steps.map((s) => s.kind).join(' → ')}). Undo takes it away.`, data: { name, steps: p.steps.map((s) => shownStep(s, [...all, p])) }, undo: { label: { en: 'Make a pipeline', ko: '파이프라인 만들기' }, changes: [pipelinesChanged(all, [...all, p], keepPipelines, nowPipelines)] } }
+  },
+}
+const editPipeline: PageTool = {
+  run: (args) => {
+    const all = keptPipelines(), p = pipelineOf(args.pipeline, all), name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : p.name
+    if (name !== p.name && all.some((x) => x.name === name)) throw new PageToolError('bad-args', `A pipeline is called "${name}" already.`)
+    const now: Pipeline = { ...p, name, steps: args.steps !== undefined && args.steps !== '' ? stepsFrom(args.steps, all) : p.steps }
+    return { text: `Changed the pipeline "${p.name}"${name !== p.name ? `, now "${name}"` : ''} (${now.steps.map((s) => s.kind).join(' → ')}). Undo puts it back.`, data: { name, steps: now.steps.map((s) => shownStep(s, all)) }, undo: { label: { en: 'Change a pipeline', ko: '파이프라인 고치기' }, changes: [pipelinesChanged(all, all.map((x) => (x.id === p.id ? now : x)), keepPipelines, nowPipelines)] } }
+  },
+}
+const deletePipeline: PageTool = {
+  run: (args) => {
+    const all = keptPipelines(), p = pipelineOf(args.pipeline, all)
+    return { text: `Deleted the pipeline "${p.name}". Undo puts it back.`, data: { name: p.name }, undo: { label: { en: 'Delete a pipeline', ko: '파이프라인 삭제' }, changes: [pipelinesChanged(all, all.filter((x) => x.id !== p.id), keepPipelines, nowPipelines)] } }
+  },
+}
+/** A pipeline run on files (open here, by their handles or as they are here; or in dbcat), as Run does: as many out as in, each the
+ *  one it was made of, changed (in place if open here, else a new version); otherwise new documents (in the workspace, if any was open
+ *  here; else new files beside the first in dbcat) */
+const runPipe: PageTool = {
+  run: async (args) => {
+    const all = keptPipelines(), p = pipelineOf(args.pipeline, all), asked = Array.isArray(args.files) ? args.files.map(String) : []
+    if (!asked.length) throw new PageToolError('bad-args', 'files is empty: give the documents to run it on (their handles, ids or names).')
+    const signal = AbortSignal.timeout(LONGER), nodes = await Promise.all(asked.map(fileFor)), worked = await Promise.all(nodes.map((n) => workOn(n, signal, { [OPEN]: true })))
+    try {
+      const outs = await runPipeline(p, all, worked.map((w) => w.doc), `${stemOf(nodes[0]!.name)} (${p.name}).pdf`, () => {}, signal)
+      const changes: unknown[] = [], said: string[] = []
+      if (outs.length === worked.length) {
+        for (const [i, w] of worked.entries()) {
+          const got = await finished(w, { blob: outs[i]!.blob }, `Ran "${p.name}" on {name}`, { en: 'Run a pipeline', ko: '파이프라인 실행' })
+          changes.push(...(got.undo?.changes ?? [])); said.push(got.text ?? '')
+        }
+      } else {
+        const open = worked.filter((w) => w.here).map((w) => w.here!)
+        if (open.length) {
+          const docs = await Promise.all(outs.map(async (o) => ({ ...newDocument(o.name, '', 0), pages: await pagesOf(o.blob, o.name), name: o.name })))
+          for (const d of docs) d.baseId = d.pages[0]?.sourceId ?? d.baseId
+          changes.push(madeOpen(docs as OpenDocument[], open)); said.push(`Ran "${p.name}": made ${docs.map((d) => `"${d.name}"`).join(', ')}, open in pdfcat, not saved yet.`)
+        } else for (const o of outs) { const m = await putBeside(nodes[0]!, o.blob, o.name, 'application/pdf'); changes.push(m.change); said.push(`Made "${m.made.name}" beside "${nodes[0]!.name}" in dbcat.`) }
+      }
+      return { text: `${said.join(' ')} Undo takes it back.`, data: { pipeline: p.name, made: outs.map((o) => o.name) }, undo: { label: { en: 'Run a pipeline', ko: '파이프라인 실행' }, changes } }
+    } finally { worked.forEach((w) => w.close()) }
+  },
+}
+
 export const PAGE_TOOLS: Record<string, PageTool> = {
   watermark: byStep((a) => {
     const text = String(a.text ?? '').trim()
@@ -503,10 +801,12 @@ export const PAGE_TOOLS: Record<string, PageTool> = {
   add_text: addText,
   hidden_prompts: hiddenPrompts, bibtex, look_up_bibtex: lookUpBibtex, references, check_references: checkReferences, compare: compared,
   form_fields: formFields, fill_form: fillForm, sign, protect,
+  export_as: exportTo, straighten, draw, correct_ocr: correctOcr, make_pdf: makePdf, web_to_pdf: webToPdf,
+  list_pipelines: listPipelines, read_pipeline: readPipeline, make_pipeline: makePipeline, edit_pipeline: editPipeline, delete_pipeline: deletePipeline, run_pipeline: runPipe,
 }
 
 // (the page tools that change a file: run in the window where the person sees it open, if one does; else here, saved as a new version)
-const CHANGING = new Set(['watermark', 'page_numbers', 'ocr', 'improve_scan', 'compress', 'make_pdfa', 'trim_margins', 'add_text', 'fill_form', 'sign'])
+const CHANGING = new Set(['watermark', 'page_numbers', 'ocr', 'improve_scan', 'compress', 'make_pdfa', 'trim_margins', 'add_text', 'fill_form', 'sign', 'export_as', 'straighten', 'draw', 'correct_ocr', 'run_pipeline'])
 // A handle's document is open in one of this browser's windows only: every tool on one goes there (its card too)
 function routed(name: string, tool: PageTool): PageTool {
   const changing = CHANGING.has(name)
@@ -518,7 +818,7 @@ function routed(name: string, tool: PageTool): PageTool {
       return w && !w.here ? (await askWindow(w.tab, 'card', { name, args, lang }, 30_000)) as PageToolCard : tool.card!(args, lang)
     } }),
     run: async (args, how) => {
-      const file = String(args.file ?? '')
+      const file = String(args.file ?? (Array.isArray(args.files) ? args.files[0] : '') ?? '')
       if (!changing && !isHandle(file)) return tool.run(args, how)
       const node = isHandle(file) ? null : await fileFor(file), w = node ? await where(node.id, node.object) : await where(file)
       if (isHandle(file) && !w) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.')
@@ -538,6 +838,7 @@ onAsked('card', async (b) => {
   return tool.card(b.args as Record<string, unknown>, b.lang === 'ko' ? 'ko' : 'en')
 })
 onAsked('open_change', async (d) => changeAsked(d))
+onAsked('open_make', async (d) => openMake(d))
 onAsked('open_doc', async (d) => aboutOpen(String(d.file ?? ''), d))
 /** A document open here, as the plugin's tools need it: its name, its pages, and the text of those asked (`pages`: from 1, 10 at most) */
 async function aboutOpen(file: string, d: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -563,6 +864,12 @@ export function servePdfcatTools() {
       },
       is_open: async (d) => ({ open: !!(await where(String(d.file ?? ''), typeof d.object === 'string' ? d.object : null)) }),
       // (a handle's document, for the plugin's own tools and cards: its name and pages; its pages' text, read here)
+      // (extract, split, merge, a copy saved, of documents open here: in the window that has them)
+      open_make: async (d) => {
+        const first = String((Array.isArray(d.files) ? d.files[0] : d.file) ?? ''), w = await where(first)
+        if (!w) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.')
+        return w.here ? openMake(d) : askWindow(w.tab, 'open_make', d, 60_000)
+      },
       open_doc: async (d) => {
         const file = String(d.file ?? ''), w = await where(file)
         return !w ? { open: false } : w.here ? aboutOpen(file, d) : askWindow(w.tab, 'open_doc', d, 15_000)

@@ -13,8 +13,10 @@ import { openSource } from './pdf/source'
 import { keepSource } from './session'
 import { store } from './store'
 
-/** A step askcat made here, as askcat's Undo hands it back (`tab`: the window that made it) */
-export type OpenChange = { kind: 'open'; file: string; id: string; tab: string }
+/** A step askcat made here, as askcat's Undo hands it back (`tab`: the window that made it): pages of an open document changed
+ *  ('open'), documents made from open ones in the workspace ('made': extract, split, merge of an open one, a pipeline's), the
+ *  pipelines kept ('pipelines': made, changed or deleted) */
+export type OpenChange = { kind: 'open'; file: string; id: string; tab: string } | { kind: 'made'; file: string; step: number; tab: string } | { kind: 'pipelines'; file: string; id: string; tab: string }
 
 let keeping = false
 /** Whether files opened here are kept on this device (Settings): what askcat's change makes is kept so too */
@@ -46,6 +48,23 @@ export function changeOpen(doc: OpenDocument, pages: Page[]): OpenChange {
   return { kind: 'open', file: nodeAt(doc.shelf)?.id ?? '', id, tab: TAB }
 }
 
+/** Documents made of open ones (extract, split, merge, a pipeline's), put in the workspace under the first, not shown, unsaved:
+ *  one step, as the page's own Extract does it */
+export function madeOpen(docs: OpenDocument[], from: OpenDocument[]): OpenChange {
+  store.dispatch({ type: 'derive', docs, from: from.map((d) => d.id), show: false })
+  return { kind: 'made', file: from[0] ? handleOf(from[0]) : '', step: store.get().step, tab: TAB }
+}
+
+// (the pipelines as they were and are, by each change made here)
+const piped = new Map<string, { before: unknown; after: unknown; put: (all: unknown) => void; now: () => unknown }>()
+/** The pipelines kept changed (`put`), as one step askcat's Undo puts back while they're still as it left them */
+export function pipelinesChanged<T>(before: T, after: T, put: (all: T) => void, now: () => T): OpenChange {
+  put(after)
+  const id = crypto.randomUUID()
+  piped.set(id, { before, after, put: put as (all: unknown) => void, now })
+  return { kind: 'pipelines', file: '', id, tab: TAB }
+}
+
 /** A PDF made of it (compressed, say) as its pages: to be the open document's */
 export async function pagesOf(blob: Blob, name: string): Promise<Page[]> {
   const source = await openSource(blob)
@@ -58,7 +77,23 @@ function undoHere(changes: Partial<OpenChange>[], direction: 'undo' | 'redo'): U
   let done = 0
   const skipped: Undone['skipped'] = []
   for (const c of changes) {
-    const m = c && c.kind === 'open' && typeof c.id === 'string' ? made.get(c.id) : undefined, file = String(c?.file ?? '')
+    const file = String(c?.file ?? '')
+    if (c?.kind === 'made') {
+      // (documents made: taken away again, while that's the last thing done here; done again, once)
+      const s = store.get(), step = Number((c as { step?: number }).step)
+      if (direction === 'undo' ? undoStep(s) === step && s.made.some((m) => m.step === step) : redoStep(s) === step && s.unmade.some((u) => u.step === step)) { store.dispatch({ type: direction }); done++ }
+      else skipped.push({ id: file, why: 'something else was done in pdfcat after it: undo that there first' })
+      continue
+    }
+    if (c?.kind === 'pipelines') {
+      const p = typeof c.id === 'string' ? piped.get(c.id) : undefined
+      if (!p) { skipped.push({ id: 'pipelines', why: 'pdfcat was reloaded since' }); continue }
+      const [now, to] = direction === 'undo' ? [p.after, p.before] : [p.before, p.after]
+      if (JSON.stringify(p.now()) !== JSON.stringify(now)) { skipped.push({ id: 'pipelines', why: 'the pipelines were changed since' }); continue }
+      p.put(to); done++
+      continue
+    }
+    const m = c && c.kind === 'open' && typeof c.id === 'string' ? made.get(c.id) : undefined
     if (!m) { skipped.push({ id: file, why: 'pdfcat was reloaded or closed since: the change is undone there with Undo (Ctrl+Z), if it is still there' }); continue }
     const d = store.get().docs.find((x) => x.id === m.docId)
     if (!d) { skipped.push({ id: file, why: 'the document was closed in pdfcat since' }); continue }
