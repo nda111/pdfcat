@@ -12,7 +12,7 @@ import { outlineOf, type Section } from './pdf/outline'
 import { getSource } from './pdf/source'
 import { sightNow } from './reading'
 import { parseRanges } from './ranges'
-import { shownDocs, type OpenDocument } from './documents'
+import { shownDocs, type OpenDocument, type Page } from './documents'
 import { store } from './store'
 
 type Parts = { left: number; top: number; width: number; height: number }[]
@@ -66,29 +66,41 @@ const pageOf = (d: OpenDocument, n: number) => {
   return p
 }
 const NAMES = { figure: ['figure', 'fig\\.?', '그림', 'fig'], table: ['table', 'tab\\.?', '표'] } as const
-/** A figure's or a table's caption ("Figure 3", "Fig. 3", "그림 3", "Table 2", "표 2"): its page, where it is, its words. A caption
- *  (the label at a line's start, or followed by ":" or ".") rather than where the text speaks of it */
-async function captioned(d: OpenDocument, label: string): Promise<{ n: number; down: number; parts: Parts; words: string } | null> {
+export type Caption = { kind: 'figure' | 'table'; parts: Parts; words: string; caption: boolean }
+/** A figure's or a table's caption ("Figure 3", "Fig. 3", "그림 3", "Table 2", "표 2") on a page: where it is (in parts of the page as
+ *  it is in its file), its words, and whether it's the caption (the label at a line's start, or followed by ":" or ".") rather than
+ *  where the text speaks of it */
+export async function captionOn(p: Page, label: string): Promise<Caption | null> {
   const m = /^\s*(figure|fig\.?|그림|table|tab\.?|표)?\s*([0-9]+[a-z]?|[ivx]+)\s*$/i.exec(label)
   if (!m) return null
   const kind = m[1] && /^(table|tab|표)/i.test(m[1]) ? 'table' : 'figure', no = m[2]!.toLowerCase()
   const re = new RegExp(`(?:^|[^\\p{L}])(${NAMES[kind].join('|')})\\s*${no.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![0-9a-z])\\s*([:.|—–-])?`, 'giu')
+  let fallback: Caption | null = null
+  for (const { sourceId, index } of [p, ...(p.over ? [p.over] : [])]) {
+    const source = getSource(sourceId)
+    if (!source) continue
+    const r = await readText(source, index)
+    for (const hit of r.s.matchAll(re)) {
+      const from = hit.index + (hit[0].length - hit[0].trimStart().length) + (/^[^\p{L}]/u.test(hit[0].trimStart()) ? 1 : 0), to = from + hit[0].trim().length
+      const words = r.exact.slice(from, from + 90).replace(/\s+/g, ' ').trim()
+      const caption = !!hit[2] || from === 0 || (r.exact[from - 1] === ' ' && /[.!?)]\s*$/.test(r.exact.slice(Math.max(0, from - 3), from)))
+      // (the caption's line: up to its end, or 160 letters)
+      const end = Math.min(r.s.length, to + 160), parts = partsOf(r, from, caption ? end : to)
+      const at = { kind, parts: caption ? parts.filter((x) => Math.abs(x.top - parts[0]!.top) < 0.06) : parts, words, caption } as Caption
+      if (caption) return at
+      fallback ??= at
+    }
+  }
+  return fallback
+}
+async function captioned(d: OpenDocument, label: string): Promise<{ n: number; down: number; parts: Parts; words: string } | null> {
   let fallback: { n: number; down: number; parts: Parts; words: string } | null = null
   for (const [i, p] of d.pages.entries()) {
-    for (const { sourceId, index } of [p, ...(p.over ? [p.over] : [])]) {
-      const source = getSource(sourceId)
-      if (!source) continue
-      const r = await readText(source, index)
-      for (const hit of r.s.matchAll(re)) {
-        const from = hit.index + (hit[0].length - hit[0].trimStart().length) + (/^[^\p{L}]/u.test(hit[0].trimStart()) ? 1 : 0), to = from + hit[0].trim().length
-        const parts = partsOf(r, from, Math.min(r.s.length, to + 60)), top = parts[0]?.top ?? 0
-        // (a figure's picture is above its caption; a table's caption above it)
-        const at = { n: i + 1, down: Math.max(0, kind === 'figure' ? top - 0.45 : top - 0.04), parts, words: r.exact.slice(from, from + 90).replace(/\s+/g, ' ').trim() }
-        const caption = !!hit[2] || from === 0 || r.exact[from - 1] === ' ' && /[.!?)]\s*$/.test(r.exact.slice(Math.max(0, from - 3), from))
-        if (caption) return at
-        fallback ??= at
-      }
-    }
+    const c = await captionOn(p, label)
+    if (!c) continue
+    const top = c.parts[0]?.top ?? 0, at = { n: i + 1, down: Math.max(0, c.kind === 'figure' ? top - 0.45 : top - 0.04), parts: c.parts, words: c.words }
+    if (c.caption) return at
+    fallback ??= at
   }
   return fallback
 }

@@ -957,6 +957,8 @@ def _here(call, r, op: dict, en: str, ko: str, done: str):
                  'as their own changes are. Undo takes it back.', data={'file': r['id'], 'name': name, 'pages': got.get('pages'), 'saved': False})
     if got.get('over'):
         out.data['marked'] = got['over']
+    if got.get('note'):
+        out.text = out.text.replace(' in the document open in pdfcat', f' ({got["note"]})', 1)
     for k in ('changed', 'removed'):
         if k in got:
             out.data[k] = got[k]
@@ -1410,8 +1412,8 @@ def _made(n, pages: int, said: str) -> Result:
 def _card_extract(user, args, lang):
     name = _card_name(user, args.get('file'))
     if _ko(lang):
-        return f'{name}의 {args.get("pages")}쪽으로 새 PDF를 만들어 그 옆에 둡니다. 원본은 그대로입니다.'
-    return f'Makes a new PDF of pages {args.get("pages")} of {name}, beside it. The file itself stays as it is.'
+        return f'{name}의 {_which_said(args, lang)}을 새 PDF로 엽니다(저장 전). 원본은 그대로입니다.'
+    return f'Opens a new PDF of {_which_said(args, lang)} of {name} (not saved yet). The file itself stays as it is.'
 
 
 def _open_make(call, what: str, en: str, ko: str) -> Result:
@@ -1420,20 +1422,25 @@ def _open_make(call, what: str, en: str, ko: str) -> Result:
     # (`make`, not `what`: that's the page's own word for what it's asked, open_make)
     got = _ask_page(call.user, 'open_make', {**call.args, 'make': what}, 60)
     if not got or not isinstance(got.get('change'), dict):
+        files = call.args.get('files') or [call.args.get('file')]
+        if not any(_is_handle(f) for f in files):
+            return None  # (no pdfcat page to open it in: made as files in dbcat, as before)
         raise ToolError('not-found', HANDLE_GONE)
     with _undoable(call, en, ko) as step:
         step.undo(got['change'])
     return _undone_by(step, Result(str(got.get('text') or 'Done.'), data=got.get('data') if isinstance(got.get('data'), (dict, list)) else None))
 
 
-@app.tool('extract', 'Make a new PDF of some pages of a PDF, beside it (the file itself stays as it is): gives the new file. (쪽 추출, 페이지 뽑기, 나누기, 일부만 저장)',
+@app.tool('extract', 'Make a new PDF of some pages of a PDF: it opens in pdfcat as a new document, not saved yet, the file itself as it is (gives its '
+          'handle). To extract pages and crop a figure into a new PDF, use crop with figure and into new instead: one step. (쪽 추출, 페이지 뽑기, 나누기, 일부만 저장)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': PAGES_WORDS + ' (in this order)'},
                   'name': {'type': 'string', 'description': "The new file's name; none: the file's, with the pages"}},
           optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_extract), limit=60, step=True)
 def tool_extract(call):
-    if _is_handle(call.args['file']):
-        return _open_make(call, 'extract', 'Extract pages', '쪽 추출')
+    # (as Run then Open here: opened in pdfcat as a new document, not saved; in dbcat only with no pdfcat page to open it in)
+    if made := _open_make(call, 'extract', 'Opened as a new PDF', '새 PDF로 열었어요'):
+        return made
     store, r = call.store, _given(call.store, call.user, call.args['file'], 'read')
     pages = _pages_asked(call.args['pages'], most=None, keep_order=True, every=_pages_of(store, r))
     name = _new_name(call.args.get('name'), f'{_stem(r)} (p. {_span(sorted(pages))})')
@@ -1451,15 +1458,13 @@ def _card_merge(user, args, lang):
     return f'Makes a new PDF of {names}, one after another in this order. The files themselves stay as they are.'
 
 
-@app.tool('merge', 'Make a new PDF of several PDFs one after another, beside the first (they stay as they are): gives the new file. (PDF 합치기, 병합, 하나로 묶기)',
+@app.tool('merge', 'Make a new PDF of several PDFs one after another: it opens in pdfcat as a new document, not saved yet (they stay as they are). (PDF 합치기, 병합, 하나로 묶기)',
           params={'files': {'type': 'array', 'items': {'type': 'string'}, 'description': 'The files (ids or names), in order: 2 to 20'},
                   'name': {'type': 'string', 'description': "The new file's name; none: the first's, merged"}},
           optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_merge), limit=90, step=True)
 def tool_merge(call):
-    if any(_is_handle(f) for f in call.args['files']):
-        if not all(_is_handle(f) for f in call.args['files']):
-            raise ToolError('bad-args', 'Merge PDFs open in pdfcat (by their handles) with each other, or PDFs in dbcat with each other: save_copy puts one open here into dbcat first.')
-        return _open_make(call, 'merge', 'Merge PDFs', 'PDF 합치기')
+    if made := _open_make(call, 'merge', 'Opened as a new PDF', '새 PDF로 열었어요'):
+        return made
     store, asked = call.store, list(call.args['files'])
     if not 2 <= len(asked) <= 20:
         raise ToolError('bad-args', 'files is 2 to 20 PDFs.')
@@ -1509,15 +1514,15 @@ def _card_split(user, args, lang):
     return f'Splits {name} into {parts.count("p.")} PDFs, {parts}, beside it. The file itself stays as it is.'
 
 
-@app.tool('split', 'Split a PDF into several new PDFs, beside it (the file itself stays as it is): at the pages each part starts with, or '
-          'every so many pages; gives the new files. (PDF 나누기, 분할, 쪼개기)',
+@app.tool('split', 'Split a PDF into several new PDFs, opened in pdfcat as new documents, not saved yet (the file itself stays as it is): at the '
+          'pages each part starts with, or every so many pages. (PDF 나누기, 분할, 쪼개기)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'at': {'type': 'string', 'description': 'The pages each new part starts with, after the first: "4,9" makes 1-3, 4-8, 9-end'},
                   'every': {'type': 'integer', 'description': 'Instead of at: pages in each part'}},
           optional=('at', 'every'), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_split), limit=90, step=True)
 def tool_split(call):
-    if _is_handle(call.args['file']):
-        return _open_make(call, 'split', 'Split a PDF', 'PDF 나누기')
+    if made := _open_make(call, 'split', 'Opened as new PDFs', '새 PDF로 열었어요'):
+        return made
     store, r = call.store, _given(call.store, call.user, call.args['file'], 'read')
     pages = _pages_of(store, r)
     if not pages:
@@ -1558,7 +1563,14 @@ def _margins(args) -> dict:
 
 
 def _card_crop(user, args, lang):
-    name, m, pages = _card_name(user, args.get('file')), _margins(args), args.get('pages') or 'all'
+    name, pages = _card_name(user, args.get('file')), args.get('pages') or ''
+    if args.get('figure') or args.get('into') == 'new':
+        what = args.get('figure')
+        if _ko(lang):
+            return (f'{name}의 ' + (f'{pages}쪽' if pages else '') + (f' {what}(캡션 포함)' if what else '') + '만 잘라 새 PDF로 엽니다(저장 전). 원본은 그대로입니다.').replace('의  ', '의 ')
+        return f'Opens a new PDF of {name}' + (f', p. {pages}' if pages else '') + (f', cropped to {what} with its caption' if what else ', cropped') + ' (not saved yet). The file itself stays as it is.'
+    m = _margins(args)
+    pages = pages or 'all'
     ko = {'top': '위', 'right': '오른쪽', 'bottom': '아래', 'left': '왼쪽'}
     if _ko(lang):
         said = f'{name}의 {pages}쪽을 ' + ', '.join(f'{ko[k]} {round(v * 100, 1):g}%' for k, v in m.items()) + ' 잘라 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.'
@@ -1567,22 +1579,36 @@ def _card_crop(user, args, lang):
     return _marked(_where_said(said, user, args.get('file')), user, args.get('file'), _pages_said(pages))
 
 
-@app.tool('crop', 'Crop pages of a PDF (cut off their margins, as they are shown) and save it as a new version. (자르기, 여백 자르기, 크롭)',
+@app.tool('crop', 'Crop pages of a PDF: cut off margins (as they are shown), or to a figure or table by its caption (figure: "Figure 3", the '
+          'picture or drawing and its caption, found in the page). into new: those pages as a new PDF, opened in pdfcat, not saved, the '
+          'file itself as it is (for "extract … and crop … into a new PDF": one crop with figure, pages and into new); else the file itself is '
+          'changed (in place if open in pdfcat). A figure is into new unless the person asks to crop the file itself. (자르기, 여백 자르기, 크롭, 그림만 자르기)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': PAGES_WORDS},
                   'top': {'type': 'number', 'description': 'Percent of the page cut off its top, as shown (0-45)'},
                   'right': {'type': 'number', 'description': 'Percent cut off its right'},
                   'bottom': {'type': 'number', 'description': 'Percent cut off its bottom'},
-                  'left': {'type': 'number', 'description': 'Percent cut off its left'}},
-          optional=SIDES, kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_crop), limit=60, step=True)
+                  'left': {'type': 'number', 'description': 'Percent cut off its left'},
+                  'figure': {'type': 'string', 'description': 'Instead of margins: a figure or table by its caption, "Figure 3", "Table 2", "그림 3", "표 2"'},
+                  'into': {'type': 'string', 'enum': ['new', 'same'], 'description': 'new: as a new PDF, the file as it is; same: the file itself (new if a figure, else same, if none)'}},
+          optional=(*SIDES, 'pages', 'figure', 'into'), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_crop), limit=60, step=True)
 def tool_crop(call):
+    into = call.args.get('into') or ('new' if call.args.get('figure') else 'same')
+    if into == 'new':
+        if call.args.get('figure') or any(call.args.get(k) for k in SIDES):
+            call.args['margins'] = _margins(call.args) if any(call.args.get(k) for k in SIDES) else {}
+        if made := _open_make(call, 'crop_new', 'Opened as a new PDF', '새 PDF로 열었어요'):
+            return made
+        raise ToolError('failed', 'A new PDF of it is made in pdfcat: open pdfcat, then ask again.')
+    if call.args.get('figure'):
+        raise ToolError('bad-args', 'A figure is cropped into a new PDF (into new): the file itself keeps its pages as they are.')
     store, r = call.store, _given(call.store, call.user, call.args['file'])
     margins = _margins(call.args)
-    said, en, ko = call.args['pages'], _which_said(call.args, 'en'), _which_said(call.args, 'ko')
+    said, en, ko = (call.args.get('pages') or 'all'), _which_said(call.args, 'en'), _which_said(call.args, 'ko')
     if here := _here(call, r, {'kind': 'crop', 'pages': said, 'margins': margins}, f'Crop {en} of {_name_shown(r)}',
                      f'{_name_shown(r)}의 {ko} 자르기', f'Cropped {en} of {{name}}'):
         return here
-    pages = _pages_asked(call.args['pages'], most=None, every=_pages_of(store, r))
+    pages = _pages_asked((call.args.get('pages') or 'all'), most=None, every=_pages_of(store, r))
     with _undoable(call, f'Crop pages {_span(pages)} of {_name_shown(r)}', f'{_name_shown(r)}의 {_span(pages)}쪽 자르기') as step:
         with _work(store, 'crop', [_object(store, r)], seconds=55, out=True, pages=pages, margins=margins) as (said, made):
             _version_made(step, r, _put(store, call.user, made, replace=r))

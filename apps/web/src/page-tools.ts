@@ -16,7 +16,7 @@ import type { Markup } from './markup'
 import { newStep, runPipeline, type Step, type Which } from './pipeline'
 import { build, flat } from './pdf/save'
 import { write } from './pdf/write'
-import { closeSource, getSource, openSource } from './pdf/source'
+import { closeSource, getPage, getSource, openSource } from './pdf/source'
 import { textOfPage } from './pdf/save'
 import { findHidden } from './pdf/hidden'
 import { compare } from './pdf/compare'
@@ -41,6 +41,9 @@ import { readWeb } from './extension'
 import { readImages } from './pdf/read-pages'
 import { isImage, isWriting } from './files'
 import { store } from './store'
+import { captionOn } from './view-control'
+import { shapesOf } from './pdf/shapes'
+import type { Crop } from './documents'
 import { sightNow } from './reading'
 import { keepPipelines, keptPipelines, STEP_KINDS, type Pipeline, type StepKind } from './pipeline'
 
@@ -438,6 +441,14 @@ async function changeAsked(d: Record<string, unknown>): Promise<Record<string, u
     if (order.length !== count || new Set(order).size !== count) throw new PageToolError('bad-args', `order has every page once, ${count} of them (as open in pdfcat).`)
     next = order.map((n) => pages[n - 1]!)
   } else if (kind === 'crop') {
+    // (asked of the source right after its pages were made a new document here: that new one's, never the source's)
+    const made = madeJustNow(here.id, pagesSaid(op.pages, count, 'pages', here))
+    if (made) {
+      const d = store.get().docs.find((x) => x.id === made.made)!, at = new Set(pagesSaid(op.pages, count, 'pages', here).map((n) => made.numbers.indexOf(n) + 1))
+      const m = (op.margins ?? {}) as Record<string, number>, [t, r, b, l] = ['top', 'right', 'bottom', 'left'].map((k) => Math.max(0, Math.min(0.45, Number(m[k]) || 0))) as [number, number, number, number]
+      const next = d.pages.map((p, i) => { if (!at.has(i + 1)) return p; const was = toShown(p.crop, p.rotation), shown = { left: was.left + l * was.width, top: was.top + t * was.height, width: was.width * (1 - l - r), height: was.height * (1 - t - b) }; return { ...p, crop: fromShown(shown, p.rotation) ?? undefined } })
+      return { change: changeOpen(d, next), pages: next.length, note: `cropped in "${d.name}" (the new document just made), not in the source` }
+    }
     const these = new Set(pagesSaid(op.pages, count, 'pages', here)), m = (op.margins ?? {}) as Record<string, number>
     const [t, r, b, l] = ['top', 'right', 'bottom', 'left'].map((k) => Math.max(0, Math.min(0.45, Number(m[k]) || 0))) as [number, number, number, number]
     next = pages.map((p, i) => {
@@ -665,30 +676,94 @@ const webToPdf: PageTool = {
 }
 
 // ---- Extract, split, merge, save a copy, of documents open here (by their handles): as the page does them, in the workspace
+/** A figure's or a table's area on a page, from the page's layout: its pictures and drawings next to its caption (above a figure's,
+ *  below a table's) with the caption, and a small margin, in parts of the page as it is in its file; null if none is found with
+ *  confidence (no picture or drawing there) */
+async function figureCrop(page: Page, label: string): Promise<Crop | null> {
+  const cap = await captionOn(page, label)
+  if (!cap?.caption || !cap.parts.length) return null
+  const source = getSource(page.sourceId)
+  if (!source) return null
+  const { width: w, height: h } = source.sizes[page.index]!, found = await shapesOf(await getPage(source, page.index), 0)
+  const boxes = [...found.images, ...found.others, ...found.shapes.map((x) => x.box)]
+    .map((b) => ({ left: b.x0 / w, top: b.y0 / h, right: b.x1 / w, bottom: b.y1 / h }))
+    .filter((b) => b.right - b.left > 0.002 && b.bottom - b.top > 0.002 && (b.right - b.left) * (b.bottom - b.top) < 0.9)
+  const capTop = Math.min(...cap.parts.map((x) => x.top)), capBottom = Math.max(...cap.parts.map((x) => x.top + x.height))
+  const capLeft = Math.min(...cap.parts.map((x) => x.left)), capRight = Math.max(...cap.parts.map((x) => x.left + x.width))
+  const across = (b: { left: number; right: number }) => b.right > capLeft - 0.15 && b.left < capRight + 0.15
+  const near = boxes.filter((b) => across(b) && (cap.kind === 'figure' ? b.bottom <= capTop + 0.01 && b.bottom >= capTop - 0.6 : b.top >= capBottom - 0.01 && b.top <= capBottom + 0.6))
+  if (!near.length) return null
+  // (those of one block: from the one nearest the caption, each touching or close to what's taken)
+  near.sort((a, b) => (cap.kind === 'figure' ? b.bottom - a.bottom : a.top - b.top))
+  const taken = [near[0]!]
+  for (const b of near.slice(1)) if (taken.some((t) => b.left < t.right + 0.03 && b.right > t.left - 0.03 && b.top < t.bottom + 0.03 && b.bottom > t.top - 0.03)) taken.push(b)
+  const left = Math.min(capLeft, ...taken.map((b) => b.left)), right = Math.max(capRight, ...taken.map((b) => b.right))
+  const top = Math.min(capTop, ...taken.map((b) => b.top)), bottom = Math.max(capBottom, ...taken.map((b) => b.bottom))
+  if ((right - left) * (bottom - top) < 0.01) return null
+  const m = 0.015, c = { left: Math.max(0, left - m), top: Math.max(0, top - m) }
+  return { ...c, width: Math.min(1, right + m) - c.left, height: Math.min(1, bottom + m) - c.top }
+}
+
+// (the last made of an open document here (extract): a crop of the same pages asked of it right after is the made one's, never the source's)
+let lastMade: { from: string; numbers: number[]; made: string; at: number } | null = null
+export const madeJustNow = (from: string, numbers: number[]) =>
+  lastMade && lastMade.from === from && Date.now() - lastMade.at < 120_000 && numbers.every((n) => lastMade!.numbers.includes(n)) && store.get().docs.find((d) => d.id === lastMade!.made) ? lastMade : null
+
 async function openMake(d: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const what = String(d.make ?? ''), docOf = (f: unknown) => { const x = openHere(String(f ?? '')); if (!x) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.'); return x }
+  const what = String(d.make ?? '')
+  // (a document open here; else the file from dbcat, opened apart: what's made of it opens here, and the file stays as it is)
+  const docOf = async (f: unknown): Promise<{ doc: OpenDocument; open: boolean }> => {
+    const x = openHere(String(f ?? ''))
+    if (x) return { doc: x, open: true }
+    if (isHandle(String(f ?? ''))) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.')
+    const node = await fileFor(f), { doc } = await opened(node, AbortSignal.timeout(LONGEST))
+    return { doc: { ...doc, name: node.name }, open: false }
+  }
+  const named = (fallback: string) => (typeof d.name === 'string' && d.name.trim() ? d.name.trim().replace(/[\\/]/g, '_').replace(/(?<!\.pdf)$/i, '.pdf') : fallback)
+  const NEW = 'It is open in pdfcat as a new document, not saved yet (saved when the person saves it); the source is as it was.'
   if (what === 'extract') {
-    const doc = docOf(d.file), numbers = pagesIn(d.pages, doc.pages.length, doc), part = partOf(doc, numbers)
-    if (typeof d.name === 'string' && d.name.trim()) part.name = d.name.trim().replace(/[\\/]/g, '_').replace(/(?<!\.pdf)$/i, '.pdf')
-    return { change: madeOpen([part], [doc]), text: `Made "${part.name}" of pages ${numbers.join(', ')} of "${doc.name}", open in pdfcat under it, not saved yet. For tools its file is ${handleOf(part)}. Undo takes it away.`, data: { file: handleOf(part), name: part.name, pages: part.pages.length } }
+    const { doc, open } = await docOf(d.file), numbers = pagesIn(d.pages, doc.pages.length, open ? doc : undefined), part = partOf(doc, numbers)
+    part.name = named(`${stemOf(doc.name)} (p. ${numbers.join(', ')}).pdf`)
+    const change = madeOpen([part], open ? [doc] : [], true)
+    lastMade = open ? { from: doc.id, numbers, made: part.id, at: Date.now() } : null
+    return { change, text: `Made "${part.name}" of page${numbers.length === 1 ? '' : 's'} ${numbers.join(', ')} of "${doc.name}". ${NEW} For tools its file is ${handleOf(part)}. Undo takes it away.`, data: { file: handleOf(part), name: part.name, pages: part.pages.length } }
+  }
+  if (what === 'crop_new') {
+    // (pages of it as a new document, each cropped: to a figure or table by its caption, or by margins as shown)
+    const { doc, open } = await docOf(d.file), label = typeof d.figure === 'string' ? d.figure.trim() : ''
+    let numbers = d.pages !== undefined && d.pages !== '' ? pagesIn(d.pages, doc.pages.length, open ? doc : undefined) : []
+    if (label && !numbers.length) for (const [i, p] of doc.pages.entries()) { if ((await captionOn(p, label))?.caption) { numbers = [i + 1]; break } }
+    if (!numbers.length) throw new PageToolError(label ? 'not-found' : 'bad-args', label ? `No caption "${label}" was found in "${doc.name}".` : 'Say which pages (pages) or which figure (figure).')
+    const part = partOf(doc, numbers)
+    if (label) {
+      for (const [i, p] of part.pages.entries()) {
+        const crop = await figureCrop(p, label)
+        if (!crop) throw new PageToolError('not-found', `"${label}" couldn't be found on p. ${numbers[i]} of "${doc.name}" with confidence (no picture or drawing beside its caption): say the margins to cut instead, or the page.`)
+        part.pages[i] = { ...p, crop }
+      }
+    } else {
+      const m = (d.margins ?? {}) as Record<string, number>, [t, r, b, l] = ['top', 'right', 'bottom', 'left'].map((k) => Math.max(0, Math.min(0.45, Number(m[k]) || 0))) as [number, number, number, number]
+      part.pages = part.pages.map((p) => { const was = toShown(p.crop, p.rotation), shown = { left: was.left + l * was.width, top: was.top + t * was.height, width: was.width * (1 - l - r), height: was.height * (1 - t - b) }; return { ...p, crop: fromShown(shown, p.rotation) ?? undefined } })
+    }
+    part.name = named(`${stemOf(doc.name)} (${label || `p. ${numbers.join(', ')}`}).pdf`)
+    return { change: madeOpen([part], open ? [doc] : [], true), text: `Made "${part.name}": page${numbers.length === 1 ? '' : 's'} ${numbers.join(', ')} of "${doc.name}", cropped${label ? ` to ${label} with its caption` : ''}. ${NEW} For tools its file is ${handleOf(part)}. Undo takes it away.`, data: { file: handleOf(part), name: part.name, pages: part.pages.length } }
   }
   if (what === 'split') {
-    const doc = docOf(d.file), n = doc.pages.length, at = String(d.at ?? '').trim(), every = Number(d.every ?? 0)
+    const { doc, open } = await docOf(d.file), n = doc.pages.length, at = String(d.at ?? '').trim(), every = Number(d.every ?? 0)
     const starts = at ? [...new Set([1, ...pagesSaid(at, n)])].sort((a, b) => a - b) : every >= 1 ? Array.from({ length: Math.ceil(n / every) }, (_, i) => i * every + 1) : null
     if (!starts) throw new PageToolError('bad-args', 'Say where the parts start (at: "4,9") or how many pages each has (every).')
     const parts = starts.map((s, i) => partOf(doc, Array.from({ length: (starts[i + 1] ?? n + 1) - s }, (_, k) => s + k)))
     if (parts.length < 2) throw new PageToolError('bad-args', 'That makes one part only: nothing to split.')
-    return { change: madeOpen(parts, [doc]), text: `Split "${doc.name}" into ${parts.length} documents (${parts.map((p) => `"${p.name}"`).join(', ')}), open in pdfcat under it, not saved yet. Undo takes them away.`, data: { files: parts.map((p) => ({ file: handleOf(p), name: p.name, pages: p.pages.length })) } }
+    return { change: madeOpen(parts, open ? [doc] : [], true), text: `Split "${doc.name}" into ${parts.length} documents (${parts.map((p) => `"${p.name}"`).join(', ')}). They are open in pdfcat as new documents, not saved yet; the source is as it was. Undo takes them away.`, data: { files: parts.map((p) => ({ file: handleOf(p), name: p.name, pages: p.pages.length })) } }
   }
   if (what === 'merge') {
-    const docs = (Array.isArray(d.files) ? d.files : []).map(docOf)
+    const got = await Promise.all((Array.isArray(d.files) ? d.files : []).map(docOf)), docs = got.map((x) => x.doc)
     if (docs.length < 2) throw new PageToolError('bad-args', 'Merging takes two documents or more.')
-    const name = typeof d.name === 'string' && d.name.trim() ? d.name.trim().replace(/[\\/]/g, '_').replace(/(?<!\.pdf)$/i, '.pdf') : `${stemOf(docs[0]!.name)} (merged).pdf`
-    const one = mergeDocs(docs, name)
-    return { change: madeOpen([one], docs), text: `Merged ${docs.map((x) => `"${x.name}"`).join(', ')} into "${name}", open in pdfcat, not saved yet. For tools its file is ${handleOf(one)}. Undo takes it away.`, data: { file: handleOf(one), name, pages: one.pages.length } }
+    const name = named(`${stemOf(docs[0]!.name)} (merged).pdf`), one = mergeDocs(docs, name)
+    return { change: madeOpen([one], got.filter((x) => x.open).map((x) => x.doc), true), text: `Merged ${docs.map((x) => `"${x.name}"`).join(', ')} into "${name}". ${NEW} For tools its file is ${handleOf(one)}. Undo takes it away.`, data: { file: handleOf(one), name, pages: one.pages.length } }
   }
   if (what === 'save_copy') {
-    const doc = docOf(d.file), name = typeof d.name === 'string' && d.name.trim() ? d.name.trim().replace(/[\\/]/g, '_').replace(/(?<!\.pdf)$/i, '.pdf') : doc.name
+    const { doc } = await docOf(d.file), name = typeof d.name === 'string' && d.name.trim() ? d.name.trim().replace(/[\\/]/g, '_').replace(/(?<!\.pdf)$/i, '.pdf') : doc.name
     const { made, change } = await putBeside({ id: handleOf(doc), name: doc.name } as unknown as Node, await build(doc), name, 'application/pdf')
     return { change, text: `Saved a copy of "${doc.name}" as it is here in dbcat, as "${made.name}" (in My files). Undo takes it away.`, data: { file: made.id, name: made.name } }
   }
@@ -888,8 +963,9 @@ export function servePdfcatTools() {
       // (extract, split, merge, a copy saved, of documents open here: in the window that has them)
       open_make: async (d) => {
         const first = String((Array.isArray(d.files) ? d.files[0] : d.file) ?? ''), w = await where(first)
-        if (!w) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.')
-        return w.here ? openMake(d) : askWindow(w.tab, 'open_make', d, 60_000)
+        if (!w && isHandle(first)) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.')
+        // (a file not open anywhere: opened here as a new document of what's asked)
+        return !w || w.here ? openMake(d) : askWindow(w.tab, 'open_make', d, 60_000)
       },
       open_doc: async (d) => {
         const file = String(d.file ?? ''), w = await where(file)
