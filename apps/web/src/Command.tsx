@@ -105,7 +105,7 @@ function selection(docs: OpenDocument[]): ScopeItem[] {
   if (!got.length) return []
   const doc = docs.find((d) => d.pages.some((p) => p.id === got[0]!.pageId)), n = doc ? doc.pages.findIndex((p) => p.id === got[0]!.pageId) + 1 : 0
   const text = got.map((x) => x.text).join('\n').slice(0, 20_000)
-  return [{ id: 'selection', of: 'picked', label: t('askScopeSelection'), context: [{ kind: 'text', label: doc ? `Selected on p. ${n} of "${doc.name}"` : 'Selected text', text }] }]
+  return [{ id: 'selection', of: 'picked', label: t('askScopeSelection'), needs: ['selection'], context: [{ kind: 'text', label: doc ? `Selected on p. ${n} of "${doc.name}"` : 'Selected text', text }] }]
 }
 
 // ---------- what the person is looking at, read as each question is sent (the user, 2026-12-31): the document in front, its page most
@@ -283,7 +283,7 @@ function Reader({ reading: doc, file, onPage, onSave, onOpen, startOpen }: Props
     const { doc, node } = latest.current
     if (node?.locked) return []
     // (the file goes as a chat starts (prepare), and the page in sight with each question: the chip says what it's about)
-    return [...selection([doc]), { id: 'doc', of: 'place', label: doc.name, context: [] }]
+    return [...selection([doc]), { id: 'doc', of: 'place', label: doc.name, needs: ['document', 'page'], context: [] }]
   }, [])
   const docsNow = useCallback(() => [latest.current.doc], [])
   const preview = useMemo(() => previewIn(docsNow), [docsNow])
@@ -309,13 +309,13 @@ function Editor({ docs, open, active }: Props) {
     const picked = docs.flatMap((d) => { const n = inDrive(d); return n && !isDirty(d) && d.selected.size ? [{ d, n, pages: d.pages.flatMap((pg, i) => (d.selected.has(pg.id) ? [i + 1] : [])) }] : [] })
     if (picked.length) {
       const count = picked.reduce((s, x) => s + x.pages.length, 0)
-      out.push({ id: 'picked', of: 'picked', label: t('askScopePicked', { n: String(count) }),
+      out.push({ id: 'picked', of: 'picked', label: t('askScopePicked', { n: String(count) }), needs: ['items'],
         items: picked.flatMap((x) => x.pages.map((pg) => ({ id: `${x.n.id}/p${pg}`, label: `${x.d.name}, p. ${pg}` }))) })
     }
     const front = lookingAt(docs, active)?.doc ?? active, a = front && inDrive(front)
-    if (a && front) out.push({ id: 'doc', of: 'place', label: front.name, items: [{ id: a.id, label: front.name }], ref: `"${front.name}", open in pdfcat (for tools, its file is ${a.id}; to the person, call it by its name, never by this id)${isDirty(front) ? '. Changed here and not saved yet: pdfcat\'s change tools change it here too, as the person would, and it is saved when they save it' : ''}` })
+    if (a && front) out.push({ id: 'doc', of: 'place', label: front.name, needs: ['document', 'page'], items: [{ id: a.id, label: front.name }], ref: `"${front.name}", open in pdfcat (for tools, its file is ${a.id}; to the person, call it by its name, never by this id)${isDirty(front) ? '. Changed here and not saved yet: pdfcat\'s change tools change it here too, as the person would, and it is saved when they save it' : ''}` })
     // (one open here only, not in dbcat: the same, by its handle: changed here as any other)
-    else if (front && !nodeAt(front.shelf)) out.push({ id: 'doc', of: 'place', label: front.name, items: [{ id: handleOf(front), label: front.name }], ref: `"${front.name}", open in pdfcat, not in dbcat (for tools, its file is ${handleOf(front)}; every change tool works on it here; to the person, call it by its name, never by this)` })
+    else if (front && !nodeAt(front.shelf)) out.push({ id: 'doc', of: 'place', label: front.name, needs: ['document', 'page'], items: [{ id: handleOf(front), label: front.name }], ref: `"${front.name}", open in pdfcat, not in dbcat (for tools, its file is ${handleOf(front)}; every change tool works on it here; to the person, call it by its name, never by this)` })
     const all = docs.flatMap((d) => { const n = inDrive(d); return n ? [{ id: n.id, label: d.name }] : nodeAt(d.shelf) ? [] : [{ id: handleOf(d), label: d.name }] })
     if (all.length > 1) out.push({ id: 'open', of: 'app', label: t('askScopeOpen', { n: String(all.length) }), items: all })
     return out
