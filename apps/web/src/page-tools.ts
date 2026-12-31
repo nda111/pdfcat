@@ -32,7 +32,7 @@ import { highlightOf, placed } from './suggestions'
 import { fromShown, toShown } from './turns'
 import { askWindow, changeOpen, docOfMade, handleOf, isHandle, madeOpen, onAsked, openHere, pagesOf, pipelinesChanged, undoOpen, where } from './ask-open'
 import { merge as mergeDocs, partOf } from './documents'
-import { fix, plansFor } from './fixing'
+import { drawnOf, fix, plansFor } from './fixing'
 import { shapeIn, type ShapeName } from './shapes'
 import { pointFrom, turnedBack } from './markup'
 import { exportAs, NoTextError, type Export } from './pdf/save'
@@ -43,6 +43,7 @@ import { isImage, isWriting } from './files'
 import { store } from './store'
 import { captionOn } from './view-control'
 import { shapesOf } from './pdf/shapes'
+import { readText } from './pdf/find'
 import type { Crop } from './documents'
 import { sightNow } from './reading'
 import { keepPipelines, keptPipelines, STEP_KINDS, type Pipeline, type StepKind } from './pipeline'
@@ -676,32 +677,92 @@ const webToPdf: PageTool = {
 }
 
 // ---- Extract, split, merge, save a copy, of documents open here (by their handles): as the page does them, in the workspace
-/** A figure's or a table's area on a page, from the page's layout: its pictures and drawings next to its caption (above a figure's,
- *  below a table's) with the caption, and a small margin, in parts of the page as it is in its file; null if none is found with
- *  confidence (no picture or drawing there) */
+/** A figure's or a table's area on a page, from what's on it (pdf.js: its pictures, drawings and text pieces), in parts of the page as
+ *  it is in its file; null if none is found with confidence. The drawings and pictures are gathered into clusters (6 pt apart at most),
+ *  the text in or touching them taken too (axis labels, legends, (a)/(b)); the cluster nearest the caption on its side (above a
+ *  figure's, below a table's) grown by what's close to it (subfigures side by side, their labels), never body text (wide lines of
+ *  words, a paragraph), another caption or a running header; joined with the caption's lines; kept to the caption's column when it's
+ *  one column wide; 4 pt around it */
+type B = { x0: number; y0: number; x1: number; y1: number }
+const meets = (a: B, b: B, gap = 0) => a.x0 < b.x1 + gap && b.x0 < a.x1 + gap && a.y0 < b.y1 + gap && b.y0 < a.y1 + gap
+const joined = (a: B, b: B): B => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) })
+const LABEL = /^\s*(figure|fig\.?|table|tab\.?|그림|표)\s*([0-9]+|[ivx]+)/i
 async function figureCrop(page: Page, label: string): Promise<Crop | null> {
   const cap = await captionOn(page, label)
   if (!cap?.caption || !cap.parts.length) return null
   const source = getSource(page.sourceId)
   if (!source) return null
-  const { width: w, height: h } = source.sizes[page.index]!, found = await shapesOf(await getPage(source, page.index), 0)
-  const boxes = [...found.images, ...found.others, ...found.shapes.map((x) => x.box)]
-    .map((b) => ({ left: b.x0 / w, top: b.y0 / h, right: b.x1 / w, bottom: b.y1 / h }))
-    .filter((b) => b.right - b.left > 0.002 && b.bottom - b.top > 0.002 && (b.right - b.left) * (b.bottom - b.top) < 0.9)
-  const capTop = Math.min(...cap.parts.map((x) => x.top)), capBottom = Math.max(...cap.parts.map((x) => x.top + x.height))
-  const capLeft = Math.min(...cap.parts.map((x) => x.left)), capRight = Math.max(...cap.parts.map((x) => x.left + x.width))
-  const across = (b: { left: number; right: number }) => b.right > capLeft - 0.15 && b.left < capRight + 0.15
-  const near = boxes.filter((b) => across(b) && (cap.kind === 'figure' ? b.bottom <= capTop + 0.01 && b.bottom >= capTop - 0.6 : b.top >= capBottom - 0.01 && b.top <= capBottom + 0.6))
-  if (!near.length) return null
-  // (those of one block: from the one nearest the caption, each touching or close to what's taken)
-  near.sort((a, b) => (cap.kind === 'figure' ? b.bottom - a.bottom : a.top - b.top))
-  const taken = [near[0]!]
-  for (const b of near.slice(1)) if (taken.some((t) => b.left < t.right + 0.03 && b.right > t.left - 0.03 && b.top < t.bottom + 0.03 && b.bottom > t.top - 0.03)) taken.push(b)
-  const left = Math.min(capLeft, ...taken.map((b) => b.left)), right = Math.max(capRight, ...taken.map((b) => b.right))
-  const top = Math.min(capTop, ...taken.map((b) => b.top)), bottom = Math.max(capBottom, ...taken.map((b) => b.bottom))
-  if ((right - left) * (bottom - top) < 0.01) return null
-  const m = 0.015, c = { left: Math.max(0, left - m), top: Math.max(0, top - m) }
-  return { ...c, width: Math.min(1, right + m) - c.left, height: Math.min(1, bottom + m) - c.top }
+  const r = await readText(source, page.index), W = r.width, H = r.height
+  const found = await shapesOf(await getPage(source, page.index), 0)
+  // (text, as lines: pieces on one baseline, near each other)
+  type Line = { b: B; size: number; text: string; gappy: boolean }
+  const pieces = r.pieces.filter((p) => p.text.trim()).map((p) => ({ b: { x0: p.x, y0: p.y - 0.82 * p.size, x1: p.x + p.width, y1: p.y + 0.24 * p.size }, size: p.size, text: p.text }))
+  pieces.sort((a, b) => a.b.y1 - b.b.y1 || a.b.x0 - b.b.x0)
+  const lines: (Line & { gaps: number[] })[] = []
+  for (const p of pieces) {
+    const l = lines.find((x) => Math.abs(x.b.y1 - p.b.y1) < p.size * 0.5 && p.b.x0 - x.b.x1 < p.size * 2.5 && p.b.x1 > x.b.x0 - p.size)
+    if (l) { l.gaps.push(p.b.x0 - l.b.x1); l.b = joined(l.b, p.b); l.text += ' ' + p.text; l.size = Math.max(l.size, p.size) }
+    else lines.push({ b: { ...p.b }, size: p.size, text: p.text, gappy: false, gaps: [] })
+  }
+  for (const l of lines) l.gappy = l.gaps.some((g) => g > l.size * 1.5)
+  // (the caption: its first line, then the lines after it in its column while they go on as a paragraph does)
+  const c0 = cap.parts.map((x) => ({ x0: x.left * W, y0: x.top * H, x1: (x.left + x.width) * W, y1: (x.top + x.height) * H })).reduce(joined)
+  const first = lines.find((l) => meets(l.b, c0)) ?? { b: c0, size: 10, text: '', gappy: false }
+  let capB = { ...first.b }
+  for (const l of lines.filter((x) => x.b.y0 > first.b.y0 + 1).sort((a, b) => a.b.y0 - b.b.y0)) {
+    if (l.b.x0 > capB.x1 + first.size || l.b.x1 < capB.x0 - first.size) continue // (another column's)
+    if (l.b.y0 - capB.y1 > first.size * 0.9 || l.b.x0 < capB.x0 - first.size * 2 || l.b.x0 > capB.x0 + first.size * 4 || LABEL.test(l.text)) break
+    capB = joined(capB, l.b)
+  }
+  // (two columns: lines of words on both sides of the middle; the caption's column, unless it's wider than one)
+  const mid = W / 2, words = lines.filter((l) => l.b.x1 - l.b.x0 > W * 0.25 && !l.gappy)
+  const two = words.filter((l) => l.b.x1 < mid + 4).length >= 3 && words.filter((l) => l.b.x0 > mid - 4).length >= 3
+  const col: [number, number] = two && capB.x1 < mid + 8 ? [0, mid] : two && capB.x0 > mid - 8 ? [mid, W] : [0, W]
+  const colW = col[1] - col[0], inCol = (b: B) => b.x1 > col[0] - 2 && b.x0 < col[1] + 2
+  // (body text: a wide line of words with another like it just above or below it; a running header or a page number at the edge)
+  const body = new Set(lines.filter((l) => l.b.x1 - l.b.x0 > colW * 0.6 && !l.gappy && lines.some((m) => m !== l && m.b.x1 - m.b.x0 > colW * 0.6 && !m.gappy && Math.abs(m.b.y0 - l.b.y0) < l.size * 2.2)))
+  const edge = (b: B) => b.y1 < H * 0.07 || b.y0 > H * 0.93
+  const texts = lines.filter((l) => !body.has(l) && !edge(l.b) && inCol(l.b) && !meets(l.b, capB, -1) && !LABEL.test(l.text))
+  // (the drawings and pictures: not the page's background, nor dust)
+  const marks = [...found.images, ...found.others, ...found.shapes.map((x) => x.box)]
+    .filter((b) => (b.x1 - b.x0 > 1 || b.y1 - b.y0 > 1) && (b.x1 - b.x0) * (b.y1 - b.y0) < W * H * 0.8 && inCol(b) && !edge(b))
+  const clusters: B[] = []
+  for (const m of marks) {
+    let b = { ...m }
+    for (let k = clusters.length - 1; k >= 0; k--) if (meets(clusters[k]!, b, 6)) { b = joined(b, clusters[k]!); clusters.splice(k, 1) }
+    clusters.push(b)
+  }
+  for (let again = true; again;) { again = false; for (let i = 0; i < clusters.length; i++) for (let j = clusters.length - 1; j > i; j--) if (meets(clusters[i]!, clusters[j]!, 6)) { clusters[i] = joined(clusters[i]!, clusters[j]!); clusters.splice(j, 1); again = true } }
+  const figure = cap.kind === 'figure', side = (b: B) => (figure ? b.y1 <= capB.y0 + 3 : b.y0 >= capB.y1 - 3)
+  const gap = (b: B) => (figure ? capB.y0 - b.y1 : b.y0 - capB.y1)
+  const near = clusters.filter((b) => side(b) && gap(b) < H * 0.35 && b.x1 > capB.x0 - colW * 0.2 && b.x0 < capB.x1 + colW * 0.2).sort((a, b) => gap(a) - gap(b))
+  let box: B | null = near[0] ?? null
+  // (a table without rules: its rows, the lines just below its caption, cells apart)
+  if (!box && !figure) {
+    for (const l of lines.filter((x) => x.b.y0 >= capB.y1 - 1 && inCol(x.b)).sort((a, b) => a.b.y0 - b.b.y0)) {
+      if ((box ? l.b.y0 - box.y1 : l.b.y0 - capB.y1) > l.size * 2.2 || (body.has(l) && !l.gappy) || LABEL.test(l.text)) break
+      box = box ? joined(box, l.b) : { ...l.b }
+    }
+  }
+  if (!box) return null
+  // (grown: the text in or touching it, the drawings beside it on its side (subfigures), till nothing more is close; a table's rows
+  // are further apart than a figure's labels)
+  const reach = figure ? 4 : 12
+  for (let grew = true; grew;) {
+    grew = false
+    for (const l of texts) if (side(l.b) && meets(l.b, box, reach) && !(l.b.x0 >= box.x0 && l.b.x1 <= box.x1 && l.b.y0 >= box.y0 && l.b.y1 <= box.y1)) { box = joined(box, l.b); grew = true }
+    for (const c of clusters) if (c !== box && side(c) && !(c.x0 >= box.x0 && c.x1 <= box.x1 && c.y0 >= box.y0 && c.y1 <= box.y1)) {
+      const overlap = Math.min(c.y1, box.y1) - Math.max(c.y0, box.y0), across = Math.min(c.x1, box.x1) - Math.max(c.x0, box.x0)
+      if (meets(c, box, figure ? 8 : 12) || (overlap > 0.4 * Math.min(c.y1 - c.y0, box.y1 - box.y0) && across > -colW * 0.5)) { box = joined(box, c); grew = true }
+    }
+  }
+  // (a table's last rule: a thin line as wide as it, just below)
+  if (!figure) for (const c of clusters) if (c.y1 - c.y0 < 3 && c.x1 - c.x0 >= (box.x1 - box.x0) * 0.8 && c.y0 >= box.y1 - 1 && c.y0 - box.y1 < first.size * 3) box = joined(box, c)
+  let all = joined(box, capB)
+  if (col[1] - col[0] < W) all = { ...all, x0: Math.max(all.x0, col[0]), x1: Math.min(all.x1, col[1]) }
+  const m = 4, x0 = Math.max(0, all.x0 - m), y0 = Math.max(0, all.y0 - m), x1 = Math.min(W, all.x1 + m), y1 = Math.min(H, all.y1 + m)
+  if ((x1 - x0) * (y1 - y0) < W * H * 0.01) return null
+  return { left: x0 / W, top: y0 / H, width: (x1 - x0) / W, height: (y1 - y0) / H }
 }
 
 // (the last made of an open document here (extract): a crop of the same pages asked of it right after is the made one's, never the source's)
@@ -709,16 +770,51 @@ let lastMade: { from: string; numbers: number[]; made: string; at: number } | nu
 export const madeJustNow = (from: string, numbers: number[]) =>
   lastMade && lastMade.from === from && Date.now() - lastMade.at < 120_000 && numbers.every((n) => lastMade!.numbers.includes(n)) && store.get().docs.find((d) => d.id === lastMade!.made) ? lastMade : null
 
+/** A document open here; else the file from dbcat, opened apart (what's made of it opens here, and the file stays as it is) */
+async function docOf(f: unknown): Promise<{ doc: OpenDocument; open: boolean }> {
+  const x = openHere(String(f ?? ''))
+  if (x) return { doc: x, open: true }
+  if (isHandle(String(f ?? ''))) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.')
+  const node = await fileFor(f), { doc } = await opened(node, AbortSignal.timeout(LONGEST))
+  return { doc: { ...doc, name: node.name }, open: false }
+}
+/** A figure's or table's page and its area: on the pages said first, else anywhere in it (the model may have said the page in sight);
+ *  not-found, said plainly, if its caption isn't in it or its area can't be found with confidence */
+/** The page drawn small with the area kept marked (the rest dimmed), for the card: a data: WebP under corecat's 48 KB, or null */
+async function keptPicture(page: Page, crop: Crop): Promise<string | null> {
+  const source = getSource(page.sourceId)
+  if (!source) return null
+  try {
+    for (const long of [520, 400, 300]) {
+      const drawn = await drawnOf(source, page.index, long, AbortSignal.timeout(20_000)), c = document.createElement('canvas')
+      c.width = drawn.width; c.height = drawn.height
+      const pen = c.getContext('2d')!, [x, y, w, h] = [crop.left * c.width, crop.top * c.height, crop.width * c.width, crop.height * c.height]
+      pen.drawImage(drawn, 0, 0); pen.fillStyle = 'rgba(20, 24, 40, 0.45)'
+      pen.fillRect(0, 0, c.width, y); pen.fillRect(0, y + h, c.width, c.height - y - h); pen.fillRect(0, y, x, h); pen.fillRect(x + w, y, c.width - x - w, h)
+      pen.strokeStyle = '#4a72d8'; pen.lineWidth = 3; pen.strokeRect(x, y, w, h)
+      const blob = await new Promise<Blob | null>((done) => c.toBlob(done, 'image/webp', 0.75))
+      if (blob && blob.size <= 46 * 1024) return await new Promise<string>((done, fail) => { const r = new FileReader(); r.onload = () => done(String(r.result)); r.onerror = fail; r.readAsDataURL(blob) })
+    }
+  } catch (e) { console.error(e) }
+  return null
+}
+
+async function figureIn(doc: OpenDocument, label: string, pages?: number[]): Promise<{ n: number; crop: Crop }> {
+  const order = [...new Set([...(pages ?? []), ...doc.pages.map((_, i) => i + 1)])]
+  let captioned = 0
+  for (const n of order) {
+    const c = await captionOn(doc.pages[n - 1]!, label)
+    if (!c?.caption) continue
+    captioned ||= n
+    const crop = await figureCrop(doc.pages[n - 1]!, label)
+    if (crop) return { n, crop }
+  }
+  throw new PageToolError('not-found', captioned ? `"${label}" is on p. ${captioned} of "${doc.name}", but its picture or drawing couldn't be found there with confidence: nothing was cropped. Tell the person so, in words; or crop by margins.`
+    : `There is no "${label}" in "${doc.name}" (no caption with it, as its text reads; a scan's text needs recognizing first): nothing was cropped. Tell the person so, in words.`)
+}
+
 async function openMake(d: Record<string, unknown>): Promise<Record<string, unknown>> {
   const what = String(d.make ?? '')
-  // (a document open here; else the file from dbcat, opened apart: what's made of it opens here, and the file stays as it is)
-  const docOf = async (f: unknown): Promise<{ doc: OpenDocument; open: boolean }> => {
-    const x = openHere(String(f ?? ''))
-    if (x) return { doc: x, open: true }
-    if (isHandle(String(f ?? ''))) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.')
-    const node = await fileFor(f), { doc } = await opened(node, AbortSignal.timeout(LONGEST))
-    return { doc: { ...doc, name: node.name }, open: false }
-  }
   const named = (fallback: string) => (typeof d.name === 'string' && d.name.trim() ? d.name.trim().replace(/[\\/]/g, '_').replace(/(?<!\.pdf)$/i, '.pdf') : fallback)
   const NEW = 'It is open in pdfcat as a new document, not saved yet (saved when the person saves it); the source is as it was.'
   if (what === 'extract') {
@@ -732,21 +828,18 @@ async function openMake(d: Record<string, unknown>): Promise<Record<string, unkn
     // (pages of it as a new document, each cropped: to a figure or table by its caption, or by margins as shown)
     const { doc, open } = await docOf(d.file), label = typeof d.figure === 'string' ? d.figure.trim() : ''
     let numbers = d.pages !== undefined && d.pages !== '' ? pagesIn(d.pages, doc.pages.length, open ? doc : undefined) : []
-    if (label && !numbers.length) for (const [i, p] of doc.pages.entries()) { if ((await captionOn(p, label))?.caption) { numbers = [i + 1]; break } }
-    if (!numbers.length) throw new PageToolError(label ? 'not-found' : 'bad-args', label ? `No caption "${label}" was found in "${doc.name}".` : 'Say which pages (pages) or which figure (figure).')
+    // (a figure: where it is, the pages said tried first, then the whole document)
+    const fig = label ? await figureIn(doc, label, numbers) : null
+    if (fig) numbers = [fig.n]
+    if (!numbers.length) throw new PageToolError('bad-args', 'Say which pages (pages) or which figure (figure).')
     const part = partOf(doc, numbers)
-    if (label) {
-      for (const [i, p] of part.pages.entries()) {
-        const crop = await figureCrop(p, label)
-        if (!crop) throw new PageToolError('not-found', `"${label}" couldn't be found on p. ${numbers[i]} of "${doc.name}" with confidence (no picture or drawing beside its caption): say the margins to cut instead, or the page.`)
-        part.pages[i] = { ...p, crop }
-      }
-    } else {
+    if (fig) part.pages[0] = { ...part.pages[0]!, crop: fig.crop }
+    else {
       const m = (d.margins ?? {}) as Record<string, number>, [t, r, b, l] = ['top', 'right', 'bottom', 'left'].map((k) => Math.max(0, Math.min(0.45, Number(m[k]) || 0))) as [number, number, number, number]
       part.pages = part.pages.map((p) => { const was = toShown(p.crop, p.rotation), shown = { left: was.left + l * was.width, top: was.top + t * was.height, width: was.width * (1 - l - r), height: was.height * (1 - t - b) }; return { ...p, crop: fromShown(shown, p.rotation) ?? undefined } })
     }
     part.name = named(`${stemOf(doc.name)} (${label || `p. ${numbers.join(', ')}`}).pdf`)
-    return { change: madeOpen([part], open ? [doc] : [], true), text: `Made "${part.name}": page${numbers.length === 1 ? '' : 's'} ${numbers.join(', ')} of "${doc.name}", cropped${label ? ` to ${label} with its caption` : ''}. ${NEW} For tools its file is ${handleOf(part)}. Undo takes it away.`, data: { file: handleOf(part), name: part.name, pages: part.pages.length } }
+    return { change: madeOpen([part], open ? [doc] : [], true), text: `Made "${part.name}": page${numbers.length === 1 ? '' : 's'} ${numbers.join(', ')} of "${doc.name}", cropped${label ? ` to ${label} with its caption` : ''}. ${NEW} For tools its file is ${handleOf(part)}. Undo takes it away.`, data: { file: handleOf(part), name: part.name, pages: part.pages.length, ...(fig && { page: fig.n, crop: fig.crop }) } }
   }
   if (what === 'split') {
     const { doc, open } = await docOf(d.file), n = doc.pages.length, at = String(d.at ?? '').trim(), every = Number(d.every ?? 0)
@@ -936,6 +1029,7 @@ onAsked('card', async (b) => {
 onAsked('open_change', async (d) => changeAsked(d))
 onAsked('open_make', async (d) => openMake(d))
 onAsked('open_doc', async (d) => aboutOpen(String(d.file ?? ''), d))
+onAsked('figure_check', async (d) => { const { doc } = await docOf(d.file), got = await figureIn(doc, String(d.figure ?? '').trim(), d.pages ? pagesIn(d.pages, doc.pages.length) : []); return { page: got.n, crop: got.crop, picture: await keptPicture(doc.pages[got.n - 1]!, got.crop) } })
 /** A document open here, as the plugin's tools need it: its name, its pages, and the text of those asked (`pages`: from 1, 10 at most) */
 async function aboutOpen(file: string, d: Record<string, unknown>): Promise<Record<string, unknown>> {
   const doc = openHere(file)
@@ -959,6 +1053,14 @@ export function servePdfcatTools() {
         return !w ? { change: null } : w.here ? changeAsked(d) : askWindow(w.tab, 'open_change', d, 15_000)
       },
       is_open: async (d) => ({ open: !!(await where(String(d.file ?? ''), typeof d.object === 'string' ? d.object : null)) }),
+      // (before a crop's card: the figure is there and its area found, else the plain reason, and no card)
+      figure_check: async (d) => {
+        const file = String(d.file ?? ''), w = await where(file)
+        if (w && !w.here) return askWindow(w.tab, 'figure_check', d, 30_000)
+        const { doc } = await docOf(file), label = String(d.figure ?? '').trim()
+        const said = d.pages !== undefined && d.pages !== '' ? pagesIn(d.pages, doc.pages.length) : [], got = await figureIn(doc, label, said)
+        return { page: got.n, crop: got.crop, picture: await keptPicture(doc.pages[got.n - 1]!, got.crop) }
+      },
       // (a handle's document, for the plugin's own tools and cards: its name and pages; its pages' text, read here)
       // (extract, split, merge, a copy saved, of documents open here: in the window that has them)
       open_make: async (d) => {

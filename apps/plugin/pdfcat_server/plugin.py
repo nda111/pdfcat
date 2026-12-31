@@ -1320,6 +1320,7 @@ def tool_annotate(call):
 def _card_pages(verb_en, verb_ko):
     def card(user, args, lang):
         name, pages = _card_name(user, args.get('file')), args.get('pages') or 'all'
+        _pages_checked(user, args)
         extra = f' ({args["degrees"]}°)' if args.get('degrees') else ''
         said = (f'{name}의 {_which_said(args, lang)}을 {verb_ko}{extra} 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.' if _ko(lang) else
                 f'{verb_en.capitalize()} {_which_said(args, lang)} of {name}{extra}, saved as a new version. The earlier version stays in dbcat.')
@@ -1409,8 +1410,24 @@ def _made(n, pages: int, said: str) -> Result:
     return Result(f'{said} "{n["name"]}" ({pages} pages). Undo takes it away.', data={'file': n['id'], 'name': n['name'], 'pages': pages})
 
 
+def _count_of(user, asked) -> int | None:
+    """How many pages it has: a handle's as open in pdfcat, else its file's"""
+    r = _find(_the_store(), user, asked, giving=True)
+    return r.get('open_pages') if _is_handle(asked) else _pages_of(_the_store(), r)
+
+
+def _pages_checked(user, args, what='pages', keep_order=False) -> list[int]:
+    """A card's pages, checked before anyone is asked: ToolError (no card) if they aren't pages of it"""
+    n = _count_of(user, args.get('file'))
+    got = _pages_asked(args.get(what) or 'all', most=None, every=n, keep_order=keep_order)
+    if n and got and max(got) > n:
+        raise ToolError('bad-args', f'It has {n} pages: {what} is within 1 to {n}. Nothing was done: say so to the person, in words.')
+    return got
+
+
 def _card_extract(user, args, lang):
     name = _card_name(user, args.get('file'))
+    _pages_checked(user, args, keep_order=True)
     if _ko(lang):
         return f'{name}의 {_which_said(args, lang)}을 새 PDF로 엽니다(저장 전). 원본은 그대로입니다.'
     return f'Opens a new PDF of {_which_said(args, lang)} of {name} (not saved yet). The file itself stays as it is.'
@@ -1432,7 +1449,7 @@ def _open_make(call, what: str, en: str, ko: str) -> Result:
 
 
 @app.tool('extract', 'Make a new PDF of some pages of a PDF: it opens in pdfcat as a new document, not saved yet, the file itself as it is (gives its '
-          'handle). To extract pages and crop a figure into a new PDF, use crop with figure and into new instead: one step. (쪽 추출, 페이지 뽑기, 나누기, 일부만 저장)',
+          'handle). To extract pages and crop a figure into a new PDF, use crop with figure and into new instead: one step. Never make a file to report a status or a failure: say it in words. (쪽 추출, 페이지 뽑기, 나누기, 일부만 저장)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': PAGES_WORDS + ' (in this order)'},
                   'name': {'type': 'string', 'description': "The new file's name; none: the file's, with the pages"}},
@@ -1458,7 +1475,7 @@ def _card_merge(user, args, lang):
     return f'Makes a new PDF of {names}, one after another in this order. The files themselves stay as they are.'
 
 
-@app.tool('merge', 'Make a new PDF of several PDFs one after another: it opens in pdfcat as a new document, not saved yet (they stay as they are). (PDF 합치기, 병합, 하나로 묶기)',
+@app.tool('merge', 'Make a new PDF of several PDFs one after another: it opens in pdfcat as a new document, not saved yet (they stay as they are). Never make a file to report a status or a failure: say it in words. (PDF 합치기, 병합, 하나로 묶기)',
           params={'files': {'type': 'array', 'items': {'type': 'string'}, 'description': 'The files (ids or names), in order: 2 to 20'},
                   'name': {'type': 'string', 'description': "The new file's name; none: the first's, merged"}},
           optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_merge), limit=90, step=True)
@@ -1504,18 +1521,21 @@ def _parts(said_at, every, pages: int) -> list[list[int]]:
 
 
 def _card_split(user, args, lang):
-    store, name = _the_store(), _card_name(user, args.get('file'))
-    pages = _pages_of(store, _find(store, user, args.get('file'), giving=True))
+    name = _card_name(user, args.get('file'))
+    pages = _count_of(user, args.get('file'))
     if not pages:
         raise ToolError('failed', 'Its pages could not be counted.')
-    parts = ', '.join(f'p. {_span(x)}' for x in _parts(args.get('at'), args.get('every'), pages))
+    got = _parts(args.get('at'), args.get('every'), pages)
+    if len(got) < 2:
+        raise ToolError('bad-args', 'That makes one part only: nothing to split. Nothing was done: say so to the person, in words.')
+    parts = ', '.join(f'p. {_span(x)}' for x in got)
     if _ko(lang):
-        return f'{name}을(를) {parts}의 PDF {parts.count("p.")}개로 나눠 그 옆에 둡니다. 원본은 그대로입니다.'
-    return f'Splits {name} into {parts.count("p.")} PDFs, {parts}, beside it. The file itself stays as it is.'
+        return f'{name}을(를) {parts}의 PDF {len(got)}개로 나눠 새 문서로 엽니다(저장 전). 원본은 그대로입니다.'
+    return f'Splits {name} into {len(got)} PDFs, {parts}, opened as new documents (not saved yet). The file itself stays as it is.'
 
 
 @app.tool('split', 'Split a PDF into several new PDFs, opened in pdfcat as new documents, not saved yet (the file itself stays as it is): at the '
-          'pages each part starts with, or every so many pages. (PDF 나누기, 분할, 쪼개기)',
+          'pages each part starts with, or every so many pages. Never make a file to report a status or a failure: say it in words. (PDF 나누기, 분할, 쪼개기)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'at': {'type': 'string', 'description': 'The pages each new part starts with, after the first: "4,9" makes 1-3, 4-8, 9-end'},
                   'every': {'type': 'integer', 'description': 'Instead of at: pages in each part'}},
@@ -1566,6 +1586,18 @@ def _card_crop(user, args, lang):
     name, pages = _card_name(user, args.get('file')), args.get('pages') or ''
     if args.get('figure') or args.get('into') == 'new':
         what = args.get('figure')
+        if what:
+            # (found before anyone is asked: where it is, whatever page was said; none, the plain reason and no card)
+            got = _ask_page(user, 'figure_check', {'file': args.get('file'), 'figure': what, 'pages': args.get('pages') or ''}, 30)
+            if got and got.get('page'):
+                pages = str(got['page'])
+            picture = got.get('picture') if got else None
+            if picture:
+                # (what's kept, seen before it's allowed: the page drawn small, the area marked)
+                said = (f'{name}의 {pages}쪽 {what}(캡션 포함)만 잘라 새 PDF로 엽니다(저장 전). 원본은 그대로입니다.' if _ko(lang)
+                        else f'Opens a new PDF of {name}, p. {pages}, cropped to {what} with its caption (not saved yet). The file itself stays as it is.')
+                return V.Card(said, view=V.view(V.choice('area', '남길 영역' if _ko(lang) else 'What is kept',
+                                                         [{'id': 'kept', 'text': f'{pages}쪽' if _ko(lang) else f'p. {pages}', 'picture': picture}], value='kept', required=True), summary=said[:200]))
         if _ko(lang):
             return (f'{name}의 ' + (f'{pages}쪽' if pages else '') + (f' {what}(캡션 포함)' if what else '') + '만 잘라 새 PDF로 엽니다(저장 전). 원본은 그대로입니다.').replace('의  ', '의 ')
         return f'Opens a new PDF of {name}' + (f', p. {pages}' if pages else '') + (f', cropped to {what} with its caption' if what else ', cropped') + ' (not saved yet). The file itself stays as it is.'
@@ -1582,7 +1614,7 @@ def _card_crop(user, args, lang):
 @app.tool('crop', 'Crop pages of a PDF: cut off margins (as they are shown), or to a figure or table by its caption (figure: "Figure 3", the '
           'picture or drawing and its caption, found in the page). into new: those pages as a new PDF, opened in pdfcat, not saved, the '
           'file itself as it is (for "extract … and crop … into a new PDF": one crop with figure, pages and into new); else the file itself is '
-          'changed (in place if open in pdfcat). A figure is into new unless the person asks to crop the file itself. (자르기, 여백 자르기, 크롭, 그림만 자르기)',
+          'changed (in place if open in pdfcat). A figure is into new unless the person asks to crop the file itself. Never make a file to report a status or a failure: say it in words. (자르기, 여백 자르기, 크롭, 그림만 자르기)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': PAGES_WORDS},
                   'top': {'type': 'number', 'description': 'Percent of the page cut off its top, as shown (0-45)'},
@@ -1792,7 +1824,7 @@ def _card_copy(user, args, lang):
     return f'Makes a copy of {name}, “{to}”, beside it.'
 
 
-@app.tool('save_copy', 'Save a copy of a PDF, as it is now, as a new file beside it: gives the new file. (사본 저장, 복사본 만들기, 다른 이름으로 저장)',
+@app.tool('save_copy', 'Save a copy of a PDF, as it is now, as a new file beside it: gives the new file. Never make a file to report a status or a failure: say it in words. (사본 저장, 복사본 만들기, 다른 이름으로 저장)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'name': {'type': 'string', 'description': "The copy's name; none: the file's, with (copy)"}},
           optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_copy), limit=60, step=True)
@@ -1962,7 +1994,7 @@ NEW_BESIDE = ('새 파일로 dbcat의 원본 옆에 둡니다.', 'as a new file 
 
 app.page_tool('export_as', "Export pages of a PDF to another format, as a new file beside it in dbcat (one picture: PNG or JPEG, several in a "
               ".zip; Word, PowerPoint, Excel, Markdown, HTML, text; or PDF/A). Defaults as Export's: PNG at 150 dpi, every page; Word and "
-              "PowerPoint with tables as tables, PowerPoint editable. (내보내기, 이미지로 저장, 워드로 변환, 파워포인트, 엑셀, 마크다운, 텍스트로)",
+              "PowerPoint with tables as tables, PowerPoint editable. Never make a file to report a status or a failure: say it in words. (내보내기, 이미지로 저장, 워드로 변환, 파워포인트, 엑셀, 마크다운, 텍스트로)",
               params={'file': FILE_P, 'format': {'type': 'string', 'enum': EXPORT_FORMATS, 'description': 'png if none'},
                       'pages': {'type': 'string', 'description': PAGES_WORDS},
                       'dpi': {'type': 'number', 'description': 'For png and jpeg: 36 to 600 (150 if none)'},
@@ -2019,7 +2051,7 @@ def _card_make_pdf(user, args, lang):
 
 app.page_tool('make_pdf', "Make PDFs of files in dbcat, as Make PDF does: pictures (PNG, JPEG, WebP…) into one PDF, each page as big as its "
               "picture with no margin unless said (paper a4, margin), their text recognized only if ocr; each Word, PowerPoint, Excel, "
-              "Markdown or HTML file into one of its own. Beside the first file in dbcat. (PDF 만들기, 사진으로 PDF, 이미지를 PDF로, 워드를 PDF로)",
+              "Markdown or HTML file into one of its own. Beside the first file in dbcat. Never make a file to report a status or a failure: say it in words. (PDF 만들기, 사진으로 PDF, 이미지를 PDF로, 워드를 PDF로)",
               params={'files': {'type': 'array', 'items': {'type': 'string'}, 'description': "The files' ids or names in dbcat"},
                       'paper': {'type': 'string', 'enum': ['image', 'a4'], 'description': 'image: each page as big as its picture (if none); a4'},
                       'margin': {'type': 'number', 'description': 'mm around each picture (0 if none)'},
@@ -2170,7 +2202,7 @@ def _card_protect(user, args, lang):
 
 
 app.page_tool('protect', "Make a copy of a PDF locked with a password (AES-256), beside it: the person types the password on the card "
-              "(never given here, nor said back). (암호 걸기, 잠그기, 보호해서 저장)",
+              "(never given here, nor said back). Never make a file to report a status or a failure: say it in words. (암호 걸기, 잠그기, 보호해서 저장)",
               params={**FILE_PARAM, 'name': {'type': 'string', 'description': "The copy's name; none: the file's, with (locked)"}},
               optional=('name',), kind='change', touches=TOUCHES_CHANGE, step=True, limit=120, label={'en': 'Protect', 'ko': '암호 걸기'},
               card=_giving(_card_protect))
