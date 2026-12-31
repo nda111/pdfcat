@@ -871,6 +871,14 @@ def _is_open(user, r) -> bool:
         return False
 
 
+def _open_now(user, asked) -> bool:
+    try:
+        r = _find(_the_store(), user, asked, giving=True)
+    except ToolError:
+        return False
+    return not r.get('to_give') and _is_open(user, r)
+
+
 def _where_said(said: str, user, asked) -> str:
     """A change card's words: "in the document open in pdfcat" if the file is open there now, rather than saved as a new version"""
     try:
@@ -1197,7 +1205,8 @@ def _placed(user, asked, page: int, text: str):
 def _card_annotate(user, args, lang):
     name, what = _card_name(user, args.get('file')), args.get('kind')
     text, note = (args.get('text') or '').strip(), (args.get('note') or '').strip()
-    if text:
+    # (open in pdfcat, its pages are counted as they are there, and the words are found there: not checked against the file's)
+    if text and not _open_now(user, args.get('file')):
         _placed(user, args.get('file'), int(args.get('page') or 0), text)
     if _ko(lang):
         said = (f'{name} {args.get("page")}쪽에 ' + (f'“{text}”에 형광펜을' if what == 'highlight' else ('“' + text + '” 옆에 메모를' if text else '메모를')) +
@@ -1243,8 +1252,8 @@ def _card_pages(verb_en, verb_ko):
     def card(user, args, lang):
         name, pages = _card_name(user, args.get('file')), args.get('pages') or 'all'
         extra = f' ({args["degrees"]}°)' if args.get('degrees') else ''
-        said = (f'{name}의 {pages}쪽을 {verb_ko}{extra} 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.' if _ko(lang) else
-                f'{verb_en.capitalize()} pages {pages} of {name}{extra}, saved as a new version. The earlier version stays in dbcat.')
+        said = (f'{name}의 {_which_said(args, lang)}을 {verb_ko}{extra} 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.' if _ko(lang) else
+                f'{verb_en.capitalize()} {_which_said(args, lang)} of {name}{extra}, saved as a new version. The earlier version stays in dbcat.')
         return _marked(_where_said(said, user, args.get('file')), user, args.get('file'), _pages_said(pages))
     return card
 
@@ -1257,8 +1266,9 @@ def _card_pages(verb_en, verb_ko):
 def tool_rotate(call):
     store, r = call.store, _given(call.store, call.user, call.args['file'])
     said, deg = call.args['pages'], call.args['degrees']
-    if here := _here(call, r, {'kind': 'rotate', 'pages': said, 'degrees': int(deg)}, f'Turn pages {said} of {_name_shown(r)}',
-                     f'{_name_shown(r)}의 {said}쪽 회전', f'Turned pages {said} of {{name}} {deg}° clockwise'):
+    en, ko = _which_said(call.args, 'en'), _which_said(call.args, 'ko')
+    if here := _here(call, r, {'kind': 'rotate', 'pages': said, 'degrees': int(deg)}, f'Turn {en} of {_name_shown(r)}',
+                     f'{_name_shown(r)}의 {ko} 회전', f'Turned {en} of {{name}} {deg}° clockwise'):
         return here
     every = _pages_of(store, r)
     pages = _pages_asked(call.args['pages'], most=None, every=every)
@@ -1480,9 +1490,9 @@ def _card_crop(user, args, lang):
 def tool_crop(call):
     store, r = call.store, _given(call.store, call.user, call.args['file'])
     margins = _margins(call.args)
-    said = call.args['pages']
-    if here := _here(call, r, {'kind': 'crop', 'pages': said, 'margins': margins}, f'Crop pages {said} of {_name_shown(r)}',
-                     f'{_name_shown(r)}의 {said}쪽 자르기', f'Cropped pages {said} of {{name}}'):
+    said, en, ko = call.args['pages'], _which_said(call.args, 'en'), _which_said(call.args, 'ko')
+    if here := _here(call, r, {'kind': 'crop', 'pages': said, 'margins': margins}, f'Crop {en} of {_name_shown(r)}',
+                     f'{_name_shown(r)}의 {ko} 자르기', f'Cropped {en} of {{name}}'):
         return here
     pages = _pages_asked(call.args['pages'], most=None, every=_pages_of(store, r))
     with _undoable(call, f'Crop pages {_span(pages)} of {_name_shown(r)}', f'{_name_shown(r)}의 {_span(pages)}쪽 자르기') as step:

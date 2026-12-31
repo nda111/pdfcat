@@ -587,7 +587,9 @@ export function App() {
         const mine = n.locked || n.name_locked ? docKeys.get(n.id) ?? key ?? undefined : undefined
         const { node, name } = await taken(n, mine)
         called = name
-        await job('open', name, async () => openPdf(await fetched(node, mine), name, { shelf: node.id }))
+        // (opening: files no document needs yet aren't let go of meanwhile, the one being opened among them, as for any other opening)
+        opening.current++
+        try { await job('open', name, async () => openPdf(await fetched(node, mine), name, { shelf: node.id })) } finally { opening.current-- }
         if (node.locked && mine) docKeys.set(node.id, mine)
       } catch (e) { if (!isAbort(e)) { console.error(e); toast.error(t('driveOpenFailed', { name: called })) } }
     }
@@ -1256,7 +1258,7 @@ export function App() {
     <SaveRoom.Provider value={saveRoom(toDrive)}>
     <div data-compact={compact ? (working && (tool || !viewing) ? 'two' : 'one') : undefined} className="flex h-dvh flex-col overflow-hidden transition-[padding] duration-200"
       style={viewing && !compact ? { paddingRight: 'var(--corecat-ask-pinned-width, 0px)' } : undefined}>
-      {ready && <Command docs={shown} active={active} reading={viewing && !compact && toRead ? toRead : undefined} onPage={goToPage} startOpen={askPanel === 'open'}
+      {ready && <Command docs={shown} open={docs} active={active} reading={viewing && !compact && toRead ? toRead : undefined} onPage={goToPage} startOpen={askPanel === 'open'}
         onOpen={(open) => setAskPanel(open ? 'open' : 'shut')} onSave={toRead && toDrive ? () => void saveAs('drive', [toRead]) : undefined} />}
       <input
         ref={picker} type="file" multiple hidden disabled={!ready}

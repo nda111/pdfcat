@@ -29,7 +29,7 @@ import { accountDoc } from './account'
 import { parseRanges } from './ranges'
 import { highlightOf, placed } from './suggestions'
 import { fromShown, toShown } from './turns'
-import { changeOpen, openHere, pagesOf, undoOpen } from './ask-open'
+import { askWindow, changeOpen, onAsked, openHere, pagesOf, undoOpen, where } from './ask-open'
 
 const LONGEST = 115_000 // (ms: within corecat's 120 s for a tool)
 const LONGER = 590_000 // (ms: a long one's, OCR say, within the 600 s a page tool has while it says it's working: servePageTools does)
@@ -55,17 +55,19 @@ async function opened(node: Node, signal: AbortSignal): Promise<{ doc: OpenDocum
 /** The file as it's worked on: the document open here, if it is (with what the person changed and hasn't saved: askcat changes it
  *  there as they would, ask-open.ts), else read from dbcat and opened apart */
 type Worked = { doc: OpenDocument; node: Node; here: OpenDocument | null; close: () => void; size: number | null }
-async function workOn(node: Node, signal: AbortSignal): Promise<Worked> {
-  const here = openHere(node.id, node.object)
+async function workOn(node: Node, signal: AbortSignal, args: Record<string, unknown>): Promise<Worked> {
+  const here = args[OPEN] === true ? openHere(node.id, node.object) : null
   if (here) return { doc: here, node, here, close: () => {}, size: null }
   return { ...(await opened(node, signal)), node, here: null }
 }
 /** A card's words, if the file is open here: changed in the document open here, not saved as a new version (as plugin.py's _where_said) */
-function whereSaid(text: string, node: Node): string {
-  if (!openHere(node.id, node.object)) return text
+async function whereSaid(text: string, node: Node): Promise<string> {
+  if (!(await where(node.id, node.object))) return text
   return text.replace(/ ?새 버전으로 저장합니다\.( 이전 버전은 dbcat에 남습니다\.)?/, ' pdfcat에 열린 문서에 바로 반영합니다(저장은 직접 저장할 때 됩니다).')
     .replace(/saved as a new version\.( The earlier version stays in dbcat\.)?/, 'in the document open in pdfcat (saved when you save it there).')
 }
+/** (in a tool's args, this window's own: the file is open here where it's seen, and changed here) */
+const OPEN = '__open_here'
 const HERE = 'in the document open in pdfcat, not saved yet: it is saved when the person saves it, as their own changes are. Undo takes it back.'
 /** What's made of it: into the document open here (one step, unsaved), else saved as a new version (`done`: what was done, {name} its name) */
 async function finished(w: Worked, made: { pages: Page[] } | { blob: Blob }, done: string, label: { en: string; ko: string }): Promise<PageToolAnswer> {
@@ -120,7 +122,7 @@ function byStep(make: (args: Record<string, unknown>) => Step, done: (args: Reco
   return {
     run: async (args) => {
       const step = make(args), node = await fileFor(args.file), signal = AbortSignal.timeout(longest)
-      const w = await workOn(node, signal), { doc, close } = w
+      const w = await workOn(node, signal, args), { doc, close } = w
       try {
         const size = w.size ?? (unchanged ? (await build(doc)).size : 0)
         const [out] = await runPipeline({ id: 'askcat', name: '', steps: [step] }, [], [doc], doc.name, () => {}, signal)
@@ -139,7 +141,7 @@ const addText: PageTool = {
     if (!text.trim()) throw new PageToolError('bad-args', 'text is empty: give the words to write.')
     const x = num(args.x, 0, 0, 100, 'x') / 100, y = num(args.y, 0, 0, 100, 'y') / 100, size = num(args.size, 12, 4, 200, 'size'), color = colour(args.color, '#000000')
     const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGEST)
-    const w = await workOn(node, signal), { doc, close } = w
+    const w = await workOn(node, signal, args), { doc, close } = w
     try {
       const at = Number(args.page) - 1, page = doc.pages[at]
       if (!page) throw new PageToolError('bad-args', `It has ${doc.pages.length} pages: page is 1 to ${doc.pages.length}.`)
@@ -278,7 +280,7 @@ const fillForm: PageTool = {
     const v = valuesFor(args, await fieldsIn(doc)), shown = (x: string | string[]) => (Array.isArray(x) ? x.join(' | ') : x)
     const text = lang === 'ko' ? `"${node.name}"의 양식 칸 ${v.length}개를 채워 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.` : `Fills in ${v.length} field${v.length === 1 ? '' : 's'} of "${node.name}", saved as a new version. The earlier version stays in dbcat.`
     return {
-      text: whereSaid(text, node), marks: [...new Set(v.map((x) => `${node.id}/p${x.page}`))],
+      text: await whereSaid(text, node), marks: [...new Set(v.map((x) => `${node.id}/p${x.page}`))],
       view: { v: 1, summary: text.slice(0, 200), blocks: [{ type: 'changes', id: 'fields', fields: [{ key: 'value', label: lang === 'ko' ? '값' : 'Value' }],
         rows: v.map((x) => ({ id: `f${v.indexOf(x)}`, text: cut(x.name, 200), aside: lang === 'ko' ? `${x.page}쪽` : `p. ${x.page}`, cells: { value: { was: cut(x.was, 200), now: cut(shown(x.now), 200) } } })) }] },
     }
@@ -286,7 +288,7 @@ const fillForm: PageTool = {
   run: (args, { answer }) => {
     const node_ = fileFor(args.file)
     return node_.then(async (node) => {
-      const signal = AbortSignal.timeout(LONGEST), w = await workOn(node, signal), { doc, close } = w
+      const signal = AbortSignal.timeout(LONGEST), w = await workOn(node, signal, args), { doc, close } = w
       try {
         let v = valuesFor(args, await fieldsIn(doc))
         // (the card's ticks: only those still ticked)
@@ -329,7 +331,7 @@ const sign: PageTool = {
     if (!list.length) throw new PageToolError('not-found', "No signature is kept in pdfcat's Sign (or only locked ones): the person makes one there first.")
     if (!Number.isInteger(page) || page < 1) throw new PageToolError('bad-args', 'page is the page to sign, from 1.')
     const text = lang === 'ko' ? `"${name}" ${page}쪽에 서명을 넣어 새 버전으로 저장합니다. 넣을 서명을 고르세요.` : `Signs page ${page} of "${name}" with the signature picked here, saved as a new version.`
-    return { text: whereSaid(text, node), marks: [`${node.id}/p${page}`], view: { v: 1, summary: text.slice(0, 200), blocks: [{ type: 'choice', id: 'signature', label: lang === 'ko' ? '서명 (서명하기 목록의 순서대로)' : 'Signature (in the order of Sign\'s list)', required: true,
+    return { text: await whereSaid(text, node), marks: [`${node.id}/p${page}`], view: { v: 1, summary: text.slice(0, 200), blocks: [{ type: 'choice', id: 'signature', label: lang === 'ko' ? '서명 (서명하기 목록의 순서대로)' : 'Signature (in the order of Sign\'s list)', required: true,
       options: await Promise.all(list.map(async (x, i) => ({ id: x.id, text: lang === 'ko' ? `${i + 1}번째 서명` : `Signature ${i + 1}`, ...(await small(x.url).then((picture) => (picture ? { picture } : {}), () => ({}))) }))),
       ...(list.length === 1 && { value: list[0]!.id }) }] } }
   },
@@ -340,7 +342,7 @@ const sign: PageTool = {
     const blob = blobOf(one.url), bitmap = await createImageBitmap(blob), ratio = bitmap.height / bitmap.width
     const size = { width: bitmap.width, height: bitmap.height }
     bitmap.close()
-    const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGEST), on = await workOn(node, signal), { doc, close } = on
+    const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGEST), on = await workOn(node, signal, args), { doc, close } = on
     try {
       const at = Number(args.page) - 1, page = doc.pages[at]
       if (!page) throw new PageToolError('bad-args', `It has ${doc.pages.length} pages: page is 1 to ${doc.pages.length}.`)
@@ -459,9 +461,39 @@ export const PAGE_TOOLS: Record<string, PageTool> = {
   form_fields: formFields, fill_form: fillForm, sign, protect,
 }
 
+// (the page tools that change a file: run in the window where the person sees it open, if one does; else here, saved as a new version)
+const CHANGING = new Set(['watermark', 'page_numbers', 'ocr', 'improve_scan', 'compress', 'make_pdfa', 'trim_margins', 'add_text', 'fill_form', 'sign'])
+function routed(name: string, tool: PageTool): PageTool {
+  return {
+    ...tool,
+    run: async (args, how) => {
+      const node = await fileFor(args.file), w = await where(node.id, node.object)
+      if (w && !w.here) return (await askWindow(w.tab, 'tool', { name, args, answer: how.answer, lang: how.lang })) as PageToolAnswer
+      return tool.run({ ...args, [OPEN]: !!w }, how)
+    },
+  }
+}
+onAsked('tool', async (b) => {
+  const tool = PAGE_TOOLS[String(b.name)]
+  if (!tool || !CHANGING.has(String(b.name))) throw new PageToolError('no-tool', 'No such tool.')
+  return tool.run({ ...(b.args as Record<string, unknown>), [OPEN]: true }, { lang: b.lang === 'ko' ? 'ko' : 'en', answer: (b.answer ?? null) as Record<string, unknown> | null, working: () => {} })
+})
+onAsked('open_change', async (d) => changeAsked(d))
+
 let serving: (() => void) | null = null
 /** This page answers pdfcat's page tools (while it's open; the newest of the account's is asked) */
 export function servePdfcatTools() {
-  serving ??= servePageTools('pdfcat', { tools: PAGE_TOOLS, undo: undoOpen, other: { open_change: changeAsked, is_open: (d) => ({ open: !!openHere(String(d.file ?? ''), typeof d.object === 'string' ? d.object : null) }) } })
+  serving ??= servePageTools('pdfcat', {
+    tools: Object.fromEntries(Object.entries(PAGE_TOOLS).map(([name, tool]) => [name, CHANGING.has(name) ? routed(name, tool) : tool])),
+    undo: undoOpen,
+    other: {
+      // (the plugin's own changes: made in the window where the person sees the file, if one does)
+      open_change: async (d) => {
+        const w = await where(String(d.file ?? ''), typeof d.object === 'string' ? d.object : null)
+        return !w ? { change: null } : w.here ? changeAsked(d) : askWindow(w.tab, 'open_change', d, 15_000)
+      },
+      is_open: async (d) => ({ open: !!(await where(String(d.file ?? ''), typeof d.object === 'string' ? d.object : null)) }),
+    },
+  })
   return serving
 }

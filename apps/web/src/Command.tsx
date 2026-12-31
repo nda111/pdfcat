@@ -25,6 +25,7 @@ import { accountKey } from './hub'
 import { currentLang, t, useLang, type TextKey } from './i18n'
 import { keepNote, notesName } from './notes'
 import { pagesNamed } from './page-refs'
+import { formatRanges } from './ranges'
 import { sightNow } from './reading'
 import { selectedIn } from './text-selection'
 import { getSource } from './pdf/source'
@@ -50,6 +51,8 @@ const ITEM = { at: 'paws' as const, svg: PDF_SHEET, paws: [40, 80] as [number, n
 type Props = {
   /** the PDFs shown (the editor), or the one read (the viewer) */
   docs: OpenDocument[]
+  /** every PDF open (the editor's list: for askcat, which are open and which is in front) */
+  open?: OpenDocument[]
   active?: OpenDocument
   /** the viewer's PDF: the window pinned beside it */
   reading?: OpenDocument
@@ -100,6 +103,56 @@ function selection(docs: OpenDocument[]): ScopeItem[] {
   const doc = docs.find((d) => d.pages.some((p) => p.id === got[0]!.pageId)), n = doc ? doc.pages.findIndex((p) => p.id === got[0]!.pageId) + 1 : 0
   const text = got.map((x) => x.text).join('\n').slice(0, 20_000)
   return [{ id: 'selection', of: 'picked', label: t('askScopeSelection'), context: [{ kind: 'text', label: doc ? `Selected on p. ${n} of "${doc.name}"` : 'Selected text', text }] }]
+}
+
+// ---------- what the person is looking at, read as each question is sent (the user, 2026-12-31): the document in front, its page most
+// in sight and the pages on screen, first in what askcat is told; then every PDF open here
+type Look = { doc: OpenDocument; page: number; from: number; to: number }
+/** The pages on screen now (the reading pane's, else the grid's), each with how much of it is seen */
+function seenPages(docs: OpenDocument[]): { doc: OpenDocument; n: number; seen: number }[] {
+  const at = new Map<string, [OpenDocument, number]>()
+  for (const d of docs) d.pages.forEach((p, i) => at.set(p.id, [d, i + 1]))
+  const [vw, vh] = [window.innerWidth, window.innerHeight]
+  for (const attr of ['data-preview', 'data-page']) {
+    const out: { doc: OpenDocument; n: number; seen: number }[] = []
+    for (const e of document.querySelectorAll<HTMLElement>(`[${attr}]`)) {
+      const of = at.get(e.getAttribute(attr) ?? ''), r = e.getBoundingClientRect()
+      const seen = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0)) * Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0))
+      if (of && seen > 0 && e.checkVisibility()) out.push({ doc: of[0], n: of[1], seen })
+    }
+    if (out.length) return out
+  }
+  return []
+}
+/** The document in front and its page in sight (the reading pane's, else the one most seen), with the pages of it on screen */
+function lookingAt(docs: OpenDocument[], active: OpenDocument | null | undefined): Look | null {
+  const seen = seenPages(docs), id = sightNow()?.pageId
+  const sighted = id ? docs.find((d) => d.pages.some((p) => p.id === id)) : undefined
+  const doc = sighted ?? seen.sort((a, b) => b.seen - a.seen)[0]?.doc ?? active ?? docs[0]
+  if (!doc) return null
+  const mine = seen.filter((x) => x.doc === doc).map((x) => x.n)
+  const page = sighted ? doc.pages.findIndex((p) => p.id === id) + 1 : seen.filter((x) => x.doc === doc).sort((a, b) => b.seen - a.seen)[0]?.n ?? 1
+  return { doc, page, from: Math.min(page, ...mine), to: Math.max(page, ...mine) }
+}
+const inDbcat = (d: OpenDocument) => { const n = nodeAt(d.shelf); return n && !n.locked ? n : null }
+/** What the person looks at, and every PDF open: first in the context of each question, with the page in sight attached */
+function looking(docs: OpenDocument[], active: OpenDocument | null | undefined, open: OpenDocument[] = docs): AskPart[] {
+  const look = lookingAt(docs, active)
+  if (!look) return []
+  const { doc, page, from, to } = look, n = inDbcat(doc), count = doc.pages.length
+  const picked = doc.pages.flatMap((p, i) => (doc.selected.has(p.id) ? [i + 1] : []))
+  const said = [
+    `Looking at: "${doc.name}", page ${page} of ${count}${to > from ? ` (pages ${from}–${to} on screen)` : ''}${picked.length ? `; ${picked.length === 1 ? 'page' : 'pages'} ${formatRanges(picked)} picked` : ''}${isDirty(doc) ? '; changed here and not saved yet' : ''}.`,
+    `"This page", "here", "this table" or "this figure" mean p. ${page} of "${doc.name}"${n ? ' (attached)' : ''}; "this document" or "this PDF" means "${doc.name}". Tools act on it unless another is named.`,
+    ...(n ? [] : [doc.shelf && nodeAt(doc.shelf)?.locked ? 'It is locked with the person\'s vault: pdfcat\'s tools can\'t read or change it.' : 'It is not in dbcat (only open here): pdfcat\'s tools can\'t read or change it until it is saved there.']),
+  ]
+  const all = open.filter((d) => !d.missing)
+  if (all.length > 1) said.push('Open in pdfcat:', ...all.map((d) => {
+    const m = inDbcat(d)
+    return `- "${d.name}"${d === doc ? ' (in front)' : ''}: ${d.pages.length} page${d.pages.length === 1 ? '' : 's'}${isDirty(d) ? ', changed here and not saved yet' : ''}${m ? ` (for tools, its file is ${m.id})` : ' (not in dbcat: tools can\'t read it)'}`
+  }))
+  said.push('To the person, name files by their names and pages by their numbers, never by ids.')
+  return [{ kind: 'text', label: 'What the person is looking at', text: said.join('\n') }, ...(n ? [{ kind: 'file', node: n.id, pages: [page], label: doc.name } satisfies AskPart] : [])]
 }
 
 /** Which page of it is in sight now, from 1 */
@@ -161,14 +214,11 @@ function Reader({ reading: doc, file, onPage, onSave, onOpen, startOpen }: Props
     // (a chat's first: the file and how to read it; in one going on it has the file, and a quick ask is told again how to read it)
     if (n && first) context = opening(context)
     else if (n && q) context = [howToRead(doc, n, inSight(doc)), ...context]
-    // (a question typed: the page in sight goes with it, every time, for "this table" or "here" to be that page's)
-    const page = inSight(doc)
-    if (n && !q && page) {
-      const there = context.find((p): p is Extract<AskPart, { kind: 'file' }> => p.kind === 'file' && p.node === n.id)
-      context = there
-        ? context.map((p) => (p === there ? { ...there, pages: [...new Set([...(there.pages ?? []), page])].sort((a, b) => a - b) } : p))
-        : [...context, { kind: 'file', node: n.id, pages: [page], label: doc.name } satisfies AskPart]
-      context = [...context, { kind: 'text', label: 'The page in sight', text: `The person is looking at p. ${page} of "${doc.name}" now; that page is attached. "This page", "here", "this table" or "this figure" mean what's on it.` }]
+    // (a question typed: what's looked at goes first with it, every time, read now: "this page" or "here" is that page, attached)
+    if (n && !q) {
+      const [look, file] = looking([doc], doc), there = file?.kind === 'file' ? context.find((p): p is Extract<AskPart, { kind: 'file' }> => p.kind === 'file' && p.node === n.id) : undefined
+      const pages = file?.kind === 'file' ? file.pages ?? [] : []
+      if (look) context = [look, ...(there ? context.map((p) => (p === there ? { ...there, pages: [...new Set([...(there.pages ?? []), ...pages])].sort((a, b) => a - b) } : p)) : [...context, ...(file ? [file] : [])])]
     }
     return { ...o, prompt, context }
   }, [])
@@ -243,10 +293,10 @@ function Reader({ reading: doc, file, onPage, onSave, onOpen, startOpen }: Props
   )
 }
 
-function Editor({ docs, active }: Props) {
+function Editor({ docs, open, active }: Props) {
   const lang = (useLang(), currentLang())
-  const latest = useRef({ docs, active })
-  useEffect(() => { latest.current = { docs, active } })
+  const latest = useRef({ docs, open, active })
+  useEffect(() => { latest.current = { docs, open, active } })
   // (what it may be about: the pages picked, the PDF in front, every PDF open; only what's in dbcat as it's there, unchanged here)
   const scope = useCallback((): ScopeItem[] => {
     const { docs, active } = latest.current
@@ -258,14 +308,19 @@ function Editor({ docs, active }: Props) {
       out.push({ id: 'picked', of: 'picked', label: t('askScopePicked', { n: String(count) }),
         items: picked.flatMap((x) => x.pages.map((pg) => ({ id: `${x.n.id}/p${pg}`, label: `${x.d.name}, p. ${pg}` }))) })
     }
-    const a = active && inDrive(active)
-    if (a) out.push({ id: 'doc', of: 'place', label: active.name, items: [{ id: a.id, label: active.name }], ref: `"${active.name}", open in pdfcat (for tools, its file is ${a.id}; to the person, call it by its name, never by this id)${isDirty(active) ? '. Changed here and not saved yet: pdfcat\'s change tools change it here too, as the person would, and it is saved when they save it' : ''}` })
+    const front = lookingAt(docs, active)?.doc ?? active, a = front && inDrive(front)
+    if (a && front) out.push({ id: 'doc', of: 'place', label: front.name, items: [{ id: a.id, label: front.name }], ref: `"${front.name}", open in pdfcat (for tools, its file is ${a.id}; to the person, call it by its name, never by this id)${isDirty(front) ? '. Changed here and not saved yet: pdfcat\'s change tools change it here too, as the person would, and it is saved when they save it' : ''}` })
     const all = docs.flatMap((d) => { const n = inDrive(d); return n ? [{ id: n.id, label: d.name }] : [] })
     if (all.length > 1) out.push({ id: 'open', of: 'app', label: t('askScopeOpen', { n: String(all.length) }), items: all })
     return out
   }, [])
   const docsNow = useCallback(() => latest.current.docs, [])
   const preview = useMemo(() => previewIn(docsNow), [docsNow])
+  // (each question: what's looked at now, and every PDF open, first)
+  const prepare = useCallback(async (o: AskPrepare): Promise<AskOptions> => {
+    const { first: _, ...rest } = o, { docs, open, active } = latest.current
+    return { ...rest, context: [...looking(docs, active, open), ...(rest.context ?? [])] }
+  }, [])
   // (the shared, watched `ask`: a change allowed here is followed by the PDFs open, AskChanges.tsx)
-  return <CommandWindow app="pdfcat" lang={lang} item={ITEM} account={accountKey() ?? undefined} ask={ask} scope={scope} preview={preview} />
+  return <CommandWindow app="pdfcat" lang={lang} item={ITEM} account={accountKey() ?? undefined} ask={ask} scope={scope} preview={preview} prepare={prepare} />
 }

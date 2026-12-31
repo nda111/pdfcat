@@ -175,12 +175,12 @@ try:
         expect(box.locator('[data-ask-turn]')).to_have_count(3, timeout=10_000); expect(box.locator('[data-command-continue]')).to_be_visible()
         v.wait_for_timeout(600); room = v.evaluate("parseFloat(getComputedStyle(document.querySelector('[data-command]').closest('.h-dvh')).paddingRight)")
         assert room >= box.bounding_box()['width'], ('room made for it again', room)
-        # (in a chat going on, a question typed has the page in sight with it, that page alone)
+        # (in a chat going on, a question typed has what's looked at first, and the page in sight with it, that page alone)
         box.locator('[data-command-field]').fill('And then?'); v.keyboard.press('Enter'); expect(box.locator('[data-ask-asked]').last).to_have_text('And then?', timeout=15_000)
         here = int(number.input_value()) if number.count() else None
         asked = told(4); files = [p for p in asked['context'] if p['kind'] == 'file']
         assert asked['chat'] == 'c1' and asked['prompt'] == 'And then?' and len(files) == 1 and files[0]['node'] == node and files[0]['pages'] == [here], (here, asked)
-        assert any(p['kind'] == 'text' and f'looking at p. {here} ' in p['text'] for p in asked['context']), asked
+        first = asked['context'][0]; assert first['kind'] == 'text' and first['text'].startswith(f'Looking at: "tale.pdf", page {here} of 3'), asked  # (first, read as it's sent)
         expect(answers.last).to_be_visible(timeout=15_000)
         # (words selected in the pages while the window is open: they become what it's about, as a chip, and go with the next question)
         expect(box.locator('[data-command-scope=selection]')).to_have_count(0)
