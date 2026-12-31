@@ -583,6 +583,7 @@ async def openreview(user, title: str = '', year: int = 0):
 # changing it) is done by PDFium in a process of its own, with limits (pdfwork.py), never in the server. A change is saved as a new
 # version of the file, as pdfcat's own Save does, so it's undone in dbcat; what's made new (extract, merge) goes beside the file.
 LISTED_MOST = 200                 # (files a list gives, the latest changed first)
+PAGES_WORDS = 'Which pages: "all" (if none), "odd", "even", or numbers ("3", "2-5", "1,4"); the page in sight by its number. Use odd/even rather than listing page numbers'
 PAGES_AT_ONCE = 10                # (pages read_page gives at once, at most)
 DRAWN_AT_ONCE = 4                 # (pages render_page draws at once, at most: corecat's pictures in a result)
 DRAWN_WIDTH = (1024, 2048)        # (render_page: pixels wide, by default and at most)
@@ -794,12 +795,16 @@ def _pages_asked(said, most: int | None = PAGES_AT_ONCE, every: int | None = Non
     said = str(said).strip().lower()
     if said in ('all', '*') and every:
         out = list(range(1, every + 1))
+    elif said in ('odd', 'even') and every:
+        out = list(range(1 if said == 'odd' else 2, every + 1, 2))
+    elif said in ('this', 'this page', 'here', 'current'):
+        raise ToolError('bad-args', 'Give the page in sight by its number: what the person is looking at says it ("page 7 of 12").')
     else:
         out = []
         for part in said.replace(' ', '').replace('–', '-').split(','):
             a, dash, b = part.partition('-')
             if not a.isdigit() or (dash and not b.isdigit()) or int(a) < 1 or (dash and int(b) < int(a)):
-                raise ToolError('bad-args', f'pages is like "3", "3-5" or "1,4"{" or all" if every else ""}: not {said!r}.')
+                raise ToolError('bad-args', f'pages is {"all, odd, even, or " if every else ""}like "3", "3-5" or "1,4": not {said!r}.')
             for n in range(int(a), int(b if dash else a) + 1):
                 if n not in out:
                     out.append(n)
@@ -1069,7 +1074,7 @@ def tool_list_files(call):
 
 @app.tool('read_page', 'Read pages of a PDF on the pdfcat bookshelf, or of one open in pdfcat by its handle ("open:…"): gives the text of those pages (at most 10 at once).',
           params={'file': {'type': 'string', 'description': "The file's id (as the bookshelf's list gives it), its name, or the handle of a PDF open in pdfcat (\"open:…\")"},
-                  'pages': {'type': 'string', 'description': 'Which pages, from 1: "3", "3-5" or "1,4"'}},
+                  'pages': {'type': 'string', 'description': 'Which pages, from 1: "3", "3-5" or "1,4" (10 at most); the page in sight by its number'}},
           kind='read', touches=TOUCHES)
 def tool_read_page(call):
     store = call.store
@@ -1322,7 +1327,7 @@ def _card_pages(verb_en, verb_ko):
 
 @app.tool('rotate', 'Turn pages of a PDF clockwise and save it as a new version: gives its pages after. (회전, 쪽 돌리기, 페이지 회전)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
-                  'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'},
+                  'pages': {'type': 'string', 'description': PAGES_WORDS},
                   'degrees': {'type': 'string', 'enum': ['90', '180', '270'], 'description': 'How far clockwise'}},
           kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_pages('turns', '시계 방향으로 돌려')), limit=60, step=True)
 def tool_rotate(call):
@@ -1342,7 +1347,7 @@ def tool_rotate(call):
 
 @app.tool('delete_pages', 'Delete pages from a PDF and save it as a new version: gives how many pages are left. (쪽 지우기, 페이지 삭제, 쪽 빼기)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
-                  'pages': {'type': 'string', 'description': 'Which pages to delete: "3", "3-5" or "1,4"'}},
+                  'pages': {'type': 'string', 'description': PAGES_WORDS + ' (to delete; not all)'}},
           kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_pages('deletes', '지우고')), limit=60, step=True)
 def tool_delete_pages(call):
     store, r = call.store, _given(call.store, call.user, call.args['file'])
@@ -1350,7 +1355,8 @@ def tool_delete_pages(call):
     if here := _here(call, r, {'kind': 'delete_pages', 'pages': said}, f'Delete pages {said} of {_name_shown(r)}',
                      f'{_name_shown(r)}의 {said}쪽 삭제', f'Deleted pages {said} from {{name}}'):
         return here
-    pages, before = _pages_asked(call.args['pages'], most=None), _pages_of(store, r)
+    before = _pages_of(store, r)
+    pages = _pages_asked(call.args['pages'], most=None, every=before)
     with _undoable(call, f'Delete pages {_span(pages)} of {_name_shown(r)}', f'{_name_shown(r)}의 {_span(pages)}쪽 삭제') as step:
         with _work(store, 'delete_pages', [_object(store, r)], seconds=55, out=True, pages=pages) as (said, made):
             _version_made(step, r, _put(store, call.user, made, replace=r))
@@ -1422,14 +1428,14 @@ def _open_make(call, what: str, en: str, ko: str) -> Result:
 
 @app.tool('extract', 'Make a new PDF of some pages of a PDF, beside it (the file itself stays as it is): gives the new file. (쪽 추출, 페이지 뽑기, 나누기, 일부만 저장)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
-                  'pages': {'type': 'string', 'description': 'Which pages, in this order: "3-5" or "1,4"'},
+                  'pages': {'type': 'string', 'description': PAGES_WORDS + ' (in this order)'},
                   'name': {'type': 'string', 'description': "The new file's name; none: the file's, with the pages"}},
           optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_extract), limit=60, step=True)
 def tool_extract(call):
     if _is_handle(call.args['file']):
         return _open_make(call, 'extract', 'Extract pages', '쪽 추출')
     store, r = call.store, _given(call.store, call.user, call.args['file'], 'read')
-    pages = _pages_asked(call.args['pages'], most=None, keep_order=True)
+    pages = _pages_asked(call.args['pages'], most=None, keep_order=True, every=_pages_of(store, r))
     name = _new_name(call.args.get('name'), f'{_stem(r)} (p. {_span(sorted(pages))})')
     with _undoable(call, f'Make {name}', f'{name} 만들기') as step:
         with _work(store, 'extract', [_object(store, r)], seconds=55, out=True, pages=pages) as (said, made):
@@ -1563,7 +1569,7 @@ def _card_crop(user, args, lang):
 
 @app.tool('crop', 'Crop pages of a PDF (cut off their margins, as they are shown) and save it as a new version. (자르기, 여백 자르기, 크롭)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
-                  'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'},
+                  'pages': {'type': 'string', 'description': PAGES_WORDS},
                   'top': {'type': 'number', 'description': 'Percent of the page cut off its top, as shown (0-45)'},
                   'right': {'type': 'number', 'description': 'Percent cut off its right'},
                   'bottom': {'type': 'number', 'description': 'Percent cut off its bottom'},
@@ -1687,7 +1693,7 @@ def _card_flatten(user, args, lang):
 @app.tool('flatten', "Flatten a PDF's annotations and form fields into its pages (drawn as they're shown, no longer to change) and save "
           'it as a new version. (평탄화, 주석 고정, 양식 고정)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
-                  'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'}},
+                  'pages': {'type': 'string', 'description': PAGES_WORDS}},
           optional=('pages',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_flatten), limit=60, step=True)
 def tool_flatten(call):
     store, r = call.store, _given(call.store, call.user, call.args['file'])
@@ -1726,7 +1732,7 @@ def _card_images(user, args, lang):
 @app.tool('extract_images', 'Take the pictures out of pages of a PDF, as image files beside it (JPEG as kept in it, else PNG): gives the '
           'new files. (이미지 추출, 그림 꺼내기, 사진 저장)',
           params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
-                  'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'}},
+                  'pages': {'type': 'string', 'description': PAGES_WORDS}},
           optional=('pages',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_images), limit=90, step=True)
 def tool_extract_images(call):
     if _is_handle(call.args['file']):
@@ -1828,7 +1834,9 @@ async def tool_any_file(user, file: str = ''):
 
 
 def _which_said(args, lang) -> str:
-    pages = args.get('pages') or 'all'
+    pages = str(args.get('pages') or 'all').strip().lower()
+    if pages in ('odd', 'even'):
+        return ({'odd': '홀수 쪽', 'even': '짝수 쪽'} if _ko(lang) else {'odd': 'the odd pages', 'even': 'the even pages'})[pages]
     return ('모든 쪽' if _ko(lang) else 'every page') if pages == 'all' else (f'{pages}쪽' if _ko(lang) else f'pages {pages}')
 
 
@@ -1847,7 +1855,7 @@ def _at_ko(at: str) -> str:
 
 
 PAGE_PARAMS = {'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
-               'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all" (all if none)'}}
+               'pages': {'type': 'string', 'description': PAGES_WORDS}}
 SAVED_NEW = ('새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.', 'saved as a new version. The earlier version stays in dbcat.')
 
 app.page_tool('watermark', 'Put a watermark (words across the page) on pages of a PDF, and save it as a new version. (워터마크, 대외비 표시, 초안 표시)',
@@ -1930,7 +1938,7 @@ app.page_tool('export_as', "Export pages of a PDF to another format, as a new fi
               ".zip; Word, PowerPoint, Excel, Markdown, HTML, text; or PDF/A). Defaults as Export's: PNG at 150 dpi, every page; Word and "
               "PowerPoint with tables as tables, PowerPoint editable. (내보내기, 이미지로 저장, 워드로 변환, 파워포인트, 엑셀, 마크다운, 텍스트로)",
               params={'file': FILE_P, 'format': {'type': 'string', 'enum': EXPORT_FORMATS, 'description': 'png if none'},
-                      'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all" (all if none)'},
+                      'pages': {'type': 'string', 'description': PAGES_WORDS},
                       'dpi': {'type': 'number', 'description': 'For png and jpeg: 36 to 600 (150 if none)'},
                       'tables': {'type': 'boolean', 'description': 'For docx and pptx: tables as tables, not pictures (yes if none)'},
                       'editable': {'type': 'boolean', 'description': 'For pptx: text as text boxes, not pictures of the pages (yes if none)'}},
@@ -1941,7 +1949,7 @@ app.page_tool('export_as', "Export pages of a PDF to another format, as a new fi
 
 app.page_tool('straighten', "Straighten tilted pages of a PDF (scans): each laid level by the angle found in it, or by the angle given, and save it "
               "as a new version (in place, if it's open in pdfcat). Only the tilt; improve_scan also evens out the light. (기울기 바로잡기, 수평 맞추기)",
-              params={'file': FILE_P, 'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all" (all if none)'},
+              params={'file': FILE_P, 'pages': {'type': 'string', 'description': PAGES_WORDS},
                       'angle': {'type': 'number', 'description': 'Degrees it leans clockwise, -45 to 45; none: found in each page'}},
               optional=('pages', 'angle'), kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'Straighten', 'ko': '기울기 바로잡기'},
               card=_page_card(lambda n, a, l: f'Straightens {_which_said(a, l)} of {n}' + (f' by {a.get("angle")}°' if a.get('angle') not in (None, '') else ' as found in each') + f', {SAVED_NEW[1]}',
@@ -2001,7 +2009,8 @@ app.page_tool('web_to_pdf', "Read a web page as a PDF, as Web does: pdfcat's bro
               card=lambda user, a, lang: (f'{a.get("url")} 페이지를 브라우저 확장 프로그램으로 열어 PDF로 만들고 pdfcat에 엽니다. 그 사이트에 접속합니다.' if _ko(lang)
                                           else f'Opens {a.get("url")} with pdfcat\'s browser extension and makes it a PDF, open in pdfcat. That site is visited.'))
 
-PIPE_STEPS = ('Steps: a JSON list, each {"kind": …, options}: merge{name, order: listed|name}, split{by: every|parts|ranges, every: 1, parts: 2, '
+PIPE_STEPS = ('Steps: a JSON list, each {"kind": …, options}. A step\'s pages are "all", "odd", "even" or numbers: use odd/even rather than listing '
+              'page numbers; a pipeline must keep working on files with other page counts. merge{name, order: listed|name}, split{by: every|parts|ranges, every: 1, parts: 2, '
               'ranges: "1-3, 4-6"}, pick{pages: "1"}, rotate{by: 90|180|270 (90), pages: all}, trim{around: 3 mm, pages}, watermark{text, size: 0.7, '
               'angle: 45, opacity: 0.18, color: #e60000, under: false, tiled: false, pages}, numbering{format: n, at: bottom center, start: 1, size: 10, '
               'color: #333333, pages}, ocr{again: false}, scan{tone: true, straight: true}, compress{level: fine|usual|most (usual)}, flatten, archive '
@@ -2015,34 +2024,51 @@ app.page_tool('read_pipeline', "Read a pipeline kept in pdfcat: its steps, each 
 app.page_tool('make_pipeline', f"Make a pipeline in pdfcat (Pipelines): a name and its steps, kept for running again. {PIPE_STEPS} (파이프라인 만들기)",
               params={'name': {'type': 'string', 'description': 'Its name'}, 'steps': {'type': 'string', 'description': 'The steps, as a JSON list (see above)'}},
               kind='change', step=True, limit=30, touches={'en': 'your pdfcat pipelines', 'ko': 'pdfcat 파이프라인'}, label={'en': 'Make a pipeline', 'ko': '파이프라인 만들기'},
-              card=lambda user, a, lang: (f'pdfcat에 파이프라인 “{a.get("name")}”을(를) 만듭니다: {_pipe_kinds(a.get("steps"))}' if _ko(lang)
-                                          else f'Makes the pdfcat pipeline “{a.get("name")}”: {_pipe_kinds(a.get("steps"))}'))
+              card=lambda user, a, lang: (f'pdfcat에 파이프라인 “{a.get("name")}”을(를) 만듭니다: {_pipe_kinds(a.get("steps"), lang)}' if _ko(lang)
+                                          else f'Makes the pdfcat pipeline “{a.get("name")}”: {_pipe_kinds(a.get("steps"), lang)}'))
 app.page_tool('edit_pipeline', f"Change a pipeline kept in pdfcat: rename it (name) and/or give its whole new list of steps (steps: to add, take away, "
               f"reorder or change one, give them all as they're to be; read_pipeline gives them as they are). {PIPE_STEPS} (파이프라인 고치기)",
               params={'pipeline': PIPE, 'name': {'type': 'string', 'description': 'Its new name (as it is if none)'},
                       'steps': {'type': 'string', 'description': 'All its steps as they are to be, a JSON list (as they are if none)'}},
               optional=('name', 'steps'), kind='change', step=True, limit=30, touches={'en': 'your pdfcat pipelines', 'ko': 'pdfcat 파이프라인'},
               label={'en': 'Change a pipeline', 'ko': '파이프라인 고치기'},
-              card=lambda user, a, lang: (f'pdfcat 파이프라인 “{a.get("pipeline")}”을(를) 고칩니다' + (f': 이름 “{a.get("name")}”' if a.get('name') else '') + (f'; 단계 {_pipe_kinds(a.get("steps"))}' if a.get('steps') else '') if _ko(lang)
-                                          else f'Changes the pdfcat pipeline “{a.get("pipeline")}”' + (f': named “{a.get("name")}”' if a.get('name') else '') + (f'; steps {_pipe_kinds(a.get("steps"))}' if a.get('steps') else '')))
+              card=lambda user, a, lang: (f'pdfcat 파이프라인 “{a.get("pipeline")}”을(를) 고칩니다' + (f': 이름 “{a.get("name")}”' if a.get('name') else '') + (f'; 단계 {_pipe_kinds(a.get("steps"), lang)}' if a.get('steps') else '') if _ko(lang)
+                                          else f'Changes the pdfcat pipeline “{a.get("pipeline")}”' + (f': named “{a.get("name")}”' if a.get('name') else '') + (f'; steps {_pipe_kinds(a.get("steps"), lang)}' if a.get('steps') else '')))
 app.page_tool('delete_pipeline', "Delete a pipeline kept in pdfcat (Undo puts it back). (파이프라인 삭제)",
               params={'pipeline': PIPE}, kind='change', step=True, limit=30, touches={'en': 'your pdfcat pipelines', 'ko': 'pdfcat 파이프라인'},
               label={'en': 'Delete a pipeline', 'ko': '파이프라인 삭제'},
               card=lambda user, a, lang: (f'pdfcat 파이프라인 “{a.get("pipeline")}”을(를) 삭제합니다.' if _ko(lang) else f'Deletes the pdfcat pipeline “{a.get("pipeline")}”.'))
-app.page_tool('run_pipeline', "Run a pipeline kept in pdfcat on PDFs, as Run does: on documents open in pdfcat (their handles) or files in dbcat, "
-              "many at once. As many come out as went in: each is changed (in place if open in pdfcat, else a new version); otherwise the new "
-              "documents open in pdfcat (or go beside the first file in dbcat). (파이프라인 실행, 파이프라인 돌리기)",
-              params={'pipeline': PIPE, 'files': {'type': 'array', 'items': {'type': 'string'}, 'description': 'The PDFs: their handles, ids or names'}},
+app.page_tool('run_pipeline', "Run a pipeline kept in pdfcat on PDFs, as Run then Open here does: on documents open in pdfcat (their handles) or "
+              "files in dbcat, many at once; what comes out opens in pdfcat as new documents (not saved yet, under what they were made of), "
+              "and those it ran on stay as they were. in_place only when the person asks for it to be done to the document itself: each is "
+              "changed there (in place if open, else a new version). (파이프라인 실행, 파이프라인 돌리기)",
+              params={'pipeline': PIPE, 'files': {'type': 'array', 'items': {'type': 'string'}, 'description': 'The PDFs: their handles, ids or names'},
+                      'in_place': {'type': 'boolean', 'description': 'Change the documents themselves, not open new ones (no if none: only when the person asks)'}},
+              optional=('in_place',),
               kind='change', step=True, limit=600, touches=TOUCHES_CHANGE, label={'en': 'Run a pipeline', 'ko': '파이프라인 실행'},
-              card=_giving(lambda user, a, lang: (f'pdfcat 파이프라인 “{a.get("pipeline")}”을(를) {", ".join(_card_name(user, f) for f in (a.get("files") or [])[:10])}에 실행합니다(열린 문서는 그 자리에서, 저장은 직접 저장할 때).' if _ko(lang)
-                                                  else f'Runs the pdfcat pipeline “{a.get("pipeline")}” on {", ".join(_card_name(user, f) for f in (a.get("files") or [])[:10])} (an open one changed in place, saved when you save it).')))
+              card=_giving(lambda user, a, lang: (f'pdfcat 파이프라인 “{a.get("pipeline")}”을(를) {", ".join(_card_name(user, f) for f in (a.get("files") or [])[:10])}에 실행합니다. '
+                                                  + ('그 문서에 바로 적용합니다(저장은 직접 저장할 때).' if a.get('in_place') else '결과는 새 문서로 열기(원본은 그대로).')) if _ko(lang)
+                                                 else (f'Runs the pdfcat pipeline “{a.get("pipeline")}” on {", ".join(_card_name(user, f) for f in (a.get("files") or [])[:10])}. '
+                                                       + ('Applied to the document itself (saved when you save it).' if a.get('in_place') else 'Open as a new document (the one it ran on stays as it is).'))))
 
 
-def _pipe_kinds(steps) -> str:
-    """A pipeline's steps as a card says them: their kinds in order"""
+def _pipe_kinds(steps, lang='en') -> str:
+    """A pipeline's steps as a card says them: their kinds in order, and the pages of those that take some (odd, even in words)"""
     try:
         got = json.loads(steps) if isinstance(steps, str) else steps
-        return ' → '.join(str(x.get('kind')) for x in got) if isinstance(got, list) else '?'
+        if not isinstance(got, list):
+            return '?'
+
+        def one(x):
+            pages = x.get('pages') if isinstance(x, dict) else None
+            try:  # (exactly the odd or the even pages listed: said as pdfcat keeps it, odd or even)
+                n = _pages_asked(pages, most=None) if pages not in (None, '', 'all', 'odd', 'even') else []
+                if len(n) >= 2 and n[0] in (1, 2) and all(b - a == 2 for a, b in zip(n, n[1:])):
+                    pages = 'odd' if n[0] == 1 else 'even'
+            except ToolError:
+                pass
+            return str(x.get('kind')) + (f' ({_which_said({"pages": pages}, lang)})' if pages not in (None, '', 'all') else '')
+        return ' → '.join(one(x) for x in got)
     except (ValueError, AttributeError):
         return '?'
 

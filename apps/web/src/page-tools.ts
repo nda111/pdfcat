@@ -30,7 +30,7 @@ import { marksInFile, readMarks } from './pdf/marked'
 import { parseRanges } from './ranges'
 import { highlightOf, placed } from './suggestions'
 import { fromShown, toShown } from './turns'
-import { askWindow, changeOpen, handleOf, isHandle, madeOpen, onAsked, openHere, pagesOf, pipelinesChanged, undoOpen, where } from './ask-open'
+import { askWindow, changeOpen, docOfMade, handleOf, isHandle, madeOpen, onAsked, openHere, pagesOf, pipelinesChanged, undoOpen, where } from './ask-open'
 import { merge as mergeDocs, partOf } from './documents'
 import { fix, plansFor } from './fixing'
 import { shapeIn, type ShapeName } from './shapes'
@@ -41,6 +41,7 @@ import { readWeb } from './extension'
 import { readImages } from './pdf/read-pages'
 import { isImage, isWriting } from './files'
 import { store } from './store'
+import { sightNow } from './reading'
 import { keepPipelines, keptPipelines, STEP_KINDS, type Pipeline, type StepKind } from './pipeline'
 
 const LONGEST = 115_000 // (ms: within corecat's 120 s for a tool)
@@ -405,9 +406,16 @@ const protect: PageTool = {
 // (plugin.py asks first: 'open_change'): in the open document as the person's own would be, unsaved, one step (ask-open.ts). Pages are
 // counted as they're shown here. {change: null}: not open here (or not this way), and the plugin saves a new version as before
 const MARK_COLORS: Record<string, string> = { yellow: '#ffd83b', green: '#5ed666', blue: '#5ca8ff', pink: '#ff80c0', red: '#e63c32' }
-function pagesSaid(said: unknown, count: number, what = 'pages'): number[] {
+function pagesSaid(said: unknown, count: number, what = 'pages', doc?: OpenDocument): number[] {
   const s = String(said ?? 'all').trim()
   if (!s || /^(all|\*)$/i.test(s)) return Array.from({ length: count }, (_, i) => i + 1)
+  if (/^(odd|even)$/i.test(s)) return Array.from({ length: count }, (_, i) => i + 1).filter((n) => n % 2 === (/^odd$/i.test(s) ? 1 : 0))
+  // (the page in sight, of that document: the reading pane's)
+  if (/^(this( page)?|here|current)$/i.test(s)) {
+    const id = sightNow()?.pageId, at = doc && id ? doc.pages.findIndex((p) => p.id === id) : -1
+    if (at < 0) throw new PageToolError('bad-args', 'Which page is in sight is not known here: give its number.')
+    return [at + 1]
+  }
   const groups = parseRanges(s, count)
   if (!groups) throw new PageToolError('bad-args', `${what} is like "3", "3-5" or "1,4", within its ${count} pages (as open in pdfcat): not ${JSON.stringify(s)}.`)
   return groups.flat()
@@ -422,7 +430,7 @@ async function changeAsked(d: Record<string, unknown>): Promise<Record<string, u
     if (![90, 180, 270].includes(by)) throw new PageToolError('bad-args', 'degrees is 90, 180 or 270.')
     next = pages.map((p, i) => (these.has(i + 1) ? { ...p, rotation: p.rotation + by } : p))
   } else if (kind === 'delete_pages') {
-    const these = new Set(pagesSaid(op.pages, count))
+    const these = new Set(pagesSaid(op.pages, count, 'pages', here))
     if (these.size >= count) throw new PageToolError('bad-args', 'That is every page: at least one must stay.')
     next = pages.filter((_, i) => !these.has(i + 1))
   } else if (kind === 'reorder') {
@@ -430,7 +438,7 @@ async function changeAsked(d: Record<string, unknown>): Promise<Record<string, u
     if (order.length !== count || new Set(order).size !== count) throw new PageToolError('bad-args', `order has every page once, ${count} of them (as open in pdfcat).`)
     next = order.map((n) => pages[n - 1]!)
   } else if (kind === 'crop') {
-    const these = new Set(pagesSaid(op.pages, count)), m = (op.margins ?? {}) as Record<string, number>
+    const these = new Set(pagesSaid(op.pages, count, 'pages', here)), m = (op.margins ?? {}) as Record<string, number>
     const [t, r, b, l] = ['top', 'right', 'bottom', 'left'].map((k) => Math.max(0, Math.min(0.45, Number(m[k]) || 0))) as [number, number, number, number]
     next = pages.map((p, i) => {
       if (!these.has(i + 1)) return p
@@ -484,7 +492,7 @@ async function changeAsked(d: Record<string, unknown>): Promise<Record<string, u
     return { change: changeOpen(here, next), pages: next.length, changed, removed }
   } else if (kind === 'flatten') {
     // (as Flatten does it, of the document as it is here; only the pages asked take the flattened ones)
-    const these = new Set(pagesSaid(op.pages, count)), made = await flat(await build(here)), fresh = await pagesOf(made.blob, here.name)
+    const these = new Set(pagesSaid(op.pages, count, 'pages', here)), made = await flat(await build(here)), fresh = await pagesOf(made.blob, here.name)
     if (fresh.length !== count) return { change: null }
     next = pages.map((p, i) => (these.has(i + 1) ? fresh[i]! : p))
   } else return { change: null }
@@ -496,11 +504,8 @@ async function changeAsked(d: Record<string, unknown>): Promise<Record<string, u
 // PDF, extract/split/merge/save a copy of a document open here, and the pipelines (list, read, make, change, delete, run)
 
 /** Pages said ("3", "2-5", "all", "odd", "even"), in the order said */
-function pagesIn(said: unknown, count: number): number[] {
-  const s = String(said ?? 'all').trim().toLowerCase()
-  if (!s || s === 'all' || s === '*') return Array.from({ length: count }, (_, i) => i + 1)
-  if (s === 'odd' || s === 'even') return Array.from({ length: count }, (_, i) => i + 1).filter((n) => n % 2 === (s === 'odd' ? 1 : 0))
-  return pagesSaid(said, count)
+function pagesIn(said: unknown, count: number, doc?: OpenDocument): number[] {
+  return pagesSaid(said, count, 'pages', doc)
 }
 /** A file written by the page's own saving code, caught here instead of going to the device */
 function caught(name: string): { handle: FileSystemFileHandle; blob: () => Blob } {
@@ -536,7 +541,7 @@ const exportTo: PageTool = {
     if (!f) throw new PageToolError('bad-args', `format is one of ${Object.keys(EXPORTS).join(', ')}.`)
     const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGER), w = await workOn(node, signal, args), { doc, close } = w
     try {
-      const numbers = pagesIn(args.pages, doc.pages.length), from = [{ doc, pages: numbers.map((n) => ({ page: doc.pages[n - 1]!, number: n })) }]
+      const numbers = pagesIn(args.pages, doc.pages.length, doc), from = [{ doc, pages: numbers.map((n) => ({ page: doc.pages[n - 1]!, number: n })) }]
       const image = f.as === 'image/png' || f.as === 'image/jpeg', digits = String(doc.pages.length).length
       const name = image ? (numbers.length === 1 ? `${stemOf(node.name)}-${String(numbers[0]).padStart(digits, '0')}.${f.ending}` : `${stemOf(node.name)}.zip`) : f.as === 'pdfa' ? `${stemOf(node.name)} (PDF-A).pdf` : `${stemOf(node.name)}.${f.ending}`
       const what = (image ? { as: f.as, dpi: num(args.dpi, 150, 36, 600, 'dpi'), from } : f.as === 'pptx' ? { as: 'pptx', editable: args.editable !== false, tables: args.tables !== false, from } : f.as === 'docx' ? { as: 'docx', tables: args.tables !== false, from } : { as: f.as, from }) as Export
@@ -553,7 +558,7 @@ const straighten: PageTool = {
   run: async (args) => {
     const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGER), w = await workOn(node, signal, args), { doc, close } = w
     try {
-      const numbers = pagesIn(args.pages, doc.pages.length), pages = numbers.map((n) => doc.pages[n - 1]!)
+      const numbers = pagesIn(args.pages, doc.pages.length, doc), pages = numbers.map((n) => doc.pages[n - 1]!)
       const angle = args.angle === undefined || args.angle === null || args.angle === '' ? null : num(args.angle, 0, -45, 45, 'angle')
       const set = angle === null ? undefined : new Map(pages.map((p) => [p.id, { turn: 0, angle: -angle }]))
       const plans = await plansFor(pages, { straight: true, set }, () => {}, signal)
@@ -663,7 +668,7 @@ const webToPdf: PageTool = {
 async function openMake(d: Record<string, unknown>): Promise<Record<string, unknown>> {
   const what = String(d.make ?? ''), docOf = (f: unknown) => { const x = openHere(String(f ?? '')); if (!x) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.'); return x }
   if (what === 'extract') {
-    const doc = docOf(d.file), numbers = pagesIn(d.pages, doc.pages.length), part = partOf(doc, numbers)
+    const doc = docOf(d.file), numbers = pagesIn(d.pages, doc.pages.length, doc), part = partOf(doc, numbers)
     if (typeof d.name === 'string' && d.name.trim()) part.name = d.name.trim().replace(/[\\/]/g, '_').replace(/(?<!\.pdf)$/i, '.pdf')
     return { change: madeOpen([part], [doc]), text: `Made "${part.name}" of pages ${numbers.join(', ')} of "${doc.name}", open in pdfcat under it, not saved yet. For tools its file is ${handleOf(part)}. Undo takes it away.`, data: { file: handleOf(part), name: part.name, pages: part.pages.length } }
   }
@@ -691,13 +696,21 @@ async function openMake(d: Record<string, unknown>): Promise<Record<string, unkn
 }
 
 // ---- Pipelines (the Pipelines dialog's): kept with the account (account.ts), every step with the dialog's defaults
-const STEP_OPTIONS = 'merge{name, order: listed|name}, split{by: every|parts|ranges, every: 1, parts: 2, ranges: "1-3, 4-6"}, pick{pages: "1"}, rotate{by: 90|180|270 (90), pages: all}, trim{around: 3 (mm), pages}, watermark{text, size: 0.7, angle: 45, opacity: 0.18, color: #e60000, under: false, tiled: false, pages}, numbering{format: n, at: bottom center, start: 1, size: 10, color: #333333, pages}, ocr{again: false}, scan{tone: true, straight: true}, compress{level: fine|usual|most (usual)}, flatten, archive (PDF/A), each{steps}, if{when: more|fewer|name, than: 10, text, steps}, call{pipeline: its name}, note{text}'
+const STEP_OPTIONS = 'pages: all|odd|even, or numbers (never list the odd or even pages: a pipeline runs on files of other lengths); merge{name, order: listed|name}, split{by: every|parts|ranges, every: 1, parts: 2, ranges: "1-3, 4-6"}, pick{pages: "1"}, rotate{by: 90|180|270 (90), pages: all}, trim{around: 3 (mm), pages}, watermark{text, size: 0.7, angle: 45, opacity: 0.18, color: #e60000, under: false, tiled: false, pages}, numbering{format: n, at: bottom center, start: 1, size: 10, color: #333333, pages}, ocr{again: false}, scan{tone: true, straight: true}, compress{level: fine|usual|most (usual)}, flatten, archive (PDF/A), each{steps}, if{when: more|fewer|name, than: 10, text, steps}, call{pipeline: its name}, note{text}'
 function stepFrom(o: unknown, all: Pipeline[]): Step {
   if (!o || typeof o !== 'object') throw new PageToolError('bad-args', `A step is an object with its kind: ${STEP_OPTIONS}.`)
   const g = o as Record<string, unknown>, kind = String(g.kind ?? '') as StepKind
   if (!STEP_KINDS.includes(kind)) throw new PageToolError('bad-args', `A step's kind is one of ${STEP_KINDS.join(', ')}: not ${JSON.stringify(g.kind)}.`)
   const s = newStep(kind) as Record<string, unknown>
-  const pick = (v: unknown): Which => { const t = String(v ?? 'all').trim().toLowerCase(); return !t || t === 'all' ? { of: 'all', some: '' } : t === 'odd' || t === 'even' ? { of: t, some: '' } : { of: 'some', some: String(v) } }
+  const pick = (v: unknown): Which => {
+    const t = String(v ?? 'all').trim().toLowerCase()
+    if (!t || t === 'all') return { of: 'all', some: '' }
+    if (t === 'odd' || t === 'even') return { of: t, some: '' }
+    // (a list of exactly the odd pages, or the even, from the first: said as odd or even, for a pipeline goes on files of other lengths)
+    const n = (parseRanges(t, 100_000) ?? []).flat().sort((a, b) => a - b)
+    if (n.length >= 2 && n.every((x, i) => x === n[0]! + 2 * i) && (n[0] === 1 || n[0] === 2)) return { of: n[0] === 1 ? 'odd' : 'even', some: '' }
+    return { of: 'some', some: String(v) }
+  }
   if ('which' in s && (g.pages !== undefined || g.which !== undefined)) s.which = pick(g.pages ?? g.which)
   if (kind === 'watermark' || kind === 'numbering') { const m = { ...(s.mark as Record<string, unknown>) }; for (const k of Object.keys(m)) if (g[k] !== undefined) m[k] = typeof m[k] === 'number' ? Number(g[k]) : typeof m[k] === 'boolean' ? !!g[k] : String(g[k]); s.mark = m }
   if (kind === 'call') { const p = all.find((x) => x.id === g.pipeline || x.name === g.pipeline); if (!p) throw new PageToolError('not-found', `No pipeline called ${JSON.stringify(g.pipeline)} to call.`); s.pipeline = p.id }
@@ -760,7 +773,15 @@ const runPipe: PageTool = {
     try {
       const outs = await runPipeline(p, all, worked.map((w) => w.doc), `${stemOf(nodes[0]!.name)} (${p.name}).pdf`, () => {}, signal)
       const changes: unknown[] = [], said: string[] = []
-      if (outs.length === worked.length) {
+      if (args.in_place !== true) {
+        // (as Run, then Open here: each made opens as a document of its own, not saved yet, beside what it was made of, shown; those
+        // it was made of stay as they were)
+        const docs = await Promise.all(outs.map((o) => docOfMade(o.blob, o.name))), open = worked.filter((w) => w.here).map((w) => w.here!)
+        // (each under the one it was made of, when as many came out as went in; else under the first open one)
+        docs.forEach((d, i) => { const of = outs.length === worked.length ? worked[i]!.here : open[0]; if (of) d.parentId = of.id })
+        changes.push(madeOpen(docs, open, true))
+        said.push(`Ran "${p.name}": opened ${docs.map((d) => `"${d.name}" (${d.pages.length} page${d.pages.length === 1 ? '' : 's'}; for tools ${handleOf(d)})`).join(', ')} in pdfcat as new documents, not saved yet; ${worked.length === 1 ? 'the one it ran on is' : 'those it ran on are'} as ${worked.length === 1 ? 'it was' : 'they were'}.`)
+      } else if (outs.length === worked.length) {
         for (const [i, w] of worked.entries()) {
           const got = await finished(w, { blob: outs[i]!.blob }, `Ran "${p.name}" on {name}`, { en: 'Run a pipeline', ko: '파이프라인 실행' })
           changes.push(...(got.undo?.changes ?? [])); said.push(got.text ?? '')

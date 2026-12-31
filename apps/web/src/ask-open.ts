@@ -50,8 +50,8 @@ export function changeOpen(doc: OpenDocument, pages: Page[]): OpenChange {
 
 /** Documents made of open ones (extract, split, merge, a pipeline's), put in the workspace under the first, not shown, unsaved:
  *  one step, as the page's own Extract does it */
-export function madeOpen(docs: OpenDocument[], from: OpenDocument[]): OpenChange {
-  store.dispatch({ type: 'derive', docs, from: from.map((d) => d.id), show: false })
+export function madeOpen(docs: OpenDocument[], from: OpenDocument[], show = false): OpenChange {
+  store.dispatch({ type: 'derive', docs, from: from.map((d) => d.id), show })
   return { kind: 'made', file: from[0] ? handleOf(from[0]) : '', step: store.get().step, tab: TAB }
 }
 
@@ -63,6 +63,13 @@ export function pipelinesChanged<T>(before: T, after: T, put: (all: T) => void, 
   const id = crypto.randomUUID()
   piped.set(id, { before, after, put: put as (all: unknown) => void, now })
   return { kind: 'pipelines', file: '', id, tab: TAB }
+}
+
+/** A PDF made here (a pipeline's), as a document of its own, not saved yet (as Run's Open here opens it) */
+export async function docOfMade(blob: Blob, name: string): Promise<OpenDocument> {
+  const source = await openSource(blob)
+  if (keeping) await keepSource(source).catch((e) => console.error(e))
+  return newDocument(name, source.id, source.sizes.length, false)
 }
 
 /** A PDF made of it (compressed, say) as its pages: to be the open document's */
