@@ -3,9 +3,10 @@
 // of pdfcat answers. Each: the file found as its card found it (the plugin's /tool-file: one in dbcat not given yet is given now, as
 // opening it here would, its card having said so), read from dbcat, opened here apart from what's shown (the person's documents stay
 // as they are), changed as the pipeline's steps (pipeline.ts) or as Markup does it, built as Save builds it, and saved as a new version
-// of the same file. What's said back as the step's change ('version': before and after) is undone by the plugin, with no page needed;
-// a document open here takes the new version in as with any of askcat's changes (AskChanges.tsx). Locked files: not here (the plugin
-// finds none). Words for the model in English; it answers the person in theirs.
+// of the same file. What's said back as the step's change ('version': before and after) is undone by the plugin, with no page needed.
+// A file open here is changed in its open document instead, as the person would change it (unsaved, one step, ask-open.ts), and so
+// are the plugin's own changes to it (open_change). Locked files: not here (the plugin finds none). Words for the model in English;
+// it answers the person in theirs.
 import { hub, PageToolError, servePageTools, type PageTool, type PageToolAnswer } from '@corecat/client'
 import { FilesError, type Node } from '@corecat/client/files'
 import { newDocument, type OpenDocument, type Page } from './documents'
@@ -25,6 +26,10 @@ import { foundFor, seenIn } from './references/paper'
 import { referencesIn, type Reference } from './references/list'
 import { check } from './references/check'
 import { accountDoc } from './account'
+import { parseRanges } from './ranges'
+import { highlightOf, placed } from './suggestions'
+import { fromShown, toShown } from './turns'
+import { changeOpen, openHere, pagesOf, undoOpen } from './ask-open'
 
 const LONGEST = 115_000 // (ms: within corecat's 120 s for a tool)
 const LONGER = 590_000 // (ms: a long one's, OCR say, within the 600 s a page tool has while it says it's working: servePageTools does)
@@ -45,6 +50,32 @@ async function opened(node: Node, signal: AbortSignal): Promise<{ doc: OpenDocum
   const blob = new Blob([await files.read(node.id, { version: node.object })], { type: 'application/pdf' })
   const source = await openSource(blob, undefined, undefined, signal)
   return { doc: newDocument(node.name, source.id, source.sizes.length), close: () => closeSource(source.id), size: blob.size }
+}
+
+/** The file as it's worked on: the document open here, if it is (with what the person changed and hasn't saved: askcat changes it
+ *  there as they would, ask-open.ts), else read from dbcat and opened apart */
+type Worked = { doc: OpenDocument; node: Node; here: OpenDocument | null; close: () => void; size: number | null }
+async function workOn(node: Node, signal: AbortSignal): Promise<Worked> {
+  const here = openHere(node.id, node.object)
+  if (here) return { doc: here, node, here, close: () => {}, size: null }
+  return { ...(await opened(node, signal)), node, here: null }
+}
+/** A card's words, if the file is open here: changed in the document open here, not saved as a new version (as plugin.py's _where_said) */
+function whereSaid(text: string, node: Node): string {
+  if (!openHere(node.id, node.object)) return text
+  return text.replace(/ ?새 버전으로 저장합니다\.( 이전 버전은 dbcat에 남습니다\.)?/, ' pdfcat에 열린 문서에 바로 반영합니다(저장은 직접 저장할 때 됩니다).')
+    .replace(/saved as a new version\.( The earlier version stays in dbcat\.)?/, 'in the document open in pdfcat (saved when you save it there).')
+}
+const HERE = 'in the document open in pdfcat, not saved yet: it is saved when the person saves it, as their own changes are. Undo takes it back.'
+/** What's made of it: into the document open here (one step, unsaved), else saved as a new version (`done`: what was done, {name} its name) */
+async function finished(w: Worked, made: { pages: Page[] } | { blob: Blob }, done: string, label: { en: string; ko: string }): Promise<PageToolAnswer> {
+  if (!w.here) return saved(w.node, 'pages' in made ? await build({ ...w.doc, pages: made.pages }) : made.blob, done, label, 'pages' in made ? made.pages.length : w.doc.pages.length)
+  const pages = 'pages' in made ? made.pages : await pagesOf(made.blob, w.here.name)
+  return {
+    text: `${done.replace('{name}', `"${w.node.name}"`)} ${HERE}`,
+    data: { file: w.node.id, name: w.node.name, pages: pages.length, saved: false },
+    undo: { label, changes: [changeOpen(w.here, pages)] },
+  }
 }
 
 /** Saved as a new version of it (`done`: what was done, the file's name where {name} is) (the one worked on still the latest: else the person is told it changed meanwhile), as the step's change */
@@ -89,12 +120,13 @@ function byStep(make: (args: Record<string, unknown>) => Step, done: (args: Reco
   return {
     run: async (args) => {
       const step = make(args), node = await fileFor(args.file), signal = AbortSignal.timeout(longest)
-      const { doc, close, size } = await opened(node, signal)
+      const w = await workOn(node, signal), { doc, close } = w
       try {
+        const size = w.size ?? (unchanged ? (await build(doc)).size : 0)
         const [out] = await runPipeline({ id: 'askcat', name: '', steps: [step] }, [], [doc], doc.name, () => {}, signal)
         if (!out) throw new PageToolError('failed', 'Nothing came of it.')
         if (unchanged && out.blob.size >= size) return { text: unchanged.replace('{name}', node.name), data: { file: node.id, name: node.name } }
-        return await saved(node, out.blob, done(args), label, doc.pages.length)
+        return await finished(w, { blob: out.blob }, done(args), label)
       } finally { close() }
     },
   }
@@ -107,13 +139,13 @@ const addText: PageTool = {
     if (!text.trim()) throw new PageToolError('bad-args', 'text is empty: give the words to write.')
     const x = num(args.x, 0, 0, 100, 'x') / 100, y = num(args.y, 0, 0, 100, 'y') / 100, size = num(args.size, 12, 4, 200, 'size'), color = colour(args.color, '#000000')
     const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGEST)
-    const { doc, close } = await opened(node, signal)
+    const w = await workOn(node, signal), { doc, close } = w
     try {
       const at = Number(args.page) - 1, page = doc.pages[at]
       if (!page) throw new PageToolError('bad-args', `It has ${doc.pages.length} pages: page is 1 to ${doc.pages.length}.`)
       const box: Markup = { id: crypto.randomUUID(), color, opacity: 1, time: Date.now(), kind: 'text', box: { left: x, top: y, width: Math.max(0.05, Math.min(0.9, 1 - x)), height: 0 }, text, size, align: 'top left', turn: 0, hugs: true }
       const pages: Page[] = doc.pages.map((p, i) => (i === at ? { ...p, markups: [...(p.markups ?? []), box] } : p))
-      return await saved(node, await build({ ...doc, pages }), `Wrote on page ${at + 1} of {name}`, { en: 'Add text', ko: '글 넣기' }, pages.length)
+      return await finished(w, { pages }, `Wrote on page ${at + 1} of {name}`, { en: 'Add text', ko: '글 넣기' })
     } finally { close() }
   },
 }
@@ -246,7 +278,7 @@ const fillForm: PageTool = {
     const v = valuesFor(args, await fieldsIn(doc)), shown = (x: string | string[]) => (Array.isArray(x) ? x.join(' | ') : x)
     const text = lang === 'ko' ? `"${node.name}"의 양식 칸 ${v.length}개를 채워 새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.` : `Fills in ${v.length} field${v.length === 1 ? '' : 's'} of "${node.name}", saved as a new version. The earlier version stays in dbcat.`
     return {
-      text, marks: [...new Set(v.map((x) => `${node.id}/p${x.page}`))],
+      text: whereSaid(text, node), marks: [...new Set(v.map((x) => `${node.id}/p${x.page}`))],
       view: { v: 1, summary: text.slice(0, 200), blocks: [{ type: 'changes', id: 'fields', fields: [{ key: 'value', label: lang === 'ko' ? '값' : 'Value' }],
         rows: v.map((x) => ({ id: `f${v.indexOf(x)}`, text: cut(x.name, 200), aside: lang === 'ko' ? `${x.page}쪽` : `p. ${x.page}`, cells: { value: { was: cut(x.was, 200), now: cut(shown(x.now), 200) } } })) }] },
     }
@@ -254,7 +286,7 @@ const fillForm: PageTool = {
   run: (args, { answer }) => {
     const node_ = fileFor(args.file)
     return node_.then(async (node) => {
-      const signal = AbortSignal.timeout(LONGEST), { doc, close } = await opened(node, signal)
+      const signal = AbortSignal.timeout(LONGEST), w = await workOn(node, signal), { doc, close } = w
       try {
         let v = valuesFor(args, await fieldsIn(doc))
         // (the card's ticks: only those still ticked)
@@ -263,7 +295,7 @@ const fillForm: PageTool = {
         if (!v.length) return { text: 'Nothing was filled in: the person ticked none of them.', data: { file: node.id } }
         const fields = Object.fromEntries(v.map((x) => [x.name, x.now]))
         const pages: Page[] = doc.pages.map((p) => ({ ...p, fields: { ...p.fields, ...fields } }))
-        return await saved(node, await build({ ...doc, pages }), `Filled in ${v.length} field${v.length === 1 ? '' : 's'} of {name}`, { en: 'Fill in the form', ko: '양식 채우기' }, pages.length)
+        return await finished(w, { pages }, `Filled in ${v.length} field${v.length === 1 ? '' : 's'} of {name}`, { en: 'Fill in the form', ko: '양식 채우기' })
       } finally { close() }
     })
   },
@@ -297,7 +329,7 @@ const sign: PageTool = {
     if (!list.length) throw new PageToolError('not-found', "No signature is kept in pdfcat's Sign (or only locked ones): the person makes one there first.")
     if (!Number.isInteger(page) || page < 1) throw new PageToolError('bad-args', 'page is the page to sign, from 1.')
     const text = lang === 'ko' ? `"${name}" ${page}쪽에 서명을 넣어 새 버전으로 저장합니다. 넣을 서명을 고르세요.` : `Signs page ${page} of "${name}" with the signature picked here, saved as a new version.`
-    return { text, marks: [`${node.id}/p${page}`], view: { v: 1, summary: text.slice(0, 200), blocks: [{ type: 'choice', id: 'signature', label: lang === 'ko' ? '서명 (서명하기 목록의 순서대로)' : 'Signature (in the order of Sign\'s list)', required: true,
+    return { text: whereSaid(text, node), marks: [`${node.id}/p${page}`], view: { v: 1, summary: text.slice(0, 200), blocks: [{ type: 'choice', id: 'signature', label: lang === 'ko' ? '서명 (서명하기 목록의 순서대로)' : 'Signature (in the order of Sign\'s list)', required: true,
       options: await Promise.all(list.map(async (x, i) => ({ id: x.id, text: lang === 'ko' ? `${i + 1}번째 서명` : `Signature ${i + 1}`, ...(await small(x.url).then((picture) => (picture ? { picture } : {}), () => ({}))) }))),
       ...(list.length === 1 && { value: list[0]!.id }) }] } }
   },
@@ -308,14 +340,14 @@ const sign: PageTool = {
     const blob = blobOf(one.url), bitmap = await createImageBitmap(blob), ratio = bitmap.height / bitmap.width
     const size = { width: bitmap.width, height: bitmap.height }
     bitmap.close()
-    const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGEST), { doc, close } = await opened(node, signal)
+    const node = await fileFor(args.file), signal = AbortSignal.timeout(LONGEST), on = await workOn(node, signal), { doc, close } = on
     try {
       const at = Number(args.page) - 1, page = doc.pages[at]
       if (!page) throw new PageToolError('bad-args', `It has ${doc.pages.length} pages: page is 1 to ${doc.pages.length}.`)
       const sheet = getSource(page.sourceId)!.sizes[page.index]!, h = (w * sheet.width * ratio) / sheet.height
       const mark: Markup = { id: crypto.randomUUID(), color: '#000000', opacity: 1, time: Date.now(), kind: 'picture', box: { left: x, top: y, width: w, height: h }, picture: { blob, ...size, name: 'signature' }, way: 0 }
       const pages: Page[] = doc.pages.map((p, i) => (i === at ? { ...p, markups: [...(p.markups ?? []), mark] } : p))
-      return await saved(node, await build({ ...doc, pages }), `Signed page ${at + 1} of {name}`, { en: 'Sign', ko: '서명' }, pages.length)
+      return await finished(on, { pages }, `Signed page ${at + 1} of {name}`, { en: 'Sign', ko: '서명' })
     } finally { close() }
   },
 }
@@ -346,6 +378,62 @@ const protect: PageTool = {
   },
 }
 
+// ---- askcat's changes the plugin makes (rotate, delete_pages, reorder, crop, annotate), made here instead when the file is open here
+// (plugin.py asks first: 'open_change'): in the open document as the person's own would be, unsaved, one step (ask-open.ts). Pages are
+// counted as they're shown here. {change: null}: not open here (or not this way), and the plugin saves a new version as before
+const MARK_COLORS: Record<string, string> = { yellow: '#ffd83b', green: '#5ed666', blue: '#5ca8ff', pink: '#ff80c0', red: '#e63c32' }
+function pagesSaid(said: unknown, count: number, what = 'pages'): number[] {
+  const s = String(said ?? 'all').trim()
+  if (!s || /^(all|\*)$/i.test(s)) return Array.from({ length: count }, (_, i) => i + 1)
+  const groups = parseRanges(s, count)
+  if (!groups) throw new PageToolError('bad-args', `${what} is like "3", "3-5" or "1,4", within its ${count} pages (as open in pdfcat): not ${JSON.stringify(s)}.`)
+  return groups.flat()
+}
+async function changeAsked(d: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const here = openHere(String(d.file ?? ''), typeof d.object === 'string' ? d.object : null), op = (d.op ?? {}) as Record<string, unknown>
+  if (!here) return { change: null }
+  const pages = here.pages, count = pages.length, kind = String(op.kind ?? '')
+  let next: Page[] | null = null
+  if (kind === 'rotate') {
+    const by = Number(op.degrees), these = new Set(pagesSaid(op.pages, count))
+    if (![90, 180, 270].includes(by)) throw new PageToolError('bad-args', 'degrees is 90, 180 or 270.')
+    next = pages.map((p, i) => (these.has(i + 1) ? { ...p, rotation: p.rotation + by } : p))
+  } else if (kind === 'delete_pages') {
+    const these = new Set(pagesSaid(op.pages, count))
+    if (these.size >= count) throw new PageToolError('bad-args', 'That is every page: at least one must stay.')
+    next = pages.filter((_, i) => !these.has(i + 1))
+  } else if (kind === 'reorder') {
+    const order = pagesSaid(op.order, count, 'order')
+    if (order.length !== count || new Set(order).size !== count) throw new PageToolError('bad-args', `order has every page once, ${count} of them (as open in pdfcat).`)
+    next = order.map((n) => pages[n - 1]!)
+  } else if (kind === 'crop') {
+    const these = new Set(pagesSaid(op.pages, count)), m = (op.margins ?? {}) as Record<string, number>
+    const [t, r, b, l] = ['top', 'right', 'bottom', 'left'].map((k) => Math.max(0, Math.min(0.45, Number(m[k]) || 0))) as [number, number, number, number]
+    next = pages.map((p, i) => {
+      if (!these.has(i + 1)) return p
+      const was = toShown(p.crop, p.rotation), shown = { left: was.left + l * was.width, top: was.top + t * was.height, width: was.width * (1 - l - r), height: was.height * (1 - t - b) }
+      return { ...p, crop: fromShown(shown, p.rotation) ?? undefined }
+    })
+  } else if (kind === 'annotate') {
+    const at = Number(op.page) - 1, page = pages[at], words = String(op.text ?? '').trim(), note = String(op.note ?? '').trim()
+    if (!page) throw new PageToolError('bad-args', `It has ${count} pages (as open in pdfcat): page is 1 to ${count}.`)
+    const color = MARK_COLORS[String(op.color ?? 'yellow')] ?? MARK_COLORS.yellow!
+    let mark: Markup
+    const found = words ? (await placed([page], [{ page: 1, text: words, why: '', kind: null }])).placed[0] : undefined
+    if (words && !found) return { change: null } // (not found so here: the plugin's own finding, on the file)
+    if (op.what === 'highlight') {
+      if (!found) throw new PageToolError('bad-args', 'A highlight needs the text to go over: give text.')
+      mark = { ...highlightOf(found, { color, opacity: 0.55 }), ...(note && { text: note }) }
+    } else {
+      const right = found ? Math.min(0.95, Math.max(...found.lines.map((x) => x.left + x.width)) + 0.01) : 0.04, top = found ? Math.min(...found.lines.map((x) => x.top)) : 0.04
+      mark = { id: crypto.randomUUID(), kind: 'note', color: '#f79a3b', opacity: 1, time: Date.now(), at: [right, top], text: note }
+    }
+    next = pages.map((p, i) => (i === at ? { ...p, markups: [...(p.markups ?? []), mark] } : p))
+    return { change: changeOpen(here, next), pages: next.length, over: found?.found ?? '' }
+  } else return { change: null }
+  return { change: changeOpen(here, next), pages: next.length }
+}
+
 export const PAGE_TOOLS: Record<string, PageTool> = {
   watermark: byStep((a) => {
     const text = String(a.text ?? '').trim()
@@ -363,7 +451,7 @@ export const PAGE_TOOLS: Record<string, PageTool> = {
     const level = String(a.level ?? 'usual')
     if (!['fine', 'usual', 'most'].includes(level)) throw new PageToolError('bad-args', 'level is fine, usual or most.')
     return { ...newStep('compress'), level } as Step
-  }, (a) => `Made {name} smaller (${String(a.level ?? 'usual')})`, { en: 'Compress', ko: '압축' }, '"{name}" is as small as it gets at that level already: nothing was saved.', LONGER),
+  }, (a) => `Made {name} smaller (${String(a.level ?? 'usual')})`, { en: 'Compress', ko: '압축' }, '"{name}" is as small as it gets at that level already: nothing was changed.', LONGER),
   make_pdfa: byStep(() => newStep('archive'), () => 'Made {name} a PDF/A', { en: 'PDF/A', ko: 'PDF/A' }, undefined, LONGER),
   trim_margins: byStep((a) => ({ ...newStep('trim'), around: num(a.around, 3, 0, 50, 'around'), which: which(a.pages) }) as Step, () => 'Trimmed the margins of {name}', { en: 'Trim margins', ko: '여백 자르기' }),
   add_text: addText,
@@ -374,6 +462,6 @@ export const PAGE_TOOLS: Record<string, PageTool> = {
 let serving: (() => void) | null = null
 /** This page answers pdfcat's page tools (while it's open; the newest of the account's is asked) */
 export function servePdfcatTools() {
-  serving ??= servePageTools('pdfcat', { tools: PAGE_TOOLS })
+  serving ??= servePageTools('pdfcat', { tools: PAGE_TOOLS, undo: undoOpen, other: { open_change: changeAsked, is_open: (d) => ({ open: !!openHere(String(d.file ?? ''), typeof d.object === 'string' ? d.object : null) }) } })
   return serving
 }

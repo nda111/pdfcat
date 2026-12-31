@@ -259,7 +259,7 @@ function Editor({ docs, active }: Props) {
         items: picked.flatMap((x) => x.pages.map((pg) => ({ id: `${x.n.id}/p${pg}`, label: `${x.d.name}, p. ${pg}` }))) })
     }
     const a = active && inDrive(active)
-    if (a) out.push({ id: 'doc', of: 'place', label: active.name, items: [{ id: a.id, label: active.name }], ref: `pdfcat file id ${a.id}${isDirty(active) ? ' (changed here, not saved yet: the file in dbcat is as it was)' : ''}` })
+    if (a) out.push({ id: 'doc', of: 'place', label: active.name, items: [{ id: a.id, label: active.name }], ref: `"${active.name}", open in pdfcat (for tools, its file is ${a.id}; to the person, call it by its name, never by this id)${isDirty(active) ? '. Changed here and not saved yet: pdfcat\'s change tools change it here too, as the person would, and it is saved when they save it' : ''}` })
     const all = docs.flatMap((d) => { const n = inDrive(d); return n ? [{ id: n.id, label: d.name }] : [] })
     if (all.length > 1) out.push({ id: 'open', of: 'app', label: t('askScopeOpen', { n: String(all.length) }), items: all })
     return out

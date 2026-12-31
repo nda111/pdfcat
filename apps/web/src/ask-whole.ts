@@ -21,8 +21,8 @@ export function howToRead(doc: OpenDocument, node: Node, inSight: number | null)
   return {
     kind: 'text', label: 'How to read the PDF',
     text: [
-      `The PDF open in pdfcat is "${doc.name}" (${doc.pages.length} page${doc.pages.length === 1 ? '' : 's'}); on the pdfcat bookshelf its file id is ${node.id}.`,
-      "Its text isn't given here. Read what the question needs through pdfcat's tools with that file id: outline (its sections), search (words in it), and read_page (at most 10 pages at a time).",
+      `The PDF open in pdfcat is "${doc.name}" (${doc.pages.length} page${doc.pages.length === 1 ? '' : 's'}); for pdfcat's tools its file is ${node.id} (give that as file; to the person, call it by its name and page numbers, never by the id).`,
+      "Its text isn't given here. Read what the question needs through pdfcat's tools with that file: outline (its sections), search (words in it), and read_page (at most 10 pages at a time).",
       'When you say where something is, write the page as "p. 7" or "pp. 3–5" (the PDF\'s own page numbers, from 1), so the person can go there with a click.',
       ...(inSight ? [`The person is looking at p. ${inSight} now.`] : []),
     ].join('\n'),

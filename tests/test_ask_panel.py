@@ -137,7 +137,7 @@ try:
         asked = seen()['asked'][-1]; parts = {p['kind']: p for p in asked['context']}
         assert asked['prompt'] == 'What is it about?' and asked['chat'] in (None, '') and parts['file']['node'] == node and parts['file'].get('pages') == [1], asked
         texts = ' '.join(p['text'] for p in asked['context'] if p['kind'] == 'text')
-        assert f'file id is {node}' in texts and 'read_page' in texts and 'Whiskers grow' not in json.dumps(asked['context']) and 'looking at p. 1 ' in texts, asked
+        assert f'its file is {node}' in texts and 'never by the id' in texts and 'read_page' in texts and 'Whiskers grow' not in json.dumps(asked['context']) and 'looking at p. 1 ' in texts, asked
         expect(panel).to_have_attribute('data-ask-chat', 'c1')
         shot(v, 'ask-panel')
         # (the window open, the pages narrower: the size's slider doesn't run over the page number and its buttons)

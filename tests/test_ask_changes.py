@@ -156,7 +156,8 @@ try:
             box.locator('[data-ask-field]').fill(words); page.keyboard.press('Enter')
         def shown_wide():
             b = page.locator('[data-preview] [data-whole]').first.bounding_box(); return b['width'] > b['height']
-        # 9: what's asked names the file; askcat's change allowed in its card: a new version, taken in here by itself (nothing unsaved)
+        # 9: what's asked names the file; askcat's change allowed in its card: made in the document open here, as the person's own would be
+        # (unsaved, a step back with Undo; nothing saved in dbcat: the user, 2026-12-31)
         assert not shown_wide()
         plan('rotate', file='$file', pages='1', degrees='90'); asked_by_box(1, 'Turn page 1')
         expect(box.locator('[data-ask-chip=file]')).to_contain_text('tale.pdf')
@@ -164,21 +165,24 @@ try:
         asked = seen()['asked'][-1]; files = [c for c in asked['context'] if c['kind'] == 'file']
         assert len(files) == 1 and files[0]['node'] == node and files[0]['pages'] == [1] and files[0]['name'] == 'tale.pdf', asked['context']
         assert versions() == 0; shot(page, 'ask-change-card')
+        expect(card).to_contain_text('in the document open in pdfcat (saved when you save it there)')
         box.locator('[data-ask-allow]').click()
-        expect(page.get_by_text('tale.pdf에 askcat의 변경이 들어왔습니다', exact=False)).to_be_visible(timeout=15_000)
-        until(shown_wide, 'page 1 not turned here'); assert versions() == 1; expect(unsaved).to_have_count(0); expect(pages).to_have_count(3)
-        # (something unsaved here: asked. Kept: as it is here; askcat's is there)
+        until(shown_wide, 'page 1 not turned here'); expect(unsaved).to_have_count(1); expect(pages).to_have_count(3)
+        expect(box).to_contain_text('in the document open in pdfcat', timeout=15_000); assert versions() == 0
+        # (with the person's own unsaved change too: askcat's is made with it, never asked about, nothing saved)
         box.locator('button[aria-label="닫기"]').last.click(); expect(box).to_have_count(0); done.click(); expect(page.locator('[data-ask-bar]')).to_have_count(0)
         pages.nth(2).click(); page.keyboard.press(']'); expect(unsaved).to_have_count(1)
+        changed = page.locator('#ask-changed')
         plan('delete_pages', file='$file', pages='3'); asked_by_box(1, 'Delete page 3'); card = box.locator('[data-ask-card]'); expect(card).to_be_visible(timeout=15_000); box.locator('[data-ask-allow]').click()
-        changed = page.locator('#ask-changed'); expect(changed).to_contain_text('askcat이 tale.pdf의 새 버전을 저장했습니다', timeout=15_000); assert versions() == 2; shot(page, 'ask-changed')
-        page.click('#ask-changed-mine'); expect(changed).to_have_count(0); expect(pages).to_have_count(3); expect(unsaved).to_have_count(1)
-        # (taken: askcat's version in, and Undo has what was here back)
+        expect(pages).to_have_count(2, timeout=15_000); page.wait_for_timeout(1500); expect(changed).to_have_count(0); assert versions() == 0; shot(page, 'ask-changed-here')
         plan('delete_pages', file='$file', pages='2'); box.locator('[data-ask-field]').fill('And page 2 too'); box.locator('[data-ask-send]').click()
         expect(box.locator('[data-ask-card]')).to_be_visible(timeout=15_000); box.locator('[data-ask-allow]').click()
-        expect(changed).to_be_visible(timeout=15_000); page.click('#ask-changed-take'); expect(pages).to_have_count(1, timeout=15_000); expect(unsaved).to_have_count(0); assert versions() == 3
+        expect(pages).to_have_count(1, timeout=15_000); expect(changed).to_have_count(0); expect(unsaved).to_have_count(1); assert versions() == 0
         box.locator('button[aria-label="닫기"]').last.click(); expect(box).to_have_count(0); done.click(); expect(page.locator('[data-ask-bar]')).to_have_count(0)
-        pages.first.click(); page.keyboard.press('Control+z'); expect(pages).to_have_count(3); expect(unsaved).to_have_count(1)
+        # (each a step back with Undo, as the person's own)
+        pages.first.click(); page.keyboard.press('Control+z'); expect(pages).to_have_count(2); page.keyboard.press('Control+z'); expect(pages).to_have_count(3); expect(unsaved).to_have_count(1)
+        page.keyboard.press('Control+z'); page.keyboard.press('Control+z'); until(lambda: not shown_wide(), 'askcat\'s turn not undone'); expect(unsaved).to_have_count(0)
+        pages.first.click(); pages.last.click(modifiers=['Shift']); expect(page.get_by_text('3개 선택됨', exact=True).first).to_be_visible()  # (all shown in the preview, as when it was taken in)
         # 7: suggested highlights, from askcat's answer (not quite JSON): each found on its page, in askcat's colour; one left out, the rest kept
         plan(say=SUGGESTED); tool.click(); expect(page.locator('[data-ask-bar]')).to_be_visible()
         page.get_by_role('button', name='형광펜 제안').click()
@@ -201,7 +205,8 @@ try:
         done.click(); pages.first.click(); page.keyboard.press('Control+z'); expect(highlights).to_have_count(0)
         # the command window (corecat 1.13): askcat's cat, about the PDF in front (a scope part: its id, not its contents); a change's
         # card grows out of its bubble, the pages it would change marked where they are meanwhile; allowed, the PDF here follows
-        plan('rotate', file=node, pages='1', degrees='180')
+        g = pages.last.bounding_box(); page.mouse.click(g['x'] + g['width'] / 2, g['y'] + g['height'] + 120); expect(page.get_by_text('선택됨')).to_have_count(0)  # (nothing picked: the scope is the PDF)
+        plan('rotate', file=node, pages='1', degrees='90')
         page.locator('[data-command-cat]').click(); cw = page.locator('[data-command-box]'); expect(cw).to_be_visible()
         expect(cw.locator('[data-command-scope=doc]')).to_contain_text('tale.pdf'); cw.locator('[data-command-field]').fill('Turn the first page over'); page.keyboard.press('Enter')
         cc = page.locator('[data-command-card]'); expect(cc).to_be_visible(timeout=15_000); expect(cc).to_contain_text('"tale.pdf"'); expect(cw).to_have_count(0)
@@ -217,7 +222,7 @@ try:
             assert got >= 3, (scheme, got)
         page.emulate_media(color_scheme='light')
         cc.locator('[data-ask-allow]').click(); expect(cc).to_have_count(0)
-        expect(changed).to_be_visible(timeout=15_000); page.click('#ask-changed-take'); expect(pages).to_have_count(1, timeout=15_000); assert versions() == 4
+        until(shown_wide, 'page 1 not turned here'); expect(pages).to_have_count(3); expect(changed).to_have_count(0); assert versions() == 0
         assert outline(0) != 'solid', 'the marks gone with the card'
         # (the stand-in says what was done in words, without its step: the window opens with them, as for any answer; closed)
         expect(cw.locator('[data-command-answer]')).to_contain_text('Turned pages 1', timeout=15_000); page.keyboard.press('Escape'); expect(cw).to_have_count(0)

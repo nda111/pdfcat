@@ -1,3 +1,4 @@
+// Changes by askcat to a file open here are made in its open document (ask-open.ts, since 2026-12-31). Those saved elsewhere meanwhile:
 // Changes by askcat, followed by the open document (task 109, 9): askcat's change tools (annotate, rotate, delete_pages, reorder) save a
 // new version of the file in My files once the person allowed their card in one of askcat's boxes here. The document open here then
 // takes it in: at once if nothing here is unsaved (what was shown before is a step back, with Undo), else it asks, and nothing of the
@@ -13,6 +14,7 @@ import { Button } from '@corecat/ui/components/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@corecat/ui/components/dialog'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { keepMade } from './ask-open'
 import { allowedLately, onAskChange } from './ask-watch'
 import { isDirty, undoStep, type OpenDocument } from './documents'
 import { beingSaved, fetched, files, nodeAt, type Node } from './drive'
@@ -38,6 +40,7 @@ type Offer = { docId: string; node: Node; name: string }
 export function useAskChanges({ kept, notKept }: { kept: boolean; notKept: (e: unknown) => void }) {
   const [offers, setOffers] = useState<Offer[]>([]), keeping = useRef(kept)
   keeping.current = kept
+  keepMade(kept)
   // (each file's version seen and offered already, not offered again)
   const seen = useRef(new Map<string, string>())
 

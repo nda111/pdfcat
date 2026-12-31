@@ -114,6 +114,8 @@ export type Action =
   | { type: 'saved'; id: string; pages: Page[]; info?: Info; size: number }
   /** its file's newer version (askcat's change, in My files) taken in, as saved: what it was before is a step back (Undo) */
   | { type: 'retake'; id: string; sourceId: string; pageCount: number }
+  /** its pages as askcat's change made them here (as the person's own: unsaved, a step back with Undo) */
+  | { type: 'pages'; id: string; pages: Page[] }
   // pages of the documents shown:
   | { type: 'select'; pageId: string; mode: SelectMode }
   | { type: 'selectThese'; ids: ReadonlySet<string> }
@@ -318,6 +320,8 @@ export function reduce(state: State, action: Action): State {
     case 'selectAll':
       return withSelection(new Set(visible.flatMap((d) => d.pages.map((p) => p.id))))
 
+    case 'pages':
+      return edit((d) => (d.id === action.id && d.pages !== action.pages ? { pages: action.pages } : null))
     case 'rotate':
       return edit((d) => (d.pages.some((p) => action.ids.has(p.id))
         ? { pages: d.pages.map((p) => (action.ids.has(p.id) ? { ...p, rotation: p.rotation + action.by } : p)) } : null))
