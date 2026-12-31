@@ -122,12 +122,11 @@ try:
         with page.expect_popup(timeout=30_000) as pop: page.get_by_role('button', name='뷰어로 열기').click()
         v = pop.value; v.wait_for_load_state('load'); expect(v.locator('[data-page]').first).to_be_visible(timeout=20_000)
         problems = []; v.on('pageerror', lambda e: problems.append(str(e)))
-        # the window, pinned beside the pages: askcat's
+        # the window: the cat's speech bubble, as in the editor (no side panel since 2026-12-31)
         v.get_by_role('button', name='askcat 패널').click()
         panel = v.locator(f'[data-ask-panel="{node}"]'); box = v.locator('[data-command-box]'); expect(box).to_be_visible(timeout=15_000)
-        expect(box).to_have_attribute('data-pinned', ''); expect(v.locator('[data-command-scrim]')).to_have_count(0)
+        expect(box).not_to_have_attribute('data-pinned', '')
         quick = lambda i: box.locator(f'[data-command-suggestion="{i}"]')  # (summary, method, limits, contributions, sections, my marks)
-        v.wait_for_timeout(500); pages = v.locator('[data-page]').first.bounding_box(); assert box.bounding_box()['x'] >= pages['x'] + pages['width'] - 2, (box.bounding_box(), pages)
         send = box.locator('[data-command-send]').evaluate('e => { const s = getComputedStyle(e); return s.backgroundColor + s.backgroundImage }')
         assert 'rgb(100, 149, 237)' in send, ('askcat cornflower (its send button running to it since corecat 1.13.0)', send)
         expect(box.locator('[data-command-scope=doc]')).to_contain_text('tale.pdf')
@@ -148,7 +147,6 @@ try:
             for part in (group.locator('[data-slider]').first, group.get_by_role('textbox').first):
                 b = part.bounding_box()
                 assert b['width'] < 1 or b['x'] >= middle['x'] + middle['width'] - 1, (width, middle, b)  # (a slider shrunk to nothing is no matter)
-            if width > 1000: assert box.bounding_box()['x'] >= middle['x'] + middle['width'], (width, 'the pages fit beside the window')
         v.set_viewport_size(wide); v.wait_for_timeout(400)
         # pages named: buttons in the answer's words
         refs = box.locator('[data-command-answer] button[data-ref]'); expect(refs).to_have_count(3, timeout=10_000)
@@ -170,11 +168,11 @@ try:
         expect(quick(4)).to_be_visible(timeout=15_000); quick(4).click(); expect(box.locator('[data-ask-asked]').last).to_have_text('절별 요약', timeout=15_000)
         asked = told(3)['prompt']; assert '1. Opening (pp. 1–2)' in asked and '2. Whiskers (pp. 2–3)' in asked and '3. Closing (p. 3)' in asked, asked
         expect(answers.last).to_be_visible(timeout=15_000); v.wait_for_timeout(300)
-        # opened again (the viewer loaded again): open as it was, the room made for it, the same chat going on with what was said in it
-        v.reload(); expect(box).to_be_visible(timeout=20_000); expect(panel).to_have_attribute('data-ask-chat', 'c1')
+        # opened again (the viewer loaded again, the bubble opened again): the same chat going on with what was said in it
+        v.reload(); expect(v.locator('[data-page]').first).to_be_visible(timeout=20_000); v.wait_for_timeout(800)
+        if not box.count(): v.get_by_role('button', name='askcat 패널').click()
+        expect(box).to_be_visible(timeout=20_000); expect(panel).to_have_attribute('data-ask-chat', 'c1')
         expect(box.locator('[data-ask-turn]')).to_have_count(3, timeout=10_000); expect(box.locator('[data-command-continue]')).to_be_visible()
-        v.wait_for_timeout(600); room = v.evaluate("parseFloat(getComputedStyle(document.querySelector('[data-command]').closest('.h-dvh')).paddingRight)")
-        assert room >= box.bounding_box()['width'], ('room made for it again', room)
         # (in a chat going on, a question typed has what's looked at first, and the page in sight with it, that page alone)
         box.locator('[data-command-field]').fill('And then?'); v.keyboard.press('Enter'); expect(box.locator('[data-ask-asked]').last).to_have_text('And then?', timeout=15_000)
         here = int(number.input_value()) if number.count() else None
@@ -204,19 +202,18 @@ try:
         shot(v, 'ask-panel-marks')
         # a new chat: what was kept with it goes
         box.locator('[data-command-new]').click(); expect(panel).not_to_have_attribute('data-ask-chat', 'c1'); expect(quick(0)).to_be_visible()
-        # closed (the toolbar's button too, as it opens it): so on the next visit
-        v.get_by_role('button', name='askcat 패널').click(); expect(box).to_have_count(0); v.get_by_role('button', name='askcat 패널').click(); expect(box).to_be_visible()
+        # closed, and opened again with the toolbar's button (the bubble is over the page while it's open, as in every app); not open on the next visit
+        box.locator('[data-command-close]').click(); expect(box).to_have_count(0); v.get_by_role('button', name='askcat 패널').click(); expect(box).to_be_visible()
         box.locator('[data-command-close]').click(); expect(box).to_have_count(0); v.wait_for_timeout(300)
         v.reload(); expect(v.locator('[data-command-cat]')).to_be_visible(timeout=20_000); v.wait_for_timeout(800); expect(v.locator('[data-command-box]')).to_have_count(0)
         assert not problems, problems
-        # a PDF that isn't in dbcat: the window says it has to be, with Save to dbcat there (as the Save menu's)
+        # a PDF that isn't in dbcat: asked about and changed here as any other (no "save it to dbcat first": the user, 2026-12-31)
         page.bring_to_front(); page.locator('input[type=file]').first.set_input_files([file('여기만.pdf', make_pdf(2))]); expect(page.get_by_role('tab', name='여기만.pdf').or_(page.get_by_text('여기만.pdf').first)).to_be_visible(timeout=10_000); page.wait_for_timeout(600)
         with page.expect_popup(timeout=30_000) as pop: page.get_by_role('button', name='뷰어로 열기 (새 탭)').click()
         w = pop.value; w.wait_for_load_state('load'); expect(w.locator('[data-page]').first).to_be_visible(timeout=20_000)
         if not w.locator('[data-command-box]').count(): w.get_by_role('button', name='askcat 패널').click()
-        note = w.locator('[data-panel-note]'); expect(note).to_contain_text('dbcat에 저장해 주세요', timeout=15_000); expect(w.locator('[data-command-field]')).to_have_count(0)
-        note.get_by_role('button', name='dbcat에 저장…').click(); expect(w.get_by_role('dialog').filter(has_text='dbcat에 저장')).to_be_visible(timeout=10_000)
-        shot(w, 'ask-panel-save-first'); w.close(); v.bring_to_front()
+        expect(w.locator('[data-command-field]')).to_be_visible(timeout=15_000); expect(w.locator('[data-panel-note]')).to_have_count(0)
+        shot(w, 'ask-panel-local'); w.close(); v.bring_to_front()
         # askcat not for this account: no cat, no window at all
         boss.get('/api/askcat/mode', params={'to': 'account'}); v.reload(); expect(v.locator('[data-page]').first).to_be_visible(timeout=20_000); v.wait_for_timeout(1500)
         expect(v.get_by_role('button', name='인쇄')).to_be_visible(); expect(v.get_by_role('button', name='askcat 패널')).to_have_count(0); expect(v.locator('[data-command]')).to_have_count(0)

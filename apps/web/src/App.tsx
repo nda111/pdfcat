@@ -1160,9 +1160,10 @@ export function App() {
   const [keptLayout, setKeptLayout] = useKept<'auto' | 'workspace' | 'both' | 'view'>('layout', 'auto')
   // (on a small screen there's no room for both side by side: one or the other)
   const compact = useCompact(), phone = usePhone(), mostPerRow = phone ? 3 : 5, [drawer, setDrawer] = useState<'tools' | 'side' | null>(null), [drawerTab, setDrawerTab] = useState<'tools' | 'side'>('tools')
-  // (askcat's window, Command.tsx: in the viewer pinned beside the pages, whether it was open kept for the next visit. Not on a small
+  // (askcat's window, Command.tsx: the cat's speech bubble in the viewer too (no side panel since 2026-12-31). Not on a small
   //  screen, where there's no room beside them: there it's the sheet it is everywhere)
-  const [askPanel, setAskPanel] = useKept<'open' | 'shut'>('ask-panel', 'shut')
+  // (whether it's open now: not kept for the next visit, as the bubble isn't opened by itself)
+  const [askPanel, setAskPanel] = useState<'open' | 'shut'>('shut')
   if (viewing && active && !compact) actions.askPanel = () => (askPanel === 'open' ? closeCommand() : openCommand())
   const chosenLayout = compact && keptLayout === 'both' ? 'view' : keptLayout !== 'auto' ? keptLayout : room >= 760 && !compact ? 'both' : 'workspace'
   // (the page view needed for something, though only the workspace was chosen: it's there until another is chosen, or the tool is done. What was chosen stays, for the next visit.)
@@ -1257,7 +1258,7 @@ export function App() {
   return (
     <SaveRoom.Provider value={saveRoom(toDrive)}>
     <div data-compact={compact ? (working && (tool || !viewing) ? 'two' : 'one') : undefined} className="flex h-dvh flex-col overflow-hidden transition-[padding] duration-200"
-      style={viewing && !compact ? { paddingRight: 'var(--corecat-ask-pinned-width, 0px)' } : undefined}>
+      >
       {ready && <Command docs={shown} open={docs} active={active} reading={viewing && !compact && toRead ? toRead : undefined} onPage={goToPage} startOpen={askPanel === 'open'}
         onOpen={(open) => setAskPanel(open ? 'open' : 'shut')} onSave={toRead && toDrive ? () => void saveAs('drive', [toRead]) : undefined} />}
       <input

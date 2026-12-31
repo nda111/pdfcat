@@ -32,7 +32,7 @@ export function fileContext(doc: OpenDocument | undefined, pages?: number[]): Ex
   return { kind: 'file', node: n.id, label: doc.name, ...(pages?.length && { pages }) }
 }
 /** Why askcat can't change it (null: it can) */
-export const whyNotChanged = (doc: OpenDocument | undefined) => (!doc ? null : nodeAt(doc.shelf)?.locked ? 'askLocked' : !nodeAt(doc.shelf) ? 'askChangesNeedFiles' : null)
+export const whyNotChanged = (doc: OpenDocument | undefined) => (!doc ? null : nodeAt(doc.shelf)?.locked ? 'askLocked' : null) // (one not in dbcat is changed here by its handle: ask-open.ts)
 
 type Offer = { docId: string; node: Node; name: string }
 

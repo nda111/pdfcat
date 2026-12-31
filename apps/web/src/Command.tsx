@@ -1,5 +1,6 @@
 // askcat in pdfcat (corecat 1.13's CommandWindow; csw-studio's 04): askcat's cat at the bottom right, holding a PDF sheet in pdfcat's
-// red, and ⌘K / Ctrl+K. In the viewer it's the reader's window, pinned at the right beside the pages while the person reads (it took
+// red, and ⌘K / Ctrl+K. In the viewer it's the reader's window (the cat's speech bubble, as in the editor and every app: no longer pinned
+// beside the pages as a side panel, the user, 2026-12-31) (it took
 // the place of the askcat panel, task 109): one askcat chat for each PDF, kept with it (ask-chats.ts) and gone on with when it's opened
 // again; the quick asks about the whole document (a summary, the method, the limits, the contributions, by section, the person's own
 // highlights and notes) as its suggestions, each question made as it's sent (`prepare`, ask-whole.ts), with the file and the page in
@@ -25,6 +26,8 @@ import { accountKey } from './hub'
 import { currentLang, t, useLang, type TextKey } from './i18n'
 import { keepNote, notesName } from './notes'
 import { pagesNamed } from './page-refs'
+import { handleOf } from './ask-open'
+import { textOfPage } from './pdf/save'
 import { formatRanges } from './ranges'
 import { sightNow } from './reading'
 import { selectedIn } from './text-selection'
@@ -54,7 +57,7 @@ type Props = {
   /** every PDF open (the editor's list: for askcat, which are open and which is in front) */
   open?: OpenDocument[]
   active?: OpenDocument
-  /** the viewer's PDF: the window pinned beside it */
+  /** the viewer's PDF: the window about it */
   reading?: OpenDocument
   onPage: (n: number) => void
   /** the reader's PDF saved to dbcat, as the Save menu's Save to dbcat */
@@ -83,7 +86,7 @@ function previewIn(docs: () => OpenDocument[]) {
       const at = /^(.+)\/p(\d+)$/.exec(m)
       if (!at) continue
       // (the card's pages are the file's in dbcat: a PDF whose pages were moved, taken out or added here isn't marked, as they're elsewhere)
-      for (const d of docs()) if (asInFile(d) && (nodeAt(d.shelf)?.id ?? d.shelf) === at[1]) { const pg = d.pages[Number(at[2]) - 1]; if (pg) ids.push(pg.id) }
+      for (const d of docs()) if ((asInFile(d) && (nodeAt(d.shelf)?.id ?? d.shelf) === at[1]) || handleOf(d) === at[1]) { const pg = d.pages[Number(at[2]) - 1]; if (pg) ids.push(pg.id) }
     }
     if (!ids.length) return
     const style = document.createElement('style')
@@ -136,23 +139,29 @@ function lookingAt(docs: OpenDocument[], active: OpenDocument | null | undefined
 }
 const inDbcat = (d: OpenDocument) => { const n = nodeAt(d.shelf); return n && !n.locked ? n : null }
 /** What the person looks at, and every PDF open: first in the context of each question, with the page in sight attached */
-function looking(docs: OpenDocument[], active: OpenDocument | null | undefined, open: OpenDocument[] = docs): AskPart[] {
+async function looking(docs: OpenDocument[], active: OpenDocument | null | undefined, open: OpenDocument[] = docs): Promise<AskPart[]> {
   const look = lookingAt(docs, active)
   if (!look) return []
   const { doc, page, from, to } = look, n = inDbcat(doc), count = doc.pages.length
   const picked = doc.pages.flatMap((p, i) => (doc.selected.has(p.id) ? [i + 1] : []))
   const said = [
     `Looking at: "${doc.name}", page ${page} of ${count}${to > from ? ` (pages ${from}–${to} on screen)` : ''}${picked.length ? `; ${picked.length === 1 ? 'page' : 'pages'} ${formatRanges(picked)} picked` : ''}${isDirty(doc) ? '; changed here and not saved yet' : ''}.`,
-    `"This page", "here", "this table" or "this figure" mean p. ${page} of "${doc.name}"${n ? ' (attached)' : ''}; "this document" or "this PDF" means "${doc.name}". Tools act on it unless another is named.`,
-    ...(n ? [] : [doc.shelf && nodeAt(doc.shelf)?.locked ? 'It is locked with the person\'s vault: pdfcat\'s tools can\'t read or change it.' : 'It is not in dbcat (only open here): pdfcat\'s tools can\'t read or change it until it is saved there.']),
+    `"This page", "here", "this table" or "this figure" mean p. ${page} of "${doc.name}" (attached); "this document" or "this PDF" means "${doc.name}". Tools act on it unless another is named.`,
+    doc.shelf && nodeAt(doc.shelf)?.locked ? 'It is locked with the person\'s vault: pdfcat\'s tools can\'t read or change it.'
+      : n ? `For pdfcat's tools its file is ${n.id}.`
+      : `For pdfcat's tools its file is ${handleOf(doc)}: it is open here, not in dbcat, and every change tool works on it here as on any other (never ask the person to save it first). Its text is read with read_page and that file.`,
   ]
   const all = open.filter((d) => !d.missing)
   if (all.length > 1) said.push('Open in pdfcat:', ...all.map((d) => {
     const m = inDbcat(d)
-    return `- "${d.name}"${d === doc ? ' (in front)' : ''}: ${d.pages.length} page${d.pages.length === 1 ? '' : 's'}${isDirty(d) ? ', changed here and not saved yet' : ''}${m ? ` (for tools, its file is ${m.id})` : ' (not in dbcat: tools can\'t read it)'}`
+    return `- "${d.name}"${d === doc ? ' (in front)' : ''}: ${d.pages.length} page${d.pages.length === 1 ? '' : 's'}${isDirty(d) ? ', changed here and not saved yet' : ''} (for tools, its file is ${m ? m.id : handleOf(d)})`
   }))
   said.push('To the person, name files by their names and pages by their numbers, never by ids.')
-  return [{ kind: 'text', label: 'What the person is looking at', text: said.join('\n') }, ...(n ? [{ kind: 'file', node: n.id, pages: [page], label: doc.name } satisfies AskPart] : [])]
+  // (the page in sight: attached as its file's page, or, open here only, as its text read here)
+  const locked = !!(doc.shelf && nodeAt(doc.shelf)?.locked), pg = doc.pages[page - 1]
+  const text = !n && !locked && pg ? await textOfPage(pg).then((x) => x.map((p) => p.text + (p.endsLine ? '\n' : ' ')).join('').replace(/[ \t]+/g, ' ').trim().slice(0, 12_000), () => '') : ''
+  return [{ kind: 'text', label: 'What the person is looking at', text: said.join('\n') },
+    ...(n ? [{ kind: 'file', node: n.id, pages: [page], label: doc.name } satisfies AskPart] : text ? [{ kind: 'text', label: `p. ${page} of "${doc.name}"`, text } satisfies AskPart] : [])]
 }
 
 /** Which page of it is in sight now, from 1 */
@@ -215,10 +224,11 @@ function Reader({ reading: doc, file, onPage, onSave, onOpen, startOpen }: Props
     if (n && first) context = opening(context)
     else if (n && q) context = [howToRead(doc, n, inSight(doc)), ...context]
     // (a question typed: what's looked at goes first with it, every time, read now: "this page" or "here" is that page, attached)
-    if (n && !q) {
-      const [look, file] = looking([doc], doc), there = file?.kind === 'file' ? context.find((p): p is Extract<AskPart, { kind: 'file' }> => p.kind === 'file' && p.node === n.id) : undefined
+    if (!q && !node?.locked) {
+      const [look, file] = await looking([doc], doc), there = file?.kind === 'file' ? context.find((p): p is Extract<AskPart, { kind: 'file' }> => p.kind === 'file' && p.node === n?.id) : undefined
       const pages = file?.kind === 'file' ? file.pages ?? [] : []
       if (look) context = [look, ...(there ? context.map((p) => (p === there ? { ...there, pages: [...new Set([...(there.pages ?? []), ...pages])].sort((a, b) => a - b) } : p)) : [...context, ...(file ? [file] : [])])]
+      else if (file) context = [file, ...context]
     }
     return { ...o, prompt, context }
   }, [])
@@ -266,18 +276,12 @@ function Reader({ reading: doc, file, onPage, onSave, onOpen, startOpen }: Props
 
   const unavailable = node?.locked ? (
     <p data-ask-panel="locked" className="text-muted-foreground flex gap-2 py-1 text-sm"><Lock className="mt-0.5 size-4 shrink-0" />{t('askPanelLocked')}</p>
-  ) : !node ? (
-    <div className="flex items-center gap-2" data-panel-note>
-      <p className="text-muted-foreground min-w-0 flex-1 text-[11px] leading-snug">{t('askPanelSaveFirst')}</p>
-      {onSave && <Button type="button" size="sm" variant="outline" className="shrink-0" onClick={onSave}>{t('driveSave')}</Button>}
-    </div>
-  ) : undefined
+  ) : undefined // (one not in dbcat is asked about and changed here as any other: the user, 2026-12-31)
 
-  // (open again as it was: corecat keeps an opening asked for before the window is there)
-  useEffect(() => { if (startOpen) openCommand() }, [])
+  // (the speech bubble, as everywhere: not opened by itself as the viewer opens (the user, 2026-12-31: no side panel))
   const scope = useCallback((): ScopeItem[] => {
     const { doc, node } = latest.current
-    if (!node || node.locked) return []
+    if (node?.locked) return []
     // (the file goes as a chat starts (prepare), and the page in sight with each question: the chip says what it's about)
     return [...selection([doc]), { id: 'doc', of: 'place', label: doc.name, context: [] }]
   }, [])
@@ -286,7 +290,7 @@ function Reader({ reading: doc, file, onPage, onSave, onOpen, startOpen }: Props
 
   return (
     <div data-ask-panel={file} data-ask-chat={chat || undefined}>
-      <CommandWindow app="pdfcat" lang={lang} item={ITEM} account={accountKey() ?? undefined} pinned ask={asking}
+      <CommandWindow app="pdfcat" lang={lang} item={ITEM} account={accountKey() ?? undefined} ask={asking}
         chat={first?.chat || undefined} said={said} keep onChat={onChat} prepare={prepare} refs={refs} actions={actions} unavailable={unavailable}
         scope={scope} suggestions={() => quicks} preview={preview} onOpen={onOpen} />
     </div>
@@ -310,7 +314,9 @@ function Editor({ docs, open, active }: Props) {
     }
     const front = lookingAt(docs, active)?.doc ?? active, a = front && inDrive(front)
     if (a && front) out.push({ id: 'doc', of: 'place', label: front.name, items: [{ id: a.id, label: front.name }], ref: `"${front.name}", open in pdfcat (for tools, its file is ${a.id}; to the person, call it by its name, never by this id)${isDirty(front) ? '. Changed here and not saved yet: pdfcat\'s change tools change it here too, as the person would, and it is saved when they save it' : ''}` })
-    const all = docs.flatMap((d) => { const n = inDrive(d); return n ? [{ id: n.id, label: d.name }] : [] })
+    // (one open here only, not in dbcat: the same, by its handle: changed here as any other)
+    else if (front && !nodeAt(front.shelf)) out.push({ id: 'doc', of: 'place', label: front.name, items: [{ id: handleOf(front), label: front.name }], ref: `"${front.name}", open in pdfcat, not in dbcat (for tools, its file is ${handleOf(front)}; every change tool works on it here; to the person, call it by its name, never by this)` })
+    const all = docs.flatMap((d) => { const n = inDrive(d); return n ? [{ id: n.id, label: d.name }] : nodeAt(d.shelf) ? [] : [{ id: handleOf(d), label: d.name }] })
     if (all.length > 1) out.push({ id: 'open', of: 'app', label: t('askScopeOpen', { n: String(all.length) }), items: all })
     return out
   }, [])
@@ -319,7 +325,7 @@ function Editor({ docs, open, active }: Props) {
   // (each question: what's looked at now, and every PDF open, first)
   const prepare = useCallback(async (o: AskPrepare): Promise<AskOptions> => {
     const { first: _, ...rest } = o, { docs, open, active } = latest.current
-    return { ...rest, context: [...looking(docs, active, open), ...(rest.context ?? [])] }
+    return { ...rest, context: [...(await looking(docs, active, open)), ...(rest.context ?? [])] }
   }, [])
   // (the shared, watched `ask`: a change allowed here is followed by the PDFs open, AskChanges.tsx)
   return <CommandWindow app="pdfcat" lang={lang} item={ITEM} account={accountKey() ?? undefined} ask={ask} scope={scope} preview={preview} prepare={prepare} />

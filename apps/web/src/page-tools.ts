@@ -7,14 +7,14 @@
 // A file open here is changed in its open document instead, as the person would change it (unsaved, one step, ask-open.ts), and so
 // are the plugin's own changes to it (open_change). Locked files: not here (the plugin finds none). Words for the model in English;
 // it answers the person in theirs.
-import { hub, PageToolError, servePageTools, type PageTool, type PageToolAnswer } from '@corecat/client'
+import { hub, PageToolError, servePageTools, type PageTool, type PageToolAnswer, type PageToolCard } from '@corecat/client'
 import { FilesError, type Node } from '@corecat/client/files'
 import { newDocument, type OpenDocument, type Page } from './documents'
 import { files } from './drive'
 import { FORMATS, NUMBERING, WATERMARK, type Numbering } from './marks'
 import type { Markup } from './markup'
 import { newStep, runPipeline, type Step, type Which } from './pipeline'
-import { build } from './pdf/save'
+import { build, flat } from './pdf/save'
 import { write } from './pdf/write'
 import { closeSource, getSource, openSource } from './pdf/source'
 import { textOfPage } from './pdf/save'
@@ -26,16 +26,23 @@ import { foundFor, seenIn } from './references/paper'
 import { referencesIn, type Reference } from './references/list'
 import { check } from './references/check'
 import { accountDoc } from './account'
+import { marksInFile, readMarks } from './pdf/marked'
 import { parseRanges } from './ranges'
 import { highlightOf, placed } from './suggestions'
 import { fromShown, toShown } from './turns'
-import { askWindow, changeOpen, onAsked, openHere, pagesOf, undoOpen, where } from './ask-open'
+import { askWindow, changeOpen, isHandle, onAsked, openHere, pagesOf, undoOpen, where } from './ask-open'
 
 const LONGEST = 115_000 // (ms: within corecat's 120 s for a tool)
 const LONGER = 590_000 // (ms: a long one's, OCR say, within the 600 s a page tool has while it says it's working: servePageTools does)
 
-/** The file asked for, as its card found it; given to pdfcat now if it wasn't yet */
+/** The file asked for, as its card found it; given to pdfcat now if it wasn't yet. A handle ("open:…"): the document open here, as a
+ *  node in name only (never read from dbcat nor saved there: it's changed where it's open, and saved as the person saves it) */
 async function fileFor(asked: unknown): Promise<Node> {
+  if (isHandle(String(asked ?? ''))) {
+    const doc = openHere(String(asked))
+    if (!doc) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.')
+    return { id: String(asked), name: doc.name, object: null } as unknown as Node
+  }
   const r = await hub.api('GET', `/api/pdfcat/tool-file?${new URLSearchParams({ file: String(asked ?? '') })}`)
   if (r.status !== 200) {
     const said = (r.body && typeof r.body === 'object' && 'detail' in r.body ? String((r.body as { detail: unknown }).detail) : '') || 'That file could not be found.'
@@ -47,6 +54,9 @@ async function fileFor(asked: unknown): Promise<Node> {
 
 /** The file opened here as a document of its own (not one shown), and its closing */
 async function opened(node: Node, signal: AbortSignal): Promise<{ doc: OpenDocument; close: () => void; size: number }> {
+  const open = isHandle(node.id) ? openHere(node.id) : null
+  if (open) return { doc: open, close: () => {}, size: 0 }
+  if (isHandle(node.id)) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.')
   const blob = new Blob([await files.read(node.id, { version: node.object })], { type: 'application/pdf' })
   const source = await openSource(blob, undefined, undefined, signal)
   return { doc: newDocument(node.name, source.id, source.sizes.length), close: () => closeSource(source.id), size: blob.size }
@@ -56,13 +66,13 @@ async function opened(node: Node, signal: AbortSignal): Promise<{ doc: OpenDocum
  *  there as they would, ask-open.ts), else read from dbcat and opened apart */
 type Worked = { doc: OpenDocument; node: Node; here: OpenDocument | null; close: () => void; size: number | null }
 async function workOn(node: Node, signal: AbortSignal, args: Record<string, unknown>): Promise<Worked> {
-  const here = args[OPEN] === true ? openHere(node.id, node.object) : null
+  const here = args[OPEN] === true || isHandle(node.id) ? openHere(node.id, node.object) : null
   if (here) return { doc: here, node, here, close: () => {}, size: null }
   return { ...(await opened(node, signal)), node, here: null }
 }
 /** A card's words, if the file is open here: changed in the document open here, not saved as a new version (as plugin.py's _where_said) */
 async function whereSaid(text: string, node: Node): Promise<string> {
-  if (!(await where(node.id, node.object))) return text
+  if (!isHandle(node.id) && !(await where(node.id, node.object))) return text
   return text.replace(/ ?새 버전으로 저장합니다\.( 이전 버전은 dbcat에 남습니다\.)?/, ' pdfcat에 열린 문서에 바로 반영합니다(저장은 직접 저장할 때 됩니다).')
     .replace(/saved as a new version\.( The earlier version stays in dbcat\.)?/, 'in the document open in pdfcat (saved when you save it there).')
 }
@@ -432,6 +442,40 @@ async function changeAsked(d: Record<string, unknown>): Promise<Record<string, u
     }
     next = pages.map((p, i) => (i === at ? { ...p, markups: [...(p.markups ?? []), mark] } : p))
     return { change: changeOpen(here, next), pages: next.length, over: found?.found ?? '' }
+  } else if (kind === 'edit_annotations') {
+    // (each by its id from the plugin's annotations tool, "page:place" in the file: that annotation of the file's page, wherever the
+    // page is in the document open here; changed or taken away as Markup does it: the file's own left out, a changed copy among its marks)
+    const source = getSource(here.baseId)
+    if (!source) return { change: null }
+    await readMarks(source)
+    // (pdf-lib only now, as the plugin asks: it isn't in what the page loads first)
+    const { PDFArray, PDFDocument, PDFName, PDFRef } = await import('@cantoo/pdf-lib')
+    const lib = await PDFDocument.load(await source.blob.arrayBuffer(), { updateMetadata: false }), sheets = lib.getPages()
+    const edits = (Array.isArray(op.edits) ? op.edits : []) as { id?: string; remove?: boolean; color?: string; note?: string | null }[]
+    let changed = 0, removed = 0
+    next = [...pages]
+    for (const e of edits) {
+      const [p, k] = String(e.id ?? '').split(':').map(Number) as [number, number]
+      const list = sheets[p - 1]?.node.lookup(PDFName.of('Annots')), ref = list instanceof PDFArray && Number.isInteger(k) ? list.get(k) : undefined
+      if (list instanceof PDFArray && Number.isInteger(k) && k < list.size() && !(ref instanceof PDFRef)) return { change: null } // (written in the list itself, as PDFium writes them: not one of the marks read here; changed in the file, as before)
+      if (!(ref instanceof PDFRef)) throw new PageToolError('not-found', `There is no annotation ${String(e.id)}: list them again (the file may have changed).`)
+      const annot = `${ref.objectNumber}R${ref.generationNumber || ''}` /* (as pdf/annotate.ts's nameOf) */, at = next.findIndex((pg) => pg.sourceId === source.id && pg.index === p - 1)
+      if (at < 0) throw new PageToolError('not-found', `Page ${p} of the file, with ${String(e.id)}, is no longer in the document open in pdfcat (taken out there).`)
+      const pg = next[at]!, mine = pg.markups?.find((m) => m.annot === annot), theirs = pg.without?.includes(annot) ? undefined : marksInFile(pg).find((m) => m.annot === annot)
+      const was = mine ?? theirs
+      if (!was) throw new PageToolError('not-found', `${String(e.id)} was taken away in pdfcat already.`)
+      const rest = (pg.markups ?? []).filter((m) => m.annot !== annot), without = [...new Set([...(pg.without ?? []), annot])]
+      if (e.remove) { next[at] = { ...pg, markups: rest, without }; removed++; continue }
+      const now = { ...was, id: mine?.id ?? crypto.randomUUID(), time: Date.now(), ...(e.color && { color: e.color }), ...(e.note != null && 'text' in was && { text: String(e.note) }) } as Markup
+      next[at] = { ...pg, markups: [...rest, now], without }
+      changed++
+    }
+    return { change: changeOpen(here, next), pages: next.length, changed, removed }
+  } else if (kind === 'flatten') {
+    // (as Flatten does it, of the document as it is here; only the pages asked take the flattened ones)
+    const these = new Set(pagesSaid(op.pages, count)), made = await flat(await build(here)), fresh = await pagesOf(made.blob, here.name)
+    if (fresh.length !== count) return { change: null }
+    next = pages.map((p, i) => (these.has(i + 1) ? fresh[i]! : p))
   } else return { change: null }
   return { change: changeOpen(here, next), pages: next.length }
 }
@@ -463,11 +507,21 @@ export const PAGE_TOOLS: Record<string, PageTool> = {
 
 // (the page tools that change a file: run in the window where the person sees it open, if one does; else here, saved as a new version)
 const CHANGING = new Set(['watermark', 'page_numbers', 'ocr', 'improve_scan', 'compress', 'make_pdfa', 'trim_margins', 'add_text', 'fill_form', 'sign'])
+// A handle's document is open in one of this browser's windows only: every tool on one goes there (its card too)
 function routed(name: string, tool: PageTool): PageTool {
+  const changing = CHANGING.has(name)
   return {
     ...tool,
+    ...(tool.card && { card: async (args, lang) => {
+      const file = String(args.file ?? ''), w = isHandle(file) ? await where(file) : null
+      if (isHandle(file) && !w) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.')
+      return w && !w.here ? (await askWindow(w.tab, 'card', { name, args, lang }, 30_000)) as PageToolCard : tool.card!(args, lang)
+    } }),
     run: async (args, how) => {
-      const node = await fileFor(args.file), w = await where(node.id, node.object)
+      const file = String(args.file ?? '')
+      if (!changing && !isHandle(file)) return tool.run(args, how)
+      const node = isHandle(file) ? null : await fileFor(file), w = node ? await where(node.id, node.object) : await where(file)
+      if (isHandle(file) && !w) throw new PageToolError('not-found', 'That document is no longer open in pdfcat.')
       if (w && !w.here) return (await askWindow(w.tab, 'tool', { name, args, answer: how.answer, lang: how.lang })) as PageToolAnswer
       return tool.run({ ...args, [OPEN]: !!w }, how)
     },
@@ -475,16 +529,31 @@ function routed(name: string, tool: PageTool): PageTool {
 }
 onAsked('tool', async (b) => {
   const tool = PAGE_TOOLS[String(b.name)]
-  if (!tool || !CHANGING.has(String(b.name))) throw new PageToolError('no-tool', 'No such tool.')
+  if (!tool) throw new PageToolError('no-tool', 'No such tool.')
   return tool.run({ ...(b.args as Record<string, unknown>), [OPEN]: true }, { lang: b.lang === 'ko' ? 'ko' : 'en', answer: (b.answer ?? null) as Record<string, unknown> | null, working: () => {} })
 })
+onAsked('card', async (b) => {
+  const tool = PAGE_TOOLS[String(b.name)]
+  if (!tool?.card) throw new PageToolError('no-tool', 'No such tool.')
+  return tool.card(b.args as Record<string, unknown>, b.lang === 'ko' ? 'ko' : 'en')
+})
 onAsked('open_change', async (d) => changeAsked(d))
+onAsked('open_doc', async (d) => aboutOpen(String(d.file ?? ''), d))
+/** A document open here, as the plugin's tools need it: its name, its pages, and the text of those asked (`pages`: from 1, 10 at most) */
+async function aboutOpen(file: string, d: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const doc = openHere(file)
+  if (!doc) return { open: false }
+  const asked = (Array.isArray(d.pages) ? d.pages : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= doc.pages.length).slice(0, 10)
+  const texts = await Promise.all(asked.map(async (n) => ({ page: n, text: flatText(await textOfPage(doc.pages[n - 1]!)) })))
+  return { open: true, name: doc.name, pages: doc.pages.length, texts }
+}
+const flatText = (pieces: { text: string; endsLine?: boolean }[]) => pieces.map((p) => p.text + (p.endsLine ? '\n' : ' ')).join('').replace(/[ \t]+/g, ' ').trim()
 
 let serving: (() => void) | null = null
 /** This page answers pdfcat's page tools (while it's open; the newest of the account's is asked) */
 export function servePdfcatTools() {
   serving ??= servePageTools('pdfcat', {
-    tools: Object.fromEntries(Object.entries(PAGE_TOOLS).map(([name, tool]) => [name, CHANGING.has(name) ? routed(name, tool) : tool])),
+    tools: Object.fromEntries(Object.entries(PAGE_TOOLS).map(([name, tool]) => [name, routed(name, tool)])),
     undo: undoOpen,
     other: {
       // (the plugin's own changes: made in the window where the person sees the file, if one does)
@@ -493,6 +562,11 @@ export function servePdfcatTools() {
         return !w ? { change: null } : w.here ? changeAsked(d) : askWindow(w.tab, 'open_change', d, 15_000)
       },
       is_open: async (d) => ({ open: !!(await where(String(d.file ?? ''), typeof d.object === 'string' ? d.object : null)) }),
+      // (a handle's document, for the plugin's own tools and cards: its name and pages; its pages' text, read here)
+      open_doc: async (d) => {
+        const file = String(d.file ?? ''), w = await where(file)
+        return !w ? { open: false } : w.here ? aboutOpen(file, d) : askWindow(w.tab, 'open_doc', d, 15_000)
+      },
     },
   })
   return serving

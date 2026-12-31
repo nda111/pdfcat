@@ -13,7 +13,8 @@ import { Check, NotebookPen, NotebookText, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { fileContext, whyNotChanged } from './AskChanges'
+import { fileContext } from './AskChanges'
+import { handleOf } from './ask-open'
 import { ask, heard } from './askcat'
 import { AskScans } from './AskScans'
 import { shownSize } from './crop'
@@ -77,7 +78,12 @@ export async function partText(page: Page, part: Part): Promise<string> {
 
 /** The PDF itself, named in what's asked (one of My files, not locked): askcat knows which it is, and its tools change that one, the
  *  page asked about given (AskChanges.tsx follows what it changes) */
-const withFile = (doc: OpenDocument | undefined, page: number) => { const f = fileContext(doc, [page]); return f ? [f] : [] }
+const withFile = (doc: OpenDocument | undefined, page: number): AskPart[] => {
+  const f = fileContext(doc, [page])
+  if (f) return [f]
+  // (open here only, not in dbcat: by its handle, every change tool works on it here)
+  return doc && !nodeAt(doc.shelf) ? [{ kind: 'text', label: 'The PDF', text: `It is "${doc.name}", open in pdfcat, not in dbcat: for pdfcat's tools its file is ${handleOf(doc)} (page ${page} is the one asked about). Every change tool works on it here; never ask the person to save it first.` }] : []
+}
 
 type Asked = { /** where what's asked about is now (it moves as the pages do) */ anchor: () => Anchor | null; context: AskPart[]; about: string; doc?: OpenDocument; key: number }
 type Notes = { node: Node; text: string; name: string }
@@ -249,7 +255,6 @@ function AskPopover({ asked, lang, node, name, onClose, onKept }: { asked: Asked
             {kept === 'yes' ? <Check /> : kept === 'keeping' ? <Spinner className="size-3.5" /> : <NotebookPen />}{kept === 'yes' ? t('askKeptShort') : t('askKeep')}
           </button>
         )}
-        {!node && asked.doc && whyNotChanged(asked.doc) === 'askChangesNeedFiles' && <span data-ask-no-changes className="min-w-0 truncate px-1.5" title={t('askChangesNeedFiles')}>{t('askChangesNeedFiles')}</span>}
         <button type="button" aria-label={t('askClose')} title={t('askClose')} onClick={onClose} className="hover:text-foreground hover:bg-accent ml-auto grid size-6 place-items-center rounded-md [&_svg]:size-3.5"><X /></button>
       </div>
     </div>

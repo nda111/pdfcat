@@ -23,9 +23,16 @@ export const keepMade = (k: boolean) => { keeping = k }
 // (each step made here: its document and its pages before and after, while this page is open)
 const made = new Map<string, { docId: string; before: Page[]; after: Page[] }>()
 
-/** The document open here of that file (the one shown first; that version of it, if one's said), or null */
+/** An open document's handle for askcat's tools, whatever it came from (dbcat, a file of the device, a link): "open:<its id here>"
+ *  (the user, 2026-12-31: one not in dbcat is changed in place too). Its id is the same in every tab of the editor */
+export const handleOf = (doc: OpenDocument) => `open:${doc.id}`
+export const isHandle = (file: string) => file.startsWith('open:')
+
+/** The document open here of that file (the one shown first; that version of it, if one's said), or of that handle; or null */
 export function openHere(file: string, object?: string | null): OpenDocument | null {
-  const s = store.get(), of = s.docs.filter((d) => !d.missing && nodeAt(d.shelf)?.id === file && (!object || nodeAt(d.shelf)?.object === object))
+  const s = store.get()
+  if (isHandle(file)) return s.docs.find((d) => !d.missing && d.id === file.slice(5)) ?? null
+  const of = s.docs.filter((d) => !d.missing && nodeAt(d.shelf)?.id === file && (!object || nodeAt(d.shelf)?.object === object))
   return of.find((d) => s.shown.has(d.id)) ?? of[0] ?? null
 }
 
@@ -77,8 +84,9 @@ type Seen = { tab: string; focused: boolean; used: number }
 // there. Focus isn't asked: a browser may say every window has it. One left open on another device isn't in use: the server may ask
 // it, being the newest page, and the change would be made where nobody sees it)
 const USED_LATELY = 120_000
+// (a handle's document is in this browser's windows only: any of them that has it will do, the one used last first)
 const seenHere = (file: string, object: string | null): Seen | null =>
-  document.visibilityState === 'visible' && Date.now() - used < USED_LATELY && openHere(file, object) ? { tab: TAB, focused: document.hasFocus(), used } : null
+  openHere(file, object) && (isHandle(file) || (document.visibilityState === 'visible' && Date.now() - used < USED_LATELY)) ? { tab: TAB, focused: document.hasFocus(), used } : null
 type Ask = { q: 'who'; rid: string; file: string; object: string | null } | { q: 'do'; rid: string; to: string; what: string; body: Record<string, unknown> }
 type Answer = { a: 'here'; rid: string; seen: Seen } | { a: 'done'; rid: string; result?: unknown; error?: { code: string; message: string } }
 const waiting = new Map<string, (a: Answer) => void>()

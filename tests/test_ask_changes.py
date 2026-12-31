@@ -226,10 +226,14 @@ try:
         assert outline(0) != 'solid', 'the marks gone with the card'
         # (the stand-in says what was done in words, without its step: the window opens with them, as for any answer; closed)
         expect(cw.locator('[data-command-answer]')).to_contain_text('Turned pages 1', timeout=15_000); page.keyboard.press('Escape'); expect(cw).to_have_count(0)
-        # a PDF that isn't in My files: askcat can't change it, and the box says so; nothing of the file named
+        # a PDF that isn't in My files: changed here all the same, by its handle (never asked to be saved first: the user, 2026-12-31)
         f = pathlib.Path(tempfile.mkdtemp()) / 'local.pdf'; f.write_bytes(tale()); picker.set_input_files(str(f)); page.wait_for_timeout(1500)
-        asked_by_box(1, 'Delete page 2'); expect(box.locator('[data-ask-no-changes]')).to_have_text('이 PDF는 dbcat에 있어야 askcat이 바꿀 수 있습니다.'); expect(box.locator('[data-ask-chip=file]')).to_have_count(0)
-        assert not any(c['kind'] == 'file' for c in seen()['asked'][-1]['context'])
+        plan(say='Fine.'); asked_by_box(1, 'What is it?'); expect(box.locator('[data-ask-no-changes]')).to_have_count(0); page.wait_for_timeout(1500)
+        told = json.dumps(seen()['asked'][-1]['context']); handle = re.search(r'open:[\w-]+', told).group(0)
+        assert 'never ask the person to save it first' in told and not any(c['kind'] == 'file' for c in seen()['asked'][-1]['context']), told
+        plan('delete_pages', file=handle, pages='2'); box.locator('[data-ask-field]').fill('Delete page 2'); box.locator('[data-ask-send]').click()
+        card = box.locator('[data-ask-card]'); expect(card).to_be_visible(timeout=15_000); expect(card).to_contain_text('"local.pdf"'); expect(card).to_contain_text('in the document open in pdfcat')
+        box.locator('[data-ask-allow]').click(); expect(pages).to_have_count(2, timeout=15_000); expect(page.get_by_text('local.pdf에 askcat')).to_have_count(0)
         ed.problems[:] = [m for m in ed.problems if not m.startswith('Failed to load resource: the server responded with a status of 404')]
     print('all passed')
 finally:

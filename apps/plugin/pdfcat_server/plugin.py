@@ -699,9 +699,39 @@ def _unopened(store, user) -> list:
     return [dict(r) for r in rows if not store.in_trash(r) and store.may(who, r, 'look') and not store.may(who, r, 'read')]
 
 
+# ---- a PDF open in pdfcat, by its handle ("open:<its id there>", as the page tells askcat with what the person is looking at):
+# whatever it came from (dbcat, the device, a link), changed where it's open by every change tool, never saved here; its text read
+# there (read_page). The user, 2026-12-31: "dbcat에 저장되지 않은 것도 워크스페이스에서 바로 수정할 수 있어야지"
+HANDLE_GONE = 'That document is no longer open in pdfcat (it was closed): ask about one that is open, by its handle or its name.'
+
+
+def _is_handle(asked) -> bool:
+    return str(asked or '').strip().startswith('open:')
+
+
+def _open_doc(user, handle: str, pages=()) -> dict:
+    """The open document of that handle, as its page says: {name, pages, texts}; ToolError if no page has it open"""
+    got = _ask_page(user, 'open_doc', {'file': str(handle).strip(), 'pages': list(pages)}, 15)
+    if not got or not got.get('open'):
+        raise ToolError('not-found', HANDLE_GONE)
+    return got
+
+
+def _handle_r(user, handle: str) -> dict:
+    """A handle's document as a row of the bookshelf would be, for the tools' words (never for the store)"""
+    got = _open_doc(user, handle)
+    return {'id': str(handle).strip(), 'object': None, 'name': str(got.get('name') or 'document.pdf'), 'name_locked': 0, 'open_pages': int(got.get('pages') or 0)}
+
+
 def _find(store, user, asked, giving: bool = False) -> dict:
     """The bookshelf's file of that id or name (_matched), unlocked; ToolError if none, two, or locked. `giving` (a change's card and
-    run): one of the person's PDFs in dbcat not given to pdfcat yet is found too, marked `to_give` (see _given)"""
+    run): one of the person's PDFs in dbcat not given to pdfcat yet is found too, marked `to_give` (see _given). A handle: its
+    document open in pdfcat (a change's card and run), or, for a tool that reads files in dbcat, a word on what to use instead"""
+    if _is_handle(asked):
+        if giving:
+            return _handle_r(user, asked)
+        raise ToolError('not-found', f'{str(asked).strip()} is a PDF open in pdfcat only, not in dbcat: read its text with read_page, and '
+                        'change it with any change tool (it is changed where it is open). This tool reads PDFs in dbcat only.')
     asked, shelf = str(asked).strip(), _shelf(store, user)
     found = _matched(shelf, asked)
     if not found and (others := _matched(_unopened(store, user), asked)):
@@ -724,6 +754,8 @@ def _given(store, user, asked, mode: str = 'write') -> dict:
     """The file a change works on, found as its card found it: one in dbcat not given to pdfcat yet is given now (corecat's pick, as
     opening it in pdfcat does), the person having approved the card that said so. It stays given when the change is undone"""
     r = _find(store, user, asked, giving=True)
+    if _is_handle(asked):
+        return r
     if r.pop('to_give', False):
         try:
             store.pick(_who(user), r['id'], mode)
@@ -872,6 +904,8 @@ def _is_open(user, r) -> bool:
 
 
 def _open_now(user, asked) -> bool:
+    if _is_handle(asked):
+        return True
     try:
         r = _find(_the_store(), user, asked, giving=True)
     except ToolError:
@@ -885,7 +919,7 @@ def _where_said(said: str, user, asked) -> str:
         r = _find(_the_store(), user, asked, giving=True)
     except ToolError:
         return said
-    if r.get('to_give') or not _is_open(user, r):
+    if not _is_handle(asked) and (r.get('to_give') or not _is_open(user, r)):
         return said
     for was, now in _SAVED_SAID:
         if was in said:
@@ -899,14 +933,21 @@ def _here(call, r, op: dict, en: str, ko: str, done: str):
     got = _ask_page(call.user, 'open_change', {'file': r['id'], 'object': r['object'], 'op': op}, 20)
     change = (got or {}).get('change')
     if not isinstance(change, dict) or not change.get('id'):
+        if _is_handle(r['id']):
+            raise ToolError('not-found', HANDLE_GONE)
         return None
     with _undoable(call, en, ko) as step:
         step.undo({'kind': 'open', 'file': r['id'], 'id': str(change['id'])})
     name = _name_shown(r)
+    for k in ('changed', 'removed'):
+        done = done.replace('{' + k + '}', str(got.get(k, 0)))
     out = Result(done.replace('{name}', f'"{name}"') + ' in the document open in pdfcat, not saved yet: it is saved when the person saves it, '
                  'as their own changes are. Undo takes it back.', data={'file': r['id'], 'name': name, 'pages': got.get('pages'), 'saved': False})
     if got.get('over'):
         out.data['marked'] = got['over']
+    for k in ('changed', 'removed'):
+        if k in got:
+            out.data[k] = got[k]
     return _undone_by(step, out)
 
 
@@ -981,7 +1022,7 @@ def _marked(text: str, user, asked, pages: list[int] | None = None, view=None):
     try:
         store = _the_store()
         r = _find(store, user, asked, giving=True)
-        every = pages if pages is not None else list(range(1, (_pages_of(store, r) or 0) + 1))
+        every = pages if pages is not None else list(range(1, ((r.get('open_pages') if _is_handle(asked) else _pages_of(store, r)) or 0) + 1))
     except ToolError:
         return V.Card(text, view=view) if view else text
     return V.Card(text, view=view, marks=[f"{r['id']}/p{n}" for n in every[:V.MARKS_MOST]])
@@ -1016,13 +1057,22 @@ def tool_list_files(call):
             **({'locked': 'A locked file can only be read in pdfcat itself.'} if any(f.get('locked') for f in files) else {})}
 
 
-@app.tool('read_page', 'Read pages of a PDF on the pdfcat bookshelf: gives the text of those pages (at most 10 at once).',
-          params={'file': {'type': 'string', 'description': "The file's id (as the bookshelf's list gives it), or its name"},
+@app.tool('read_page', 'Read pages of a PDF on the pdfcat bookshelf, or of one open in pdfcat by its handle ("open:…"): gives the text of those pages (at most 10 at once).',
+          params={'file': {'type': 'string', 'description': "The file's id (as the bookshelf's list gives it), its name, or the handle of a PDF open in pdfcat (\"open:…\")"},
                   'pages': {'type': 'string', 'description': 'Which pages, from 1: "3", "3-5" or "1,4"'}},
           kind='read', touches=TOUCHES)
 def tool_read_page(call):
     store = call.store
     pages = _pages_asked(call.args['pages'])
+    if _is_handle(call.args['file']):
+        # (open in pdfcat only: its text read there)
+        got = _open_doc(call.user, call.args['file'], pages)
+        most = int(got.get('pages') or 0)
+        if pages[-1] > most:
+            raise ToolError('bad-args', f'It has {most} pages: ask for pages 1 to {most}.')
+        texts = '\n\n'.join(f'[Page {t.get("page")}]\n{t.get("text") or "(no text on this page: a scan?)"}' for t in got.get('texts') or [])
+        return Result(f'"{got.get("name")}" (open in pdfcat), page{"s" if len(pages) > 1 else ""} {", ".join(map(str, pages))} of {most}:\n\n{texts}',
+                      data={'file': str(call.args['file']).strip(), 'name': got.get('name'), 'pages': most})
     r = _find(store, call.user, call.args['file'])
     o = _object(store, r)
     most = _pages_of(store, r)
@@ -1072,7 +1122,7 @@ def tool_search(call):
 
 
 @app.tool('outline', "Get a PDF's outline (its table of contents) from the pdfcat bookshelf: each entry's title, level and page.",
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"}}, kind='read', touches=TOUCHES)
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"}}, kind='read', touches=TOUCHES)
 def tool_outline(call):
     r = _find(call.store, call.user, call.args['file'])
     with _work(call.store, 'outline', [_object(call.store, r)]) as (said, _):
@@ -1083,7 +1133,7 @@ def tool_outline(call):
 
 
 @app.tool('info', "Get a PDF's details from the pdfcat bookshelf: its title, author and other metadata, pages, page sizes, size and versions.",
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"}}, kind='read', touches=TOUCHES)
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"}}, kind='read', touches=TOUCHES)
 def tool_info(call):
     store, r = call.store, _find(call.store, call.user, call.args['file'])
     o = _object(store, r)
@@ -1096,7 +1146,7 @@ def tool_info(call):
 
 
 @app.tool('annotations', "List the highlights and notes in a PDF on the pdfcat bookshelf: each one's page, kind, the text it marks and its note. (형광펜과 메모 보기)",
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': 'Only these pages: "3-5" or "1,4"'}},
           optional=('pages',), kind='read', touches=TOUCHES)
 def tool_annotations(call):
@@ -1127,7 +1177,7 @@ def _region(said) -> list[float] | None:
 
 @app.tool('render_page', 'See pages of a PDF on the pdfcat bookshelf as pictures (figures, tables, equations, layout, handwriting): '
           f'at most {DRAWN_AT_ONCE} at once, or a part of each.',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': f'Which pages, from 1: "3", "3-4" (at most {DRAWN_AT_ONCE})'},
                   'region': {'type': 'string', 'description': 'Only this part of each page: "left,top,right,bottom", fractions '
                                                               'from its top left, such as "0,0.5,1,1" for the lower half'},
@@ -1219,7 +1269,7 @@ def _card_annotate(user, args, lang):
 
 @app.tool('annotate', 'Add a highlight over words on a page of a PDF, or a note (a comment), and save it as a new version: gives what it marked. '
           '(형광펜 칠하기, 하이라이트, 강조 표시, 메모 달기, 주석; 밑줄을 그어 달라고 해도 형광펜으로)',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'page': {'type': 'integer', 'description': 'The page, from 1'},
                   'kind': {'type': 'string', 'enum': ['highlight', 'note'], 'description': 'A highlight over text, or a note (a comment) on the page'},
                   'text': {'type': 'string', 'description': 'The exact words on the page to highlight (or the note goes beside); they must be there once'},
@@ -1259,7 +1309,7 @@ def _card_pages(verb_en, verb_ko):
 
 
 @app.tool('rotate', 'Turn pages of a PDF clockwise and save it as a new version: gives its pages after. (회전, 쪽 돌리기, 페이지 회전)',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'},
                   'degrees': {'type': 'string', 'enum': ['90', '180', '270'], 'description': 'How far clockwise'}},
           kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_pages('turns', '시계 방향으로 돌려')), limit=60, step=True)
@@ -1279,7 +1329,7 @@ def tool_rotate(call):
 
 
 @app.tool('delete_pages', 'Delete pages from a PDF and save it as a new version: gives how many pages are left. (쪽 지우기, 페이지 삭제, 쪽 빼기)',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': 'Which pages to delete: "3", "3-5" or "1,4"'}},
           kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_pages('deletes', '지우고')), limit=60, step=True)
 def tool_delete_pages(call):
@@ -1305,7 +1355,7 @@ def _card_reorder(user, args, lang):
 
 
 @app.tool('reorder', 'Put the pages of a PDF in a new order and save it as a new version: gives its pages after. (쪽 순서 바꾸기, 페이지 순서, 옮기기)',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'order': {'type': 'string', 'description': 'Every page once, in the new order: "3,1,2,4-12"'}},
           kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_reorder), limit=60, step=True)
 def tool_reorder(call):
@@ -1347,7 +1397,7 @@ def _card_extract(user, args, lang):
 
 
 @app.tool('extract', 'Make a new PDF of some pages of a PDF, beside it (the file itself stays as it is): gives the new file. (쪽 추출, 페이지 뽑기, 나누기, 일부만 저장)',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': 'Which pages, in this order: "3-5" or "1,4"'},
                   'name': {'type': 'string', 'description': "The new file's name; none: the file's, with the pages"}},
           optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_extract), limit=60, step=True)
@@ -1425,7 +1475,7 @@ def _card_split(user, args, lang):
 
 @app.tool('split', 'Split a PDF into several new PDFs, beside it (the file itself stays as it is): at the pages each part starts with, or '
           'every so many pages; gives the new files. (PDF 나누기, 분할, 쪼개기)',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'at': {'type': 'string', 'description': 'The pages each new part starts with, after the first: "4,9" makes 1-3, 4-8, 9-end'},
                   'every': {'type': 'integer', 'description': 'Instead of at: pages in each part'}},
           optional=('at', 'every'), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_split), limit=90, step=True)
@@ -1480,7 +1530,7 @@ def _card_crop(user, args, lang):
 
 
 @app.tool('crop', 'Crop pages of a PDF (cut off their margins, as they are shown) and save it as a new version. (자르기, 여백 자르기, 크롭)',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'},
                   'top': {'type': 'number', 'description': 'Percent of the page cut off its top, as shown (0-45)'},
                   'right': {'type': 'number', 'description': 'Percent cut off its right'},
@@ -1562,12 +1612,13 @@ def _card_edit_annotations(user, args, lang):
     else:
         said = f'In {name}, ' + ' and '.join(x for x in (f'changes {changed} annotation{"s" * (changed != 1)}' if changed else '', f'removes {gone}' if gone else '') if x) + ', saved as a new version.'
     pages = sorted({known[e['id']]['page'] for e in edits})
+    said = _where_said(said, user, args.get('file'))
     return _marked(said, user, args.get('file'), pages, view=V.view(V.checks('edits', rows), summary=said[:200]))
 
 
 @app.tool('edit_annotations', 'Remove highlights, notes and other annotations of a PDF, or change their color or note, many at once, and save it as a '
           'new version: by their ids from the annotations tool (one action a call; call again for another). (주석 고치기, 형광펜 색 바꾸기, 메모 고치기, 주석 지우기, 형광펜 지우기)',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'ids': {'type': 'array', 'items': {'type': 'string'}, 'description': 'The annotations, by their ids from the annotations tool ("3:0")'},
                   'action': {'type': 'string', 'enum': ['remove', 'color', 'note'], 'description': 'Take them away, change their color, or change their note'},
                   'color': {'type': 'string', 'description': 'For color: yellow, green, blue, pink, red, or like #ffcc00'},
@@ -1581,6 +1632,9 @@ def tool_edit_annotations(call):
         edits = [e for e in edits if e['id'] in keep]
         if not edits:
             return Result('Nothing was changed: the person ticked none of them.', data={'file': r['id']})
+    if here := _here(call, r, {'kind': 'edit_annotations', 'edits': edits}, f'Change the annotations of {_name_shown(r)}',
+                     f'{_name_shown(r)}의 주석 고치기', 'Changed {changed} and removed {removed} annotations of {name}'):
+        return here
     with _undoable(call, f'Change the annotations of {_name_shown(r)}', f'{_name_shown(r)}의 주석 고치기') as step:
         with _work(store, 'edit_annotations', [_object(store, r)], seconds=55, out=True, edits=edits) as (said, made):
             _version_made(step, r, _put(store, call.user, made, replace=r))
@@ -1595,16 +1649,20 @@ def _card_flatten(user, args, lang):
         said = f'{name}의 {pages}쪽의 주석과 양식 칸을 쪽에 그려 넣어(평탄화) 새 버전으로 저장합니다. 그 뒤로는 고칠 수 없습니다. 이전 버전은 dbcat에 남습니다.'
     else:
         said = f'Flattens pages {pages} of {name}: their annotations and form fields drawn into the pages, no longer to change; saved as a new version. The earlier version stays in dbcat.'
-    return _marked(said, user, args.get('file'), _pages_said(pages))
+    return _marked(_where_said(said, user, args.get('file')), user, args.get('file'), _pages_said(pages))
 
 
 @app.tool('flatten', "Flatten a PDF's annotations and form fields into its pages (drawn as they're shown, no longer to change) and save "
           'it as a new version. (평탄화, 주석 고정, 양식 고정)',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'}},
           optional=('pages',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_flatten), limit=60, step=True)
 def tool_flatten(call):
     store, r = call.store, _given(call.store, call.user, call.args['file'])
+    said = call.args.get('pages') or 'all'
+    if here := _here(call, r, {'kind': 'flatten', 'pages': said}, f'Flatten {_name_shown(r)}', f'{_name_shown(r)} 평탄화',
+                     f'Flattened {_which_said({"pages": said}, "en")} of {{name}}'):
+        return here
     pages = _pages_asked(call.args.get('pages') or 'all', most=None, every=_pages_of(store, r))
     with _undoable(call, f'Flatten {_name_shown(r)}', f'{_name_shown(r)} 평탄화') as step:
         with _work(store, 'flatten', [_object(store, r)], seconds=85, out=True, pages=pages) as (said, made):
@@ -1635,7 +1693,7 @@ def _card_images(user, args, lang):
 
 @app.tool('extract_images', 'Take the pictures out of pages of a PDF, as image files beside it (JPEG as kept in it, else PNG): gives the '
           'new files. (이미지 추출, 그림 꺼내기, 사진 저장)',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all"'}},
           optional=('pages',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_images), limit=90, step=True)
 def tool_extract_images(call):
@@ -1669,7 +1727,7 @@ def _card_copy(user, args, lang):
 
 
 @app.tool('save_copy', 'Save a copy of a PDF, as it is now, as a new file beside it: gives the new file. (사본 저장, 복사본 만들기, 다른 이름으로 저장)',
-          params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+          params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                   'name': {'type': 'string', 'description': "The copy's name; none: the file's, with (copy)"}},
           optional=('name',), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_copy), limit=60, step=True)
 def tool_save_copy(call):
@@ -1723,7 +1781,7 @@ def _at_ko(at: str) -> str:
     return f"{ {'top': '위', 'bottom': '아래'}.get(v, v)} { {'left': '왼쪽', 'center': '가운데', 'right': '오른쪽'}.get(h, h)}"
 
 
-PAGE_PARAMS = {'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+PAGE_PARAMS = {'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                'pages': {'type': 'string', 'description': 'Which pages: "3", "3-5", "1,4" or "all" (all if none)'}}
 SAVED_NEW = ('새 버전으로 저장합니다. 이전 버전은 dbcat에 남습니다.', 'saved as a new version. The earlier version stays in dbcat.')
 
@@ -1751,7 +1809,7 @@ app.page_tool('page_numbers', "Number the pages of a PDF (written on them: \"3\"
 
 app.page_tool('add_text', "Write words on a page of a PDF, in a text box (any language, symbols and emoji, a check mark ✓), and save it as "
               "a new version. Where: from the page's top left as it's shown, in percent. (글 넣기, 텍스트 상자, 체크 표시, 날짜 쓰기)",
-              params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+              params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                       'page': {'type': 'integer', 'description': 'The page, from 1'},
                       'text': {'type': 'string', 'description': 'The words (new lines as \\n)'},
                       'x': {'type': 'number', 'description': "Its left, percent of the page's width from the left (0-100)"},
@@ -1765,7 +1823,7 @@ app.page_tool('add_text', "Write words on a page of a PDF, in a text box (any la
 
 app.page_tool('ocr', "Recognize the text of scanned pages of a PDF (OCR), so it can be searched, selected and read, and save it as a new "
               "version. (글자 인식, OCR, 스캔 텍스트)",
-              params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+              params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                       'again': {'type': 'boolean', 'description': 'Pages with text too, read again (else only those without)'}},
               optional=('again',), kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'Recognize text', 'ko': '글자 인식'},
               card=_page_card(lambda n, a, l: f'Recognizes the text of {"every page" if a.get("again") else "the pages without text"} of {n} (OCR), {SAVED_NEW[1]}',
@@ -1773,20 +1831,20 @@ app.page_tool('ocr', "Recognize the text of scanned pages of a PDF (OCR), so it 
 
 app.page_tool('improve_scan', "Improve the scanned pages of a PDF (light evened out, laid level and upright), and save it as a new version. "
               "(스캔 보정, 기울기 바로잡기, 밝기)",
-              params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+              params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                       'tone': {'type': 'boolean', 'description': 'Light evened out (yes if none)'},
                       'straight': {'type': 'boolean', 'description': 'Laid level and upright (yes if none)'}},
               optional=('tone', 'straight'), kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'Improve scan', 'ko': '스캔 보정'},
               card=_page_card(lambda n, a, l: f'Improves the scanned pages of {n}, {SAVED_NEW[1]}', lambda n, a, l: f'{n}의 스캔한 쪽을 보정해 {SAVED_NEW[0]}', pages_of=lambda a: None))
 
 app.page_tool('compress', "Make a PDF smaller (its pictures made lighter), and save it as a new version. (압축, 용량 줄이기)",
-              params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"},
+              params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
                       'level': {'type': 'string', 'enum': ['fine', 'usual', 'most'], 'description': 'fine: pictures kept sharp; most: smallest (usual if none)'}},
               optional=('level',), kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'Compress', 'ko': '압축'},
               card=_page_card(lambda n, a, l: f'Makes {n} smaller ({a.get("level") or "usual"}), {SAVED_NEW[1]}', lambda n, a, l: f'{n}의 용량을 줄여({a.get("level") or "usual"}) {SAVED_NEW[0]}', pages_of=lambda a: []))
 
 app.page_tool('make_pdfa', "Make a PDF an archive one (PDF/A, for keeping long), and save it as a new version. (PDF/A, 보존용)",
-              params={'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"}},
+              params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"}},
               kind='change', touches=TOUCHES_CHANGE, step=True, limit=600, label={'en': 'PDF/A', 'ko': 'PDF/A'},
               card=_page_card(lambda n, a, l: f'Makes {n} a PDF/A (for keeping long), {SAVED_NEW[1]}', lambda n, a, l: f'{n}을(를) PDF/A(보존용)로 만들어 {SAVED_NEW[0]}', pages_of=lambda a: []))
 
@@ -1797,7 +1855,7 @@ app.page_tool('trim_margins', "Crop pages of a PDF to what's on them, leaving a 
                               lambda n, a, l: f'{n}의 {_which_said(a, l)}을(를) 내용에 맞춰 {a.get("around") or 3}mm 남기고 잘라 {SAVED_NEW[0]}'))
 
 
-FILE_PARAM = {'file': {'type': 'string', 'description': "The file: its id or name (to the person, always call it by its name, never by its id)"}}
+FILE_PARAM = {'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"}}
 SENT_OUT = ('Crossref, DataCite, Semantic Scholar', 'Crossref, DataCite, Semantic Scholar')
 
 app.page_tool('hidden_prompts', "Find words hidden in a PDF (white, tiny, outside the page, odd letters, under something) and words meant "
