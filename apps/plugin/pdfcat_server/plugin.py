@@ -1275,7 +1275,8 @@ def _card_annotate(user, args, lang):
                   'text': {'type': 'string', 'description': 'The exact words on the page to highlight (or the note goes beside); they must be there once'},
                   'note': {'type': 'string', 'description': "The comment's words"},
                   'color': {'type': 'string', 'enum': sorted(['yellow', 'green', 'blue', 'pink', 'red']), 'description': 'yellow if none'}},
-          optional=('text', 'note', 'color'), kind='change', touches=TOUCHES_CHANGE, card=_giving(_card_annotate), limit=60, step=True)
+          # (light (corecat 1.13, the user's 2026-12-31): a highlight or a note is only added, and Undo takes it away; no page is changed)
+          optional=('text', 'note', 'color'), kind='light', touches=TOUCHES_CHANGE, card=_giving(_card_annotate), limit=60, step=True)
 def tool_annotate(call):
     store, a = call.store, call.args
     if a['kind'] == 'note' and not (a.get('note') or '').strip():
@@ -1807,6 +1808,7 @@ app.page_tool('page_numbers', "Number the pages of a PDF (written on them: \"3\"
               card=_page_card(lambda n, a, l: f'Numbers {_which_said(a, l)} of {n} ({a.get("format") or "n"}, {a.get("at") or "bottom center"}, from {a.get("start") or 1}), {SAVED_NEW[1]}',
                               lambda n, a, l: f'{n}의 {_which_said(a, l)}에 쪽 번호({a.get("format") or "n"}, {_at_ko(a.get("at") or "bottom center")}, {a.get("start") or 1}부터)를 넣어 {SAVED_NEW[0]}'))
 
+# (light: a text box is only added to a page, as a mark; Undo takes it away)
 app.page_tool('add_text', "Write words on a page of a PDF, in a text box (any language, symbols and emoji, a check mark ✓), and save it as "
               "a new version. Where: from the page's top left as it's shown, in percent. (글 넣기, 텍스트 상자, 체크 표시, 날짜 쓰기)",
               params={'file': {'type': 'string', 'description': "The file: its id or name, or the handle of a PDF open in pdfcat (\"open:…\", as said with what the person is looking at; it is changed there, whether or not it is in dbcat). To the person, always call it by its name, never by its id or handle"},
@@ -1816,7 +1818,7 @@ app.page_tool('add_text', "Write words on a page of a PDF, in a text box (any la
                       'y': {'type': 'number', 'description': "Its top, percent of the page's height from the top (0-100)"},
                       'size': {'type': 'number', 'description': 'pt (12 if none)'},
                       'color': {'type': 'string', 'description': 'Like #000000 (black if none)'}},
-              optional=('size', 'color'), kind='change', touches=TOUCHES_CHANGE, step=True, limit=120, label={'en': 'Add text', 'ko': '글 넣기'},
+              optional=('size', 'color'), kind='light', touches=TOUCHES_CHANGE, step=True, limit=120, label={'en': 'Add text', 'ko': '글 넣기'},
               card=_page_card(lambda n, a, l: f'Writes “{str(a.get("text"))[:200]}” on page {a.get("page")} of {n} ({a.get("x")}% from the left, {a.get("y")}% from the top), {SAVED_NEW[1]}',
                               lambda n, a, l: f'{n} {a.get("page")}쪽(왼쪽에서 {a.get("x")}%, 위에서 {a.get("y")}%)에 “{str(a.get("text"))[:200]}”을(를) 써서 {SAVED_NEW[0]}',
                               pages_of=lambda a: [int(a.get('page') or 0)]))
