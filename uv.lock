@@ -67,7 +67,7 @@ dependencies = [
     { name = "zeroconf" },
 ]
 wheels = [
-    { filename = "corecat_server-1.13.0-py3-none-any.whl", hash = "sha256:bc1cb98d543547b806528455daeae09b28c1b8331ec85d6749234715b835db32" },
+    { filename = "corecat_server-1.13.0-py3-none-any.whl", hash = "sha256:e1b539f4d529cf6ecaf4fac5756e5f14ceba2d4dc84090766c5e1219592f8852" },
 ]
 
 [package.metadata]
