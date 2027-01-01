@@ -32,4 +32,4 @@ packages = ["pdfcat_server"]
 [tool.hatch.build.targets.wheel.hooks.custom]
 
 [tool.uv.sources]
-corecat-server = { path = "/home/airlab/.cache/csw-studio/stage/corecat/v1.13.0/corecat_server-1.13.0-py3-none-any.whl" }  # (corecat 1.13.0's release file, staged before it's published: on release day its URL, https://github.com/nda111/corecat/releases/download/v1.13.0/corecat_server-1.13.0-py3-none-any.whl, the same bytes)
+corecat-server = { url = "https://github.com/nda111/corecat/releases/download/v1.13.0/corecat_server-1.13.0-py3-none-any.whl" }
