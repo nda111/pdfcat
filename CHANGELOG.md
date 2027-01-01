@@ -3,6 +3,13 @@
 What changed in each release of pdfcat. The web app, the extension and the server plugin have one version together. The full notes,
 with how to install and update, are on [GitHub Releases](https://github.com/nda111/pdfcat/releases).
 
+## 2.4.1 (2027-01-01)
+
+**Fixed**
+
+- The server plugin loads on Windows: it no longer needs a module only Linux and macOS have (there, the work on a PDF still runs
+  with its memory and time limits; on Windows it runs without them).
+
 ## 2.4.0 (2027-01-01)
 
 **New**

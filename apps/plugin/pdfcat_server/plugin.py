@@ -27,12 +27,15 @@ import hashlib
 import json
 import os
 import re
-import resource
 import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
+try:
+    import resource  # (POSIX only: the work's memory and time limits; Windows has none, and the work runs without them)
+except ImportError:
+    resource = None
 import threading
 import time
 from contextlib import contextmanager, nullcontext
@@ -597,6 +600,8 @@ TOUCHES_CHANGE = {'en': 'your PDFs in dbcat (a new version of each, or a new fil
 
 def _limits(seconds):
     def set_them():
+        if resource is None:
+            return
         try:
             resource.setrlimit(resource.RLIMIT_AS, (WORK_MEMORY, WORK_MEMORY))
             resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 1))
