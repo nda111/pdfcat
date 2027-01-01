@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -35,13 +36,20 @@ const offline: Plugin = {
     // (the text reader's engine is fetched packed, from ocr/)
     for (const file of Object.keys(bundle)) if (/ort-wasm.*\.wasm$/.test(file)) delete bundle[file]
     const core = ['./', 'privacy.html', 'app.webmanifest', 'logo.svg', 'app-logo.js', ...Object.keys(bundle).filter((f) => /\.(m?js|css)$/.test(f))]
-    this.emitFile({ type: 'asset', fileName: 'offline.js', source: readFileSync(here('src/offline.js'), 'utf8').replace('__VERSION__', createHash('sha256').update(core.join()).update(String(Date.now())).digest('hex').slice(0, 12)).replace('__CORE__', JSON.stringify(core)) })
+    this.emitFile({ type: 'asset', fileName: 'offline.js', source: readFileSync(here('src/offline.js'), 'utf8').replace('__VERSION__', createHash('sha256').update(core.join()).update(built).digest('hex').slice(0, 12)).replace('__CORE__', JSON.stringify(core)) })
   },
 }
 
 // What the page fetches as it needs it, copied from the packages into public/ (ignored by git)
 const packageDir = (name: string) => dirname(fileURLToPath(import.meta.resolve(`${name}/package.json`)))
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
+// (when this build was made, as the time of the commit it's built from: the same code builds the same bytes, here and in CI's release
+// check; outside git, SOURCE_DATE_EPOCH, else now)
+const built = (() => {
+  try { return new Date(execFileSync('git', ['log', '-1', '--format=%cI'], { encoding: 'utf8' }).trim()).toISOString() } catch { /* (no git) */ }
+  const epoch = Number(process.env.SOURCE_DATE_EPOCH)
+  return new Date(epoch ? epoch * 1000 : Date.now()).toISOString()
+})()
 
 // pdf.js: CJK character maps, the standard fonts, image decoders, colour profiles
 const pdfjs = packageDir('pdfjs-dist')
@@ -113,7 +121,7 @@ const told = `THIRD-PARTY NOTICES\n\npdfcat is made with the software, fonts and
 for (const to of [here('../../THIRD_PARTY_NOTICES.txt'), here('public/licenses.txt')]) if (!existsSync(to) || readFileSync(to, 'utf8') !== told) writeFileSync(to, told)
 
 export default defineConfig({
-  define: { __OCR__: JSON.stringify(ocr), __VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version), __BUILT__: JSON.stringify(new Date().toISOString()) },
+  define: { __OCR__: JSON.stringify(ocr), __VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version), __BUILT__: JSON.stringify(built) },
   worker: { format: 'es' },
   build: { rollupOptions: { input: [here('index.html'), here('privacy.html')] } },
   base: './', // works at a domain's root and under /pdfcat/ alike
