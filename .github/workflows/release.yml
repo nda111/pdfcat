@@ -7,6 +7,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+    branches: ['v*-dev']  # (a dev branch pushed: built, tested, and loaded on Windows; nothing published)
   workflow_dispatch:
     inputs:
       publish:
@@ -20,6 +21,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish == true }}
     steps:
@@ -70,3 +73,25 @@ jobs:
         # it, by what it holds (RECORD and WHEEL left out): the job fails if they differ, or if none of this build's files is on it. A file
         # the release hasn't (the store zip, when the extension isn't released) is left off)
         run: bash .github/release-files.sh "$TAG" "pdfcat $TAG" notes.md apps/extension/.output/*-chrome.zip dist/*.whl
+
+  # (the plugin's wheel from the job above, installed on Windows with the corecat-server its pin names, and loaded as a CSW Studio
+  # server loads its apps: no POSIX-only module may be needed to import it)
+  windows:
+    needs: release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pdfcat-${{ needs.release.outputs.version }}
+          path: got
+      - name: The plugin loads on Windows
+        shell: bash
+        run: |
+          core=$(grep -o 'https://[^"]*corecat_server-[^"]*\.whl' apps/plugin/pyproject.toml)
+          wheel=$(find got -name 'pdfcat_server-*.whl' | head -1)
+          python -m pip install --quiet "$core" "$wheel"
+          python -c "from importlib.metadata import entry_points; app = [e for e in entry_points(group='corecat.apps') if e.name == 'pdfcat'][0].load(); print('pdfcat loads on Windows:', app)"
